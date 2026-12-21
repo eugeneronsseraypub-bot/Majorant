@@ -132,6 +132,21 @@ Le reste de l'application ne change pas. Un fournisseur distant appelle un relai
 
 Une IA n'a accès qu'au texte placé dans `AIRequest.context`. Un PDF enregistré dans IndexedDB lui est invisible. `documents/passages.ts` sait préparer ce contexte : `findPassages` choisit des pages lues, `toContextBlocks` les transmet avec leur source (document, page, origine). Aucun écran ne l'utilise encore.
 
+## Relais (`relais/`, `src/relay`)
+
+```
+Claude ── connecteur MCP ──> relais (Cloudflare Worker + D1) <── requêtes signées ── Majorant
+```
+
+Le relais permet à Claude d'agir dans l'application, PC éteint. Il est facultatif : sans connexion, l'application n'appelle rien.
+
+- **Actions** : Claude ne peut faire que ce que `tools` décrit dans `relais/src/index.ts`. Aujourd'hui, `creer_tache` et `etat_du_relais`. Le format commun est dans `domain/relay.ts` ; il est contrôlé par le relais, puis par l'application.
+- **Réception** : l'application demande la suite après la dernière action enregistrée, à l'ouverture, au retour et chaque minute. Cette demande vaut accusé de réception. Une action n'est appliquée qu'une fois et ne réécrit jamais une tâche existante.
+- **Répétitions** : chaque demande de Claude porte une `cle` ; la même clé ne crée qu'une tâche. Limite de 30 tâches par jour.
+- **Accès** : chaque appareil crée une clé ECDSA non extractible et signe ses requêtes ; le code de connexion ne sert qu'à l'enregistrer (5 appareils). Le lien est dans une base à part, `majorant-relais`, jamais sauvegardée.
+- **Confidentialité** : l'application n'envoie que le nom de l'appareil et sa clé publique. Ni cours, ni résultats.
+- **Limite actuelle** : le connecteur est protégé par une adresse secrète, pas encore par une vraie connexion (OAuth). À remplacer avant de transmettre la moindre donnée personnelle.
+
 ## Mode hors ligne et mises à jour
 
 Le service worker met en cache toute l'application, ressources PDF.js comprises. Une nouvelle version est proposée par un bandeau et n'interrompt jamais une saisie. Les chemins relatifs et `HashRouter` permettent un hébergement à la racine ou dans un sous-dossier, sans configuration.
@@ -148,5 +163,7 @@ Le service worker met en cache toute l'application, ressources PDF.js comprises.
 - `search.test.ts` recherche dans le contenu, extraits, passages, 5 000 pages
 - `library.test.tsx` écrans de la bibliothèque, ouverture à une page
 - `pdf-factory.ts` fabrique les PDF de test : aucun vrai document dans les tests
+- `relay.test.ts` trajet complet de Claude à Majorant avec le vrai code du relais, accès refusés, répétitions
+- `relay-screens.test.tsx` connexion au relais, tâche reçue signalée, déconnexion
 - `flows.test.tsx` parcours utilisateur
 - `screens.test.tsx` rendu de chaque écran, vide et rempli

@@ -1,0 +1,61 @@
+// @vitest-environment jsdom
+/** Écrans du relais : connexion, tâche reçue signalée, déconnexion. Le relais lui-même est testé dans relay.test.ts. */
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { deleteAllData } from '../src/backup/backup-service'
+import { db } from '../src/data/db'
+import { relayDb } from '../src/data/relay-db'
+import { App } from '../src/ui/App'
+
+const action = {
+  id: 'a1', seq: 1, createdAt: '2027-01-04T06:00:00.000Z', type: 'creer_tache',
+  task: { title: 'TD 8, exercice 3', kind: 'td', estimatedMinutes: 40, priority: 'normale', dueDate: null, plannedFor: null, notes: '' },
+}
+let calls: string[]
+
+beforeEach(async () => {
+  await deleteAllData()
+  await relayDb.link.clear()
+  calls = []
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    calls.push(url)
+    if (url.endsWith('/appairage')) {
+      const { code } = JSON.parse(String(init?.body)) as { code: string }
+      return code === 'bon' ? Response.json({ appareil: 'd1' }) : Response.json({ erreur: 'Code de connexion incorrect.' }, { status: 403 })
+    }
+    return Response.json({ actions: url.endsWith('apres=0') ? [action] : [] })
+  })
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+it('n’appelle rien sans relais, puis connecte, signale la tâche reçue et se déconnecte', async () => {
+  window.location.hash = '#/reglages'
+  render(<App />)
+  const field = await screen.findByLabelText('Code de connexion')
+  expect(calls).toEqual([])
+
+  await userEvent.type(field, 'https://relais.test#faux')
+  await userEvent.click(screen.getByRole('button', { name: 'Connecter' }))
+  expect(await screen.findByText('Code de connexion incorrect.')).toBeTruthy()
+  await userEvent.clear(field)
+  await userEvent.type(field, 'https://relais.test#bon')
+  await userEvent.click(screen.getByRole('button', { name: 'Connecter' }))
+  expect(await screen.findByText('Relais connecté.', { exact: false })).toBeTruthy()
+  await waitFor(async () => expect(await db.tasks.count()).toBe(1))
+
+  await userEvent.click(screen.getByRole('link', { name: 'Aujourd’hui' }))
+  expect(await screen.findByText('Claude a ajouté une tâche.')).toBeTruthy()
+  await userEvent.click(screen.getByRole('button', { name: 'Vu' }))
+  await waitFor(() => expect(screen.queryByText('Claude a ajouté une tâche.')).toBeNull())
+  expect(screen.getByRole('heading', { name: 'TD 8, exercice 3' })).toBeTruthy()
+
+  await userEvent.click(screen.getAllByRole('link', { name: 'Réglages' })[0]!)
+  await userEvent.click(await screen.findByRole('button', { name: 'Déconnecter cet appareil' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Confirmer la déconnexion ?' }))
+  expect(await screen.findByLabelText('Code de connexion')).toBeTruthy()
+  expect(await db.tasks.count()).toBe(1)
+})

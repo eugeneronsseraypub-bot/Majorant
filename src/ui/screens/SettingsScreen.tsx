@@ -1,5 +1,4 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { aiService } from '../../ai/service'
 import { BackupError, createBackup, deleteAllData, documentsWithoutFile, markBackupDone, readBackup, restoreBackup, type Backup, type RestoreMode } from '../../backup/backup-service'
 import { clearDemo, loadDemo } from '../../data/demo'
 import { updateSettings } from '../../data/repositories'
@@ -9,6 +8,7 @@ import { addDays, formatLongDate, formatMinutes, mondayOf, toISODate, weekLetter
 import { Field, FieldRow } from '../components/fields'
 import { Button, Card, ConfirmButton, Notice, Page, Section, Segmented } from '../components/primitives'
 import { Sheet } from '../components/Sheet'
+import { RelayPanel } from '../relay-panels'
 import { useWorkspace } from '../workspace'
 
 const targets = [0, 30, 60, 90, 120, 150, 180, 210, 240, 300, 360, 420, 480]
@@ -60,10 +60,7 @@ export function SettingsScreen() {
       </Section>
 
       <Section title="Assistant IA">
-        <Card>
-          <p className="text-[15px]">{aiService.list().length === 0 ? 'Aucun service d’IA n’est connecté.' : aiService.list().map((p) => p.label).join(', ')}</p>
-          <p className="mt-1 text-sm text-muted">Majorant fonctionne entièrement sans IA. Tes données ne quittent pas cet appareil.</p>
-        </Card>
+        <RelayPanel />
       </Section>
 
       <Section title="Données">

@@ -17,11 +17,11 @@ Si PowerShell refuse d'exécuter `npm` (« l'exécution de scripts est désactiv
 
 ## Installer sur l'iPhone
 
-iOS exige une adresse HTTPS pour installer l'application et l'utiliser hors ligne. GitHub Pages la fournit gratuitement : à chaque envoi sur la branche `main`, `.github/workflows/deploy.yml` lance les tests, compile et publie sur `https://<compte>.github.io/majorant/`. Réglage unique dans le dépôt : Settings > Pages > Source > **GitHub Actions**.
+iOS exige une adresse HTTPS pour installer l'application et l'utiliser hors ligne. GitHub Pages la fournit gratuitement : à chaque envoi sur la branche `main`, `.github/workflows/deploy.yml` lance les tests, compile et publie sur `https://<compte>.github.io/Majorant/` (majuscule comprise : l'adresse reprend le nom exact du dépôt). Réglage unique dans le dépôt : Settings > Pages > Source > **GitHub Actions**.
 
-1. Sur l'iPhone, ouvre l'adresse dans **Safari** et attends quelques secondes que tout se télécharge.
+1. Sur l'iPhone, ouvre l'adresse dans **Safari**.
 2. Partager > **Sur l'écran d'accueil**.
-3. Lance Majorant depuis son icône.
+3. Lance Majorant depuis son icône et laisse-le ouvert une à deux minutes avec du réseau : il se télécharge pour le mode hors ligne.
 
 Les chemins sont relatifs : la même version fonctionne à la racine d'un domaine ou dans un sous-dossier. Le dépôt est public : `.gitignore` en exclut les PDF, les sauvegardes et les dossiers de documents.
 

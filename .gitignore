@@ -18,6 +18,8 @@
 *.pem
 *.key
 /.claude/
+.dev.vars*
+.wrangler/
 
 # Recréés automatiquement
 node_modules/

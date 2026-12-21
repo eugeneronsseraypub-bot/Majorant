@@ -12,6 +12,7 @@ import { currentAndNext, slotsOn } from '../../planning/timetable'
 import { ChapterReviewSheet, CheckCircle, TaskList } from '../components/items'
 import { AddButton, Button, Dot, Empty, FoldedSection, List, Meta, Page, RowChevron, Section } from '../components/primitives'
 import { TaskForm } from '../forms'
+import { RelayNotice } from '../relay-panels'
 import { useWorkspace } from '../workspace'
 
 type Panel = { type: 'task'; task?: Task; defaults?: Partial<NewEntity<Task>> } | { type: 'review'; chapter: Chapter }
@@ -70,6 +71,10 @@ export function TodayScreen() {
           {current ? <SlotSentence prefix="En ce moment" slot={current} until /> : next && <SlotSentence prefix="Prochain créneau" slot={next} />}
         </p>
       )}
+
+      <div className="mb-4 empty:hidden">
+        <RelayNotice />
+      </div>
 
       {isEmpty ? (
         <Empty

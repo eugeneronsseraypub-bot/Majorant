@@ -12,6 +12,7 @@ import { SkillsScreen, SubjectScreen, SubjectsScreen } from './screens/SubjectSc
 import { TodayScreen } from './screens/TodayScreen'
 import { WeekScreen } from './screens/WeekScreen'
 import { DeadlinesScreen, TasksScreen } from './screens/WorkScreens'
+import { useRelaySync } from './relay-panels'
 import { useWorkspace, WorkspaceProvider } from './workspace'
 
 interface Tab {
@@ -47,6 +48,7 @@ function Shell() {
     // Accolades nécessaires : scrollTo renvoie une promesse dans les navigateurs récents.
     void window.scrollTo(0, 0)
   }, [pathname])
+  useRelaySync()
   // Lecture des PDF en arrière-plan : au démarrage, puis à chaque document ajouté.
   const { ws } = useWorkspace()
   const library = ws.documents.map((d) => d.id).sort().join()

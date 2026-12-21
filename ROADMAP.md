@@ -14,6 +14,17 @@ Ces points n'ont pas pu être testés pendant le développement, faute d'iPhone 
 - [ ] Vrais cours scannés ; grosse bibliothèque et sa sauvegarde sur iPhone.
 - [x] Bandeau « Nouvelle version disponible » lors d'une vraie mise à jour (vérifié sur ordinateur le 21 décembre 2026, données de la version 1 conservées).
 
+## Assistant IA autonome
+
+Moteur : Claude, par l'abonnement de l'étudiant, à travers un relais gratuit. OpenJarvis étudié et écarté (ordinateur trop juste).
+
+- [ ] **Étape 0, preuve** : PC éteint, Claude crée une tâche qui apparaît sur l'iPhone. Relais et connexion développés et testés en local le 21 décembre 2026 ; mise en ligne à faire.
+- [ ] **Étape 1, relais** : synchronisation, vraie connexion du connecteur, historique et annulation, origine « généré » sur les tâches.
+- [ ] **Étape 2, PDF** : chapitres, compétences et exercices créés à partir des documents.
+- [ ] **Étape 3, tests** : réponses corrigées par l'IA, contestables.
+- [ ] **Étape 4, planning** : plan du matin et notification.
+- [ ] **Étape 5, khôlles et DS**.
+
 ## Mission 02, le cerveau pédagogique
 
 - [x] **Lot 1, connaissances et preuves** (21 décembre 2026) : connaissances et exercices par chapitre, essais, maîtrise calculée sur les résultats, bilan de chapitre avec prochain exercice, plusieurs PDF dès la création d'un chapitre, origine des contenus, renvoi vers une page de PDF.
