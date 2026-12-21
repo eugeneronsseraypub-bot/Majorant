@@ -1,0 +1,98 @@
+# Modèle de données
+
+Source de vérité : `src/domain/schema.ts`. Base IndexedDB `majorant`, schéma version 4.
+
+## Champs communs
+
+`id` (UUID), `createdAt`, `updatedAt` (ISO 8601, UTC), `demo` (présent et vrai sur les seules données de démonstration).
+
+Les dates civiles sont au format `AAAA-MM-JJ` et les heures au format `HH:MM`, en heure locale.
+
+## Tables
+
+| Table | Champs propres |
+| --- | --- |
+| `subjects` | `name`, `color`, `weight` (importance 1 à 5), `order` |
+| `chapters` | `subjectId`, `title`, `order`, `status`, `notes`, `reviewStage`, `nextReviewOn` |
+| `skills` | `chapterId`, `label`, `level` (auto-évaluation de 0 à 4, sans valeur de preuve), `assessedAt`, `knowledgeIds` (cours nécessaire ; vide = celui du chapitre) |
+| `knowledge` | `chapterId`, `kind`, `title`, `content`, `origin`, `documentId`, `page` |
+| `exercises` | `chapterId`, `title`, `stage`, `skillIds`, `statement`, `solution`, `targetMinutes`, `origin`, `documentId`, `page` |
+| `attempts` | `chapterId`, `targetType` (`connaissance`, `exercice`), `targetId`, `label`, `skillIds`, `stage`, `result`, `autonomy`, `writing`, `minutes`, `targetMinutes`, `cause`, `errorId`, `date` |
+| `tasks` | `title`, `kind`, `status`, `priority`, `estimatedMinutes`, `dueDate`, `plannedFor`, `completedAt`, `subjectId`, `chapterId`, `deadlineId`, `notes` |
+| `deadlines` | `title`, `kind`, `date`, `time`, `subjectId`, `chapterIds`, `notes` |
+| `slots` | `title`, `kind`, `weekday` (1 lundi à 7 dimanche), `start`, `end`, `week`, `subjectId`, `location` |
+| `errors` | `subjectId`, `chapterId`, `category`, `skillIds` (compétences en cause), `stage` (niveau de l'exercice raté, vide = application directe), `source`, `description`, `correction`, `reviewStage`, `nextReviewOn` (vide si corrigée) |
+| `documents` | `name`, `kind`, `subjectId`, `chapterIds`, `origin` (vide = à préciser), `sha256` (vide tant qu'elle n'est pas calculée), `size`, `pageCount`, `lastPage` |
+| `documentFiles` | `id` (celui du document), `data` |
+| `documentPages` | clé `documentId` + `page`, `status`, `text`, `version` (de l'extracteur) |
+| `reviews` | `targetType`, `targetId`, `subjectId`, `outcome`, `minutes`, `date` |
+| `settings` | ligne unique `app` : `weekdayMinutes`, `weekendMinutes`, `weekAReference`, `lastBackupAt`, `aiProviderId` |
+
+`dueDate` est la date limite ; `plannedFor` est le jour choisi pour travailler.
+
+Un essai recopie l'intitulé, l'étape, les compétences et la durée visée de l'exercice : la preuve reste exacte si l'exercice change ou disparaît. Le niveau de maîtrise n'est jamais stocké, il se recalcule à partir des essais. Il en va de même des étapes d'une séance et des phases d'une erreur ; seule l'échéance `nextReviewOn` est tenue à jour.
+
+Dans `knowledge` et `exercises`, `documentId` et `page` sont saisis par l'étudiant.
+
+`documentPages` se recalcule à partir des PDF : cette table n'est ni sauvegardée, ni modifiable à la main.
+
+Pour une connaissance ou un exercice, `origin` vaut `personnel` par défaut ; pour un document, elle reste vide. Rien n'est attribué au professeur sans choix explicite, et un contenu `genere` est signalé partout où il apparaît.
+
+## Valeurs énumérées
+
+| Champ | Valeurs |
+| --- | --- |
+| Avancement d'un chapitre | `a_venir`, `en_cours`, `termine` |
+| Statut d'une tâche | `a_faire`, `en_cours`, `termine` |
+| Priorité | `basse`, `normale`, `haute` |
+| Type de tâche | `cours`, `td`, `dm`, `revision`, `colle`, `ds`, `autre` |
+| Type d'échéance | `ds`, `colle`, `dm`, `concours`, `autre` |
+| Type de créneau | `cours`, `td`, `tp`, `colle`, `ds`, `etude`, `autre` |
+| Semaine d'un créneau | `toutes`, `A`, `B` |
+| Cause d'erreur | `cours`, `methode`, `calcul`, `comprehension`, `redaction`, `etourderie`, `temps` |
+| Type de document | `cours`, `td`, `dm`, `ds`, `colle`, `corrige_td`, `corrige_dm`, `corrige_ds`, `corrige_colle`, `corrige` (autre corrigé), `autre` |
+| État d'une page | `texte`, `vide`, `scan`, `a_verifier`, `echec` |
+| Résultat de révision | `oublie`, `difficile`, `acquis` |
+| Type de connaissance | `notion`, `definition`, `theoreme`, `demonstration`, `methode`, `erreur_classique` |
+| Étape d'un exercice | `comprehension`, `application`, `intermediaire`, `difficile`, `transversal` |
+| Étape d'un essai | `theorie`, puis celles d'un exercice |
+| Origine d'un contenu | `professeur`, `personnel`, `genere` |
+| Résultat d'un essai | `echec`, `partiel`, `reussi` |
+| Autonomie | `corrige`, `indice`, `seul` |
+| Rédaction | `insuffisante`, `correcte`, `rigoureuse` |
+
+## Liens et suppressions
+
+```
+subjects ──< chapters ──< skills, knowledge, exercises, attempts   supprimés avec leur parent
+    └──< tasks, errors, documents, slots, deadlines, reviews   conservés, lien remis à vide
+deadlines ──< tasks                     conservées, lien remis à vide
+chapters >──< documents                  conservés, chapitre retiré de `chapterIds`
+documents ── documentFiles, documentPages   supprimés ensemble
+knowledge ──< attempts                  supprimés ensemble
+exercises ──< attempts                  conservés : ce sont des preuves
+documents ──< knowledge, exercises      conservés, renvoi remis à vide
+skills >──< knowledge                   conservées, point de cours retiré de `knowledgeIds`
+errors, exercises >──< skills           conservés, compétence retirée de `skillIds`
+```
+
+Après une restauration sans PDF, les renvois vers les documents absents sont conservés : ils redeviennent actifs si le document revient.
+
+`repairReferences()` (`src/data/commands.ts`) applique ces règles après chaque suppression et chaque restauration.
+
+## Historique des versions
+
+| Version | Changement |
+| --- | --- |
+| 1 | Fondations |
+| 2 | Ajout de `knowledge`, `exercises`, `attempts`. Aucune donnée existante n'est modifiée. |
+| 3 | Ajout de `documentPages`. Dans `documents`, `chapterId` devient `chapterIds` (valeur conservée) ; `origin` et `sha256` sont ajoutés, vides. Les PDF ne sont pas touchés. |
+| 4 | Ajout de `knowledgeIds` (vide) dans `skills`, de `skillIds` et `stage` dans `errors`, remplis à partir de l'essai qui a créé l'erreur, sinon vides. Aucune valeur existante n'est modifiée. |
+
+## Faire évoluer le schéma
+
+1. Modifier `domain/schema.ts`.
+2. Ajouter `this.version(n).stores({...}).upgrade(...)` dans `data/db.ts`, sans modifier les versions publiées.
+3. Augmenter `SCHEMA_VERSION`.
+4. Convertir les anciennes sauvegardes dans `upgradeData` (`backup-service.ts`).
+5. Tester la restauration d'une sauvegarde de l'ancienne version.

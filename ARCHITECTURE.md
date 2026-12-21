@@ -1,0 +1,152 @@
+# Architecture
+
+PWA statique sans serveur : React, TypeScript, Vite, Tailwind CSS, Dexie (IndexedDB), PDF.js, Workbox.
+
+## Modules
+
+| Dossier | Rôle | Dépend de |
+| --- | --- | --- |
+| `domain` | Schémas Zod et types, dates civiles, libellés | – |
+| `data` | Base Dexie, dépôts, opérations multi-tables, démonstration | `domain` |
+| `planning` | Emploi du temps, priorités, plan du jour | `domain`, `pedagogy` |
+| `pedagogy` | Maîtrise par preuves, séance guidée, cycle d'erreur, bilan de chapitre, répétition espacée | `domain`, `data` (services seuls) |
+| `documents` | Import, stockage et rendu des PDF, lecture du texte, recherche, passages | `domain`, `data`, `ai` (types) |
+| `backup` | Sauvegarde et restauration, lecture et écriture de ZIP | `domain`, `data`, `documents` |
+| `ai` | Contrat et registre des fournisseurs | – |
+| `ui` | Écrans, formulaires, composants | tous |
+
+Aucun module n'importe `ui`.
+
+## Circulation des données
+
+```
+écran ── écriture ──> dépôt / commande / service ──> IndexedDB
+  ^                                                      │
+  └── useWorkspace() <── requête réactive (Dexie) <──────┘
+```
+
+`useWorkspace()` fournit toutes les données sauf les fichiers PDF et le texte de leurs pages. Les moteurs reçoivent cet objet et renvoient un résultat ; ils ne lisent jamais la base. Ce choix convient à quelques milliers d'enregistrements, bien au-delà de deux ans de prépa. S'il fallait paginer, seul `data/` changerait.
+
+## Moteur de planification
+
+`buildWorkItems` réunit cinq sources : tâches, révisions de chapitres dues, erreurs à revoir, échéances proches sans tâche associée, exercices recommandés. Chaque élément reçoit un score et une raison affichée à l'écran.
+
+Le score additionne l'urgence (retard 100 et plus, aujourd'hui 90, demain 75, puis décroissant), le choix « à faire aujourd'hui » (+45), la priorité, une tâche déjà commencée, la fragilité du chapitre et l'importance de la matière. Une tâche hérite de la date de l'échéance à laquelle elle est liée.
+
+Les exercices recommandés viennent de `chapterProgress` : un par chapitre commencé, trois par jour au plus, moins les chapitres déjà travaillés dans la journée. Un chapitre au programme d'une évaluation dans les 7 jours passe devant, puis un échec à rattraper. Ils restent derrière les échéances proches et ne sont jamais obligatoires. Une erreur due n'est comptée que dans la ligne « Revoir n erreurs ».
+
+`buildDayPlan` remplit la journée dans cet ordre jusqu'au temps disponible : créneaux « travail personnel » restants s'il y en a ce jour-là, sinon objectif des réglages moins le travail déjà fait. Le travail en retard, dû ou prévu aujourd'hui y figure toujours, quitte à annoncer une journée surchargée.
+
+## Système pédagogique
+
+### Maîtrise par preuves (`mastery.ts`)
+
+Une preuve est un exercice réussi, seul, sans rédaction insuffisante, au moins au niveau « application directe ». Lire le cours, s'auto-évaluer ou réussir une question de compréhension ne prouve rien.
+
+| Niveau | Condition |
+| --- | --- |
+| 0 Non évaluée | aucun essai |
+| 1 Fragile | des essais, aucune preuve |
+| 2 Partielle | une preuve |
+| 3 Solide | deux exercices différents, à deux jours différents, dont un intermédiaire ou plus |
+| 4 Maîtrisée | trois exercices différents, dont un difficile ou transversal, sur au moins 7 jours, rédaction relue et correcte, durée médiane au plus 1,5 fois la durée visée (si elle est relevée) |
+
+Un échec non rattrapé par une preuve de même niveau plafonne la compétence : à 1 (compréhension, application), 2 (intermédiaire) ou 3 (difficile, transversal). `skillMastery` renvoie aussi ce qu'il manque pour progresser.
+
+- Chapitre et matière : moyenne de toutes les compétences ; une compétence jamais testée compte pour zéro. Les chapitres « à venir » ne pèsent pas dans la matière.
+- Connaissance sue : dernière restitution exacte et deux réussites à des jours différents.
+- Auto-évaluation (`skills.level`) : affichée comme un ressenti. Elle ne sert qu'à signaler un chapitre fragile en l'absence de preuves.
+
+### Prochain exercice (`progress.ts`)
+
+`chapterProgress` répartit le chapitre entre maîtrisé et à travailler, puis recommande dans cet ordre : une erreur due ; une connaissance tant que plus de la moitié du cours n'a pas été restituée ; la compétence ratée ou la plus basse, à l'étape où en est sa séance ; un exercice jamais réussi ; une connaissance à confirmer. `choice.ts` choisit l'exercice : un neuf avant un raté, jamais le jour même. Un exercice déjà réussi n'est reproposé que pour corriger une erreur, après 7 jours et faute de mieux. S'il n'existe aucun exercice adapté, l'application dit lequel ajouter : elle n'en invente pas.
+
+### Séance guidée (`session.ts`, écran `/seance/:id`)
+
+Une séance porte sur une compétence et suit six étapes : cours, compréhension, application directe, intermédiaire, difficile, transversal. Rien n'est mémorisé à part : la séance se déduit des essais, donc quitter l'application ne perd rien.
+
+- Cours : les points choisis pour la compétence (`knowledgeIds`) doivent tous être restitués ; sans choix, la moitié de ceux du chapitre.
+- Une étape d'exercice est validée par une preuve de son niveau ou d'un niveau supérieur. Seul un exercice transversal valide la dernière.
+- Un échec rouvre son étape jusqu'à une preuve du même niveau.
+- Une étape sans support (aucun point de cours, aucune question de compréhension) est signalée et ne bloque pas.
+- Deux exercices non réussis le même jour : pause jusqu'au lendemain, seul le cours reste proposé.
+
+### Cycle d'une erreur (`error-cycle.ts`)
+
+Une erreur reliée à une compétence suit ces phases, déduites des essais postérieurs :
+
+1. `cours`, si la cause est le cours, la méthode ou la compréhension : réciter les points reliés à la compétence.
+2. `exercice` : réussir seul un exercice du même niveau. Une erreur de rédaction exige une copie relue ; une erreur de temps, une durée mesurée d'au plus 1,5 fois la durée visée.
+3. `verification` : réussir seul un **autre** exercice, au moins 3 jours après.
+4. `corrigee`. Une même cause, ou un nouvel échec sans difficulté supplémentaire, ramène au début.
+
+Relire la correction ne suffit donc pas. Sans compétence reliée (phase `revision`), aucun exercice ne peut servir de preuve : l'erreur suit les révisions espacées, et l'écran la dit « revue, non prouvée ».
+
+### Enregistrement (`practice-service.ts`)
+
+Un exercice raté, partiel ou mal rédigé exige une cause et une description, et crée une entrée du carnet d'erreurs dans la même transaction. Chaque essai remet aussi à jour l'échéance des erreurs ouvertes de ses compétences. Retirer un essai rouvre une erreur dont il était la preuve.
+
+### Révisions
+
+- Révisions : paliers de 1, 3, 7, 14, 30 et 60 jours. Oublié ramène au début, difficile maintient, acquis avance.
+- Erreur sans compétence : close après un « acquis » menant au palier de 14 jours. Une erreur reliée ne l'est que par le cycle ci-dessus.
+- Chaque révision est historisée dans `reviews` pour les futures statistiques.
+
+## Documents
+
+Les fichiers sont dans une table séparée de leurs métadonnées, en `ArrayBuffer`. PDF.js est chargé à la demande, en version « legacy » pour les Safari plus anciens, avec ses ressources copiées dans `public/pdfjs` par `scripts/copy-pdfjs.mjs`. La résolution du canevas est plafonnée à cause des limites d'iOS.
+
+### Import et doublons
+
+`importDocument` calcule l'empreinte SHA-256 du fichier. Si elle est déjà connue, les chapitres demandés s'ajoutent à la fiche existante et rien n'est recopié. `mergeDuplicate` réunit deux fiches d'un même fichier, sur demande de l'étudiant.
+
+### Lecture du texte (`extraction-service.ts`)
+
+`processLibrary` démarre avec l'application, après un import et après une restauration. Il complète les empreintes manquantes, puis lit les pages absentes de `documentPages`, par lots de 8 : une interruption ne fait perdre que le lot en cours. `page-status.ts` classe chaque page selon la quantité de texte, la part illisible et la surface couverte par des images. `text.ts` recompose les accents que LaTeX sépare de leur lettre et les mots coupés en fin de ligne.
+
+Augmenter `EXTRACTOR_VERSION` fait relire toute la bibliothèque : à faire dès que le texte produit change.
+
+### Recherche (`search.ts`)
+
+Les pages lues sont chargées en mémoire à la première recherche, sans accents ni majuscules, puis tenues à jour. Une recherche parcourt cet index : sans dépendance, et assez rapide pour des milliers de pages.
+
+Ce que cette lecture ne sait pas faire (formules, schémas, scans) est décrit dans AUDIT_DOCUMENTS.md.
+
+## Sauvegarde
+
+ZIP contenant `manifest.json`, `data.json` et `files/<id>.pdf`. Les PDF sont écrits et relus un par un (`zip.ts`), pour ne pas charger la bibliothèque en mémoire ; limite de 4 Go.
+
+À la restauration, tout le fichier est contrôlé avant la première écriture, taille et empreinte des PDF comprises. Les nouveaux PDF sont ensuite déposés, puis une transaction unique change les données ; en cas d'échec, les PDF déposés sont retirés. Le texte des pages n'est pas sauvegardé, il se recalcule.
+
+La fusion compare `updatedAt` et garde le plus récent. Les suppressions ne sont pas propagées : il faudrait pour cela des marqueurs de suppression (voir ROADMAP.md).
+
+## Intégration IA
+
+Aucun fournisseur n'est livré. Pour en ajouter un :
+
+1. Implémenter `AIProvider` (`src/ai/provider.ts`) dans un nouveau fichier.
+2. L'enregistrer dans `src/ai/service.ts`.
+3. Appeler `aiService.run(settings.aiProviderId, demande)` depuis l'écran concerné et traiter `AIError`.
+
+Le reste de l'application ne change pas. Un fournisseur distant appelle un relais (fonction serveur) qui détient la clé : tout ce qui se trouve dans le navigateur est lisible par quiconque l'ouvre. L'appelant construit explicitement le contexte transmis, pour maîtriser ce qui sort de l'appareil.
+
+Une IA n'a accès qu'au texte placé dans `AIRequest.context`. Un PDF enregistré dans IndexedDB lui est invisible. `documents/passages.ts` sait préparer ce contexte : `findPassages` choisit des pages lues, `toContextBlocks` les transmet avec leur source (document, page, origine). Aucun écran ne l'utilise encore.
+
+## Mode hors ligne et mises à jour
+
+Le service worker met en cache toute l'application, ressources PDF.js comprises. Une nouvelle version est proposée par un bandeau et n'interrompt jamais une saisie. Les chemins relatifs et `HashRouter` permettent un hébergement à la racine ou dans un sous-dossier, sans configuration.
+
+## Tests
+
+- `mastery.test.ts` niveaux de maîtrise, connaissances, recommandation
+- `session.test.ts` séance guidée, cycle d'erreur, exercices dans le plan du jour, durée de calcul sur deux ans de données
+- `session-flow.test.tsx` parcours d'une séance et du carnet d'erreurs
+- `logic.test.ts` dates, emploi du temps, planification, pédagogie, IA
+- `storage.test.ts` dépôts, suppressions, démonstration, essais, documents, sauvegarde, passage d'une version du schéma à la suivante
+- `documents.test.ts` conservation des PDF à l'octet près, plusieurs chapitres, doublons, sauvegarde
+- `extraction.test.ts` lecture page par page avec PDF.js, états, reprise, relance
+- `search.test.ts` recherche dans le contenu, extraits, passages, 5 000 pages
+- `library.test.tsx` écrans de la bibliothèque, ouverture à une page
+- `pdf-factory.ts` fabrique les PDF de test : aucun vrai document dans les tests
+- `flows.test.tsx` parcours utilisateur
+- `screens.test.tsx` rendu de chaque écran, vide et rempli

@@ -1,0 +1,270 @@
+/** Feuilles de travail : restituer une connaissance, faire un exercice, consulter une compétence. */
+import { FileText } from 'lucide-react'
+import { useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
+import { formatMinutes, formatShortDate } from '../domain/dates'
+import { attemptResultLabels, autonomyLabels, errorCategoryCriteria, errorCategoryLabels, knowledgeKindLabels, originLabels, skillLevelLabels, stageLabels, writingLabels } from '../domain/labels'
+import { attemptResults, autonomyLevels, errorCategories, writingLevels, type Attempt, type Exercise, type Knowledge, type Skill } from '../domain/schema'
+import { isRecallable, isSlow, knowledgeState, knowledgeStateLabels, skillMastery } from '../pedagogy/mastery'
+import { VERIFY_AFTER_DAYS } from '../pedagogy/error-cycle'
+import { needsAnalysis, recordExercise, recordRecall, removeAttempt, type ExerciseReport } from '../pedagogy/practice-service'
+import { assessSkill } from '../pedagogy/review-service'
+import { CheckList, NumberField, SelectField, TextArea, useDraft } from './components/fields'
+import { Button, ButtonLink, ConfirmButton, Meta, Notice, Segmented } from './components/primitives'
+import { FormSheet, Sheet } from './components/Sheet'
+import { useWorkspace } from './workspace'
+
+/** Origine et lien vers la page du PDF. Un contenu généré est toujours signalé. */
+function SourceLine({ item }: { item: Pick<Knowledge, 'origin' | 'documentId' | 'page'> }) {
+  const { ws } = useWorkspace()
+  const document = ws.documents.find((d) => d.id === item.documentId)
+  return (
+    <>
+      {item.origin === 'genere' && <Notice>Contenu généré : compare-le à ton cours avant de t’y fier.</Notice>}
+      {document && (
+        <Link
+          to={`/document/${document.id}${item.page ? `?page=${item.page}` : ''}`}
+          className="flex min-h-11 items-center gap-2 rounded-xl bg-sunken px-4 py-2 text-[15px] font-semibold"
+        >
+          <FileText size={18} aria-hidden className="shrink-0" />
+          <span className="[overflow-wrap:anywhere]">{document.name}{item.page ? `, page ${item.page}` : ''}</span>
+        </Link>
+      )}
+    </>
+  )
+}
+
+const recallLabels: Record<Attempt['result'], string> = { echec: 'Pas su', partiel: 'Incomplet', reussi: 'Exact' }
+
+export function RecallSheet({ item, onEdit, onClose }: { item: Knowledge; onEdit: () => void; onClose: () => void }) {
+  const { ws, today } = useWorkspace()
+  const recallable = isRecallable(item)
+  const [revealed, setRevealed] = useState(!recallable)
+  const history = ws.attempts.filter((a) => a.targetId === item.id)
+  return (
+    <Sheet title={knowledgeKindLabels[item.kind]} onClose={onClose}>
+      <div className="space-y-4">
+        <div>
+          <h3 className="text-xl font-bold break-words">{item.title}</h3>
+          <Meta
+            items={[
+              recallable && knowledgeStateLabels[knowledgeState(item.id, ws.attempts)],
+              originLabels[item.origin],
+              history.length > 0 && `Dernier essai : ${formatShortDate(history.at(-1)!.date)}`,
+            ]}
+          />
+        </div>
+        {!revealed ? (
+          <>
+            <p className="text-[15px] text-muted">
+              {item.kind === 'demonstration' ? 'Écris la démonstration complète' : item.kind === 'methode' ? 'Écris les étapes de la méthode' : 'Écris l’énoncé exact, hypothèses comprises'}, sans support. Compare ensuite.
+            </p>
+            <Button variant="primary" className="w-full" onClick={() => setRevealed(true)}>Comparer</Button>
+          </>
+        ) : (
+          <>
+            {item.content ? (
+              <div className="rounded-xl bg-accent-soft px-3 py-2.5 text-[15px] whitespace-pre-wrap break-words">{item.content}</div>
+            ) : (
+              <p className="text-[15px] text-muted">Aucun contenu enregistré : compare avec ton cours.</p>
+            )}
+            <SourceLine item={item} />
+            {recallable && (
+              <div>
+                <p className="mb-2 text-sm font-medium text-muted">Une hypothèse oubliée compte comme incomplet.</p>
+                <div className="grid grid-cols-3 gap-2">
+                  {attemptResults.map((result) => (
+                    <Button
+                      key={result}
+                      variant={result === 'reussi' ? 'primary' : 'secondary'}
+                      className="px-1"
+                      onClick={() => {
+                        void recordRecall(item, result, today)
+                        onClose()
+                      }}
+                    >
+                      {recallLabels[result]}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+        <Button variant="ghost" className="w-full" onClick={onEdit}>Modifier</Button>
+      </div>
+    </Sheet>
+  )
+}
+
+function Choice<T extends string>({ label, values, labels, value, onChange }: { label: string; values: readonly T[]; labels: Record<T, string>; value: T | null; onChange: (value: T) => void }) {
+  return (
+    <div>
+      <p className="mb-1 text-sm font-medium text-muted">{label}</p>
+      <Segmented label={label} value={value} options={values.map((v) => ({ value: v, label: labels[v] }))} onChange={onChange} />
+    </div>
+  )
+}
+
+export function ExerciseSheet({ exercise, onEdit, onClose }: { exercise: Exercise; onEdit: () => void; onClose: () => void }) {
+  const { ws, today, chapter } = useWorkspace()
+  const [showSolution, setShowSolution] = useState(false)
+  // Aucun résultat présélectionné : il faut se prononcer.
+  const { draft, set } = useDraft<ExerciseReport>({ result: null, autonomy: null, writing: null, minutes: null, cause: null, mistake: '', correction: '', errorSkillIds: exercise.skillIds })
+  const skills = ws.skills.filter((s) => exercise.skillIds.includes(s.id))
+  const history = ws.attempts.filter((a) => a.targetId === exercise.id)
+  const save = async () => {
+    const owner = chapter(exercise.chapterId)
+    if (!owner) throw new Error('Le chapitre de cet exercice n’existe plus.')
+    await recordExercise(exercise, owner, draft, today)
+  }
+  return (
+    <FormSheet title="Exercice" onClose={onClose} onSubmit={save}>
+      <div>
+        <h3 className="text-xl font-bold break-words">{exercise.title}</h3>
+        <Meta items={[stageLabels[exercise.stage], exercise.targetMinutes && `${formatMinutes(exercise.targetMinutes)} visées`, originLabels[exercise.origin]]} />
+      </div>
+      {skills.length > 0 ? (
+        <ul className="list-disc space-y-1 pl-5 text-[15px]">
+          {skills.map((s) => <li key={s.id}>{s.label}</li>)}
+        </ul>
+      ) : (
+        <Notice>Cet exercice n’est relié à aucune compétence : son résultat ne prouvera rien.</Notice>
+      )}
+      {exercise.statement && <p className="rounded-xl bg-bg px-3 py-2.5 text-[15px] whitespace-pre-wrap break-words">{exercise.statement}</p>}
+      <SourceLine item={exercise} />
+      {exercise.solution &&
+        (showSolution ? (
+          <div className="rounded-xl bg-accent-soft px-3 py-2.5 text-[15px] whitespace-pre-wrap break-words">{exercise.solution}</div>
+        ) : (
+          <Button className="w-full" onClick={() => setShowSolution(true)}>Voir le corrigé</Button>
+        ))}
+
+      <Choice label="Résultat" values={attemptResults} labels={attemptResultLabels} value={draft.result} onChange={set('result')} />
+      <Choice label="Autonomie" values={autonomyLevels} labels={autonomyLabels} value={draft.autonomy} onChange={set('autonomy')} />
+      <Choice label="Rédaction, si elle a été relue" values={writingLevels} labels={writingLabels} value={draft.writing} onChange={(v) => set('writing')(v === draft.writing ? null : v)} />
+      <NumberField label="Durée réelle (min)" value={draft.minutes} onChange={set('minutes')} />
+      {needsAnalysis(draft) && (
+        <fieldset className="space-y-4 border-t border-line pt-4">
+          <legend className="sr-only">Analyse de l’erreur</legend>
+          <div>
+            <SelectField
+              label="Cause principale"
+              value={draft.cause ?? ''}
+              labels={{ '': 'À choisir', ...errorCategoryLabels }}
+              onChange={(cause) => set('cause')(cause === '' ? null : cause)}
+            />
+            {draft.cause ? <p className="mt-1 text-sm text-muted">{errorCategoryCriteria[draft.cause]}</p> : <CauseHelp onChoose={set('cause')} />}
+          </div>
+          {skills.length > 1 && <CheckList legend="Compétences en cause" options={skills} value={draft.errorSkillIds ?? []} onChange={set('errorSkillIds')} />}
+          <TextArea label="Ce qui n’a pas marché" value={draft.mistake} onChange={set('mistake')} />
+          <TextArea label="Ce qu’il fallait faire" value={draft.correction} onChange={set('correction')} hint={
+              skills.length > 0
+                ? `Noté dans le carnet. L’erreur sera corrigée après deux exercices différents réussis seul, à ${VERIFY_AFTER_DAYS} jours d’écart.`
+                : 'Noté dans le carnet d’erreurs, à revoir demain.'
+            }
+          />
+        </fieldset>
+      )}
+      {history.length > 0 && <AttemptHistory attempts={history} />}
+      <Button variant="ghost" className="w-full" onClick={onEdit}>Modifier l’exercice</Button>
+    </FormSheet>
+  )
+}
+
+/** Choisir la cause par son critère plutôt que par son nom. */
+function CauseHelp({ onChoose }: { onChoose: (cause: Attempt['cause']) => void }) {
+  return (
+    <details>
+      <summary className="flex min-h-11 items-center text-[15px] font-medium text-accent">Comment trancher ?</summary>
+      <ul className="divide-y divide-line rounded-xl bg-bg px-3">
+        {errorCategories.map((category) => (
+          <li key={category}>
+            <button type="button" onClick={() => onChoose(category)} className="min-h-11 w-full py-2.5 text-left text-[15px] leading-snug">
+              {errorCategoryCriteria[category]}
+              <span className="block text-sm text-muted">{errorCategoryLabels[category]}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
+export function SkillSheet({ skill, onEdit, onClose }: { skill: Skill; onEdit: () => void; onClose: () => void }) {
+  const { ws } = useWorkspace()
+  const inSession = useLocation().pathname === `/seance/${skill.id}`
+  const mastery = skillMastery(skill.id, ws.attempts)
+  const causes = [...new Set(mastery.attempts.flatMap((a) => (a.cause ? [errorCategoryLabels[a.cause]] : [])))]
+  const facts: [string, string][] = [
+    ['Autonomie', mastery.autonomy === null ? 'Inconnue' : `${Math.round(mastery.autonomy * 100)} % des essais récents seul`],
+    ['Rapidité', mastery.pace === null ? 'Non mesurée' : `${isSlow(mastery.pace) ? 'Trop lent' : 'Dans les temps'}, ${mastery.pace.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} fois la durée visée`],
+    ['Rédaction', mastery.writing ? writingLabels[mastery.writing] : 'Jamais relue'],
+    ['Erreurs', causes.length > 0 ? causes.join(', ') : 'Aucune relevée'],
+  ]
+  return (
+    <Sheet title="Compétence" onClose={onClose}>
+      <div className="space-y-5">
+        <div>
+          <h3 className="text-xl font-bold break-words">{skill.label}</h3>
+          <p className="mt-1 text-[15px]">
+            <span className="font-semibold">{skillLevelLabels[mastery.level]}</span>
+            {mastery.missing && <span className="text-muted"> {mastery.missing}</span>}
+          </p>
+        </div>
+        {!inSession && <ButtonLink to={`/seance/${skill.id}`} variant="primary" className="w-full">Séance guidée</ButtonLink>}
+        <dl className="divide-y divide-line rounded-xl bg-bg px-3">
+          {facts.map(([name, value]) => (
+            <div key={name} className="flex min-h-11 items-center justify-between gap-4 py-2 text-[15px]">
+              <dt className="text-muted">{name}</dt>
+              <dd className="text-right">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        {mastery.attempts.length > 0 && <AttemptHistory attempts={mastery.attempts} />}
+        <div>
+          <p className="mb-1 text-sm font-medium text-muted">Ton ressenti</p>
+          <Segmented
+            label="Ton ressenti"
+            value={skill.level}
+            options={skillLevelLabels.slice(1).map((label, i) => ({ value: i + 1, label }))}
+            onChange={(level) => void assessSkill(skill.id, level === skill.level ? 0 : level)}
+          />
+          <p className="mt-1.5 text-sm text-muted">À titre indicatif : seuls tes exercices font monter le niveau.</p>
+        </div>
+        <Button variant="ghost" className="w-full" onClick={onEdit}>Modifier la compétence</Button>
+      </div>
+    </Sheet>
+  )
+}
+
+/** Derniers essais, du plus récent au plus ancien. Une erreur de saisie peut être retirée. */
+function AttemptHistory({ attempts }: { attempts: Attempt[] }) {
+  const { today } = useWorkspace()
+  return (
+    <details className="group">
+      <summary className="flex min-h-11 items-center text-[15px] font-medium text-accent">
+        {attempts.length > 1 ? `Voir les ${attempts.length} essais` : 'Voir l’essai'}
+      </summary>
+      <ul className="divide-y divide-line rounded-xl bg-bg px-3">
+        {[...attempts].reverse().map((a) => (
+          <li key={a.id} className="flex items-center gap-3 py-2.5">
+            <div className="min-w-0 flex-1">
+              <p className="text-[15px] leading-snug break-words">{a.label}</p>
+              <Meta
+                items={[
+                  formatShortDate(a.date),
+                  attemptResultLabels[a.result],
+                  autonomyLabels[a.autonomy],
+                  a.minutes && formatMinutes(a.minutes),
+                  a.cause && errorCategoryLabels[a.cause],
+                ]}
+              />
+            </div>
+            <ConfirmButton label="Retirer" confirmLabel="Confirmer" className="shrink-0 px-3" onConfirm={() => void removeAttempt(a, today)} />
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}

@@ -1,0 +1,273 @@
+/**
+ * Source unique de vérité du modèle de données.
+ * Les types TypeScript sont déduits des schémas, et ces mêmes schémas valident
+ * les sauvegardes avant restauration. Voir DATA_MODEL.md.
+ */
+import { z } from 'zod'
+
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+const reference = z.string().min(1).nullable()
+
+const entity = z.object({
+  id: z.string().min(1),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  /** Présent uniquement sur les données de démonstration. */
+  demo: z.boolean().optional(),
+})
+
+export const subjectColors = ['bleu', 'vert', 'ocre', 'rouge', 'violet', 'turquoise', 'rose', 'gris'] as const
+export const chapterStatuses = ['a_venir', 'en_cours', 'termine'] as const
+export const taskKinds = ['cours', 'td', 'dm', 'revision', 'colle', 'ds', 'autre'] as const
+export const taskStatuses = ['a_faire', 'en_cours', 'termine'] as const
+export const priorities = ['basse', 'normale', 'haute'] as const
+export const deadlineKinds = ['ds', 'colle', 'dm', 'concours', 'autre'] as const
+export const slotKinds = ['cours', 'td', 'tp', 'colle', 'ds', 'etude', 'autre'] as const
+export const slotWeeks = ['toutes', 'A', 'B'] as const
+export const errorCategories = ['cours', 'methode', 'calcul', 'comprehension', 'redaction', 'etourderie', 'temps'] as const
+export const documentKinds = ['cours', 'td', 'dm', 'ds', 'colle', 'corrige_td', 'corrige_dm', 'corrige_ds', 'corrige_colle', 'corrige', 'autre'] as const
+export const reviewOutcomes = ['oublie', 'difficile', 'acquis'] as const
+export const knowledgeKinds = ['notion', 'definition', 'theoreme', 'demonstration', 'methode', 'erreur_classique'] as const
+/** Étapes de l'apprentissage actif, dans l'ordre. « theorie » se vérifie sur les connaissances, le reste par exercice. */
+export const exerciseStages = ['comprehension', 'application', 'intermediaire', 'difficile', 'transversal'] as const
+export const attemptStages = ['theorie', ...exerciseStages] as const
+/** D'où vient un contenu. Rien n'est attribué au professeur sans choix explicite. */
+export const origins = ['professeur', 'personnel', 'genere'] as const
+export const attemptResults = ['echec', 'partiel', 'reussi'] as const
+export const autonomyLevels = ['corrige', 'indice', 'seul'] as const
+export const writingLevels = ['insuffisante', 'correcte', 'rigoureuse'] as const
+/**
+ * Résultat de la lecture d'une page de PDF. « scan » et « a_verifier » sont des présomptions :
+ * image sur l'essentiel de la page, ou contenu visible sans texte exploitable.
+ */
+export const pageStatuses = ['texte', 'vide', 'scan', 'a_verifier', 'echec'] as const
+
+export const subjectSchema = entity.extend({
+  name: z.string().min(1),
+  color: z.enum(subjectColors),
+  /** Importance relative dans la planification, de 1 à 5. */
+  weight: z.number().int().min(1).max(5),
+  order: z.number(),
+})
+
+export const chapterSchema = entity.extend({
+  subjectId: z.string().min(1),
+  title: z.string().min(1),
+  order: z.number(),
+  status: z.enum(chapterStatuses),
+  notes: z.string(),
+  /** Répétition espacée : palier atteint et prochaine révision. */
+  reviewStage: z.number().int().min(0),
+  nextReviewOn: isoDate.nullable(),
+})
+
+export const taskSchema = entity.extend({
+  title: z.string().min(1),
+  kind: z.enum(taskKinds),
+  status: z.enum(taskStatuses),
+  priority: z.enum(priorities),
+  estimatedMinutes: z.number().int().positive(),
+  dueDate: isoDate.nullable(),
+  /** Jour où l'on a choisi de faire la tâche (distinct de la date limite). */
+  plannedFor: isoDate.nullable(),
+  completedAt: z.string().nullable(),
+  subjectId: reference,
+  chapterId: reference,
+  deadlineId: reference,
+  notes: z.string(),
+})
+
+export const deadlineSchema = entity.extend({
+  title: z.string().min(1),
+  kind: z.enum(deadlineKinds),
+  date: isoDate,
+  time: clock.nullable(),
+  subjectId: reference,
+  chapterIds: z.array(z.string()),
+  notes: z.string(),
+})
+
+export const slotSchema = entity.extend({
+  title: z.string(),
+  kind: z.enum(slotKinds),
+  /** 1 = lundi … 7 = dimanche. */
+  weekday: z.number().int().min(1).max(7),
+  start: clock,
+  end: clock,
+  week: z.enum(slotWeeks),
+  subjectId: reference,
+  location: z.string(),
+})
+
+export const skillSchema = entity.extend({
+  chapterId: z.string().min(1),
+  label: z.string().min(1),
+  /** Auto-évaluation, 0 = aucune … 4. Simple ressenti : ne prouve jamais la maîtrise (voir `attempts`). */
+  level: z.number().int().min(0).max(4),
+  assessedAt: z.string().nullable(),
+  /** Points de cours nécessaires, vérifiés en début de séance. Vide = ceux du chapitre. */
+  knowledgeIds: z.array(z.string()),
+})
+
+/** Origine d'un contenu et page du PDF où le retrouver. */
+const sourced = entity.extend({
+  chapterId: z.string().min(1),
+  title: z.string().min(1),
+  origin: z.enum(origins),
+  documentId: reference,
+  page: z.number().int().positive().nullable(),
+})
+
+/** Ce qu'il faut savoir dans un chapitre. */
+export const knowledgeSchema = sourced.extend({
+  kind: z.enum(knowledgeKinds),
+  content: z.string(),
+})
+
+export const exerciseSchema = sourced.extend({
+  stage: z.enum(exerciseStages),
+  skillIds: z.array(z.string()),
+  statement: z.string(),
+  solution: z.string(),
+  targetMinutes: z.number().int().positive().nullable(),
+})
+
+/**
+ * Un essai sur une connaissance ou un exercice : la seule preuve de maîtrise.
+ * Intitulé, étape, compétences et durée visée sont recopiés pour que la preuve
+ * survive à la modification ou à la suppression de l'exercice.
+ */
+export const attemptSchema = entity.extend({
+  chapterId: z.string().min(1),
+  targetType: z.enum(['connaissance', 'exercice']),
+  targetId: z.string().min(1),
+  label: z.string(),
+  skillIds: z.array(z.string()),
+  stage: z.enum(attemptStages),
+  result: z.enum(attemptResults),
+  autonomy: z.enum(autonomyLevels),
+  /** null = rédaction ou durée non relevée. */
+  writing: z.enum(writingLevels).nullable(),
+  minutes: z.number().int().positive().nullable(),
+  targetMinutes: z.number().int().positive().nullable(),
+  cause: z.enum(errorCategories).nullable(),
+  errorId: reference,
+  date: isoDate,
+})
+
+export const errorSchema = entity.extend({
+  subjectId: reference,
+  chapterId: reference,
+  category: z.enum(errorCategories),
+  /** Compétences en cause : ce sont leurs exercices qui prouvent la correction. */
+  skillIds: z.array(z.string()),
+  /** Niveau où l'erreur a été commise, donc à réussir ; null = non précisé. */
+  stage: z.enum(exerciseStages).nullable(),
+  source: z.string(),
+  description: z.string().min(1),
+  correction: z.string(),
+  reviewStage: z.number().int().min(0),
+  /** null = erreur considérée comme corrigée. */
+  nextReviewOn: isoDate.nullable(),
+})
+
+export const documentSchema = entity.extend({
+  name: z.string().min(1),
+  kind: z.enum(documentKinds),
+  subjectId: reference,
+  /** Un document peut servir dans plusieurs chapitres : le fichier, lui, n'existe qu'une fois. */
+  chapterIds: z.array(z.string()),
+  /** null = non précisée. Jamais attribuée au professeur sans choix de l'étudiant. */
+  origin: z.enum(origins).nullable(),
+  /** Empreinte du fichier d'origine ; null tant qu'elle n'est pas calculée. */
+  sha256: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
+  size: z.number().nonnegative(),
+  pageCount: z.number().int().positive(),
+  lastPage: z.number().int().positive(),
+})
+
+/** Historique des révisions, conservé pour le suivi de progression. */
+export const reviewSchema = entity.extend({
+  targetType: z.enum(['chapitre', 'erreur']),
+  targetId: z.string().min(1),
+  subjectId: reference,
+  outcome: z.enum(reviewOutcomes),
+  minutes: z.number().nonnegative(),
+  date: isoDate,
+})
+
+export const settingsSchema = z.object({
+  id: z.literal('app'),
+  /** Temps de travail personnel visé, sans créneau d'étude dans l'emploi du temps. */
+  weekdayMinutes: z.number().int().min(0),
+  weekendMinutes: z.number().int().min(0),
+  /** Lundi d'une semaine A ; null = pas d'alternance A/B. */
+  weekAReference: isoDate.nullable(),
+  lastBackupAt: z.string().nullable(),
+  /** Fournisseur d'IA choisi. Jamais de clé ici. */
+  aiProviderId: z.string().nullable(),
+})
+
+export type Entity = z.infer<typeof entity>
+export type Subject = z.infer<typeof subjectSchema>
+export type Chapter = z.infer<typeof chapterSchema>
+export type Task = z.infer<typeof taskSchema>
+export type Deadline = z.infer<typeof deadlineSchema>
+export type Slot = z.infer<typeof slotSchema>
+export type Skill = z.infer<typeof skillSchema>
+export type ErrorEntry = z.infer<typeof errorSchema>
+export type DocumentMeta = z.infer<typeof documentSchema>
+export type Review = z.infer<typeof reviewSchema>
+export type Knowledge = z.infer<typeof knowledgeSchema>
+export type Exercise = z.infer<typeof exerciseSchema>
+export type Attempt = z.infer<typeof attemptSchema>
+export type AttemptStage = Attempt['stage']
+export type Settings = z.infer<typeof settingsSchema>
+export type ReviewOutcome = (typeof reviewOutcomes)[number]
+export type SubjectColor = (typeof subjectColors)[number]
+
+/** Contenu binaire d'un document, séparé de ses métadonnées pour garder les listes rapides. */
+export interface DocumentFile {
+  id: string
+  data: ArrayBuffer
+}
+
+/** Texte lu sur une page. Recalculable à partir du PDF : jamais sauvegardé, jamais modifié à la main. */
+export interface DocumentPage {
+  documentId: string
+  page: number
+  status: (typeof pageStatuses)[number]
+  text: string
+  /** Version de l'extracteur : une amélioration entraîne une nouvelle lecture. */
+  version: number
+}
+
+export type NewEntity<T extends Entity> = Omit<T, 'id' | 'createdAt' | 'updatedAt'>
+
+export const defaultSettings: Settings = {
+  id: 'app',
+  weekdayMinutes: 180,
+  weekendMinutes: 300,
+  weekAReference: null,
+  lastBackupAt: null,
+  aiProviderId: null,
+}
+
+/** Toutes les données hors fichiers binaires : ce que lisent l'interface et les moteurs. */
+export interface Workspace {
+  subjects: Subject[]
+  chapters: Chapter[]
+  tasks: Task[]
+  deadlines: Deadline[]
+  slots: Slot[]
+  skills: Skill[]
+  errors: ErrorEntry[]
+  documents: DocumentMeta[]
+  reviews: Review[]
+  knowledge: Knowledge[]
+  exercises: Exercise[]
+  /** Du plus ancien au plus récent. */
+  attempts: Attempt[]
+  settings: Settings
+}

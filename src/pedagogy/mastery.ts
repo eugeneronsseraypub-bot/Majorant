@@ -1,0 +1,194 @@
+/**
+ * Mesure de la maîtrise à partir des essais enregistrés. Fonctions pures.
+ *
+ * Principe : seul un exercice réussi sans aide et correctement rédigé prouve
+ * quelque chose. Avoir lu le cours, se sentir à l'aise ou réussir une question
+ * facile ne suffit jamais à valider une compétence. Barème : ARCHITECTURE.md.
+ */
+import { daysBetween } from '../domain/dates'
+import { stageLabels } from '../domain/labels'
+import type { Attempt, AttemptStage, Chapter, ErrorEntry, Knowledge, Skill } from '../domain/schema'
+
+export const MAX_LEVEL = 4
+export const SOLID_LEVEL = 3
+export const WEAK_THRESHOLD = 0.5
+
+/** Difficulté croissante des étapes. */
+export const STAGE_RANK: Record<AttemptStage, number> = { theorie: 0, comprehension: 1, application: 2, intermediaire: 3, difficile: 4, transversal: 5 }
+/** Écart minimal entre la première et la dernière preuve d'une compétence maîtrisée. */
+const MASTERY_SPAN_DAYS = 7
+/** Au-delà de ce rapport entre durée réelle et durée visée, l'exécution est trop lente. */
+const SLOW_RATIO = 1.5
+const RECENT = 5
+
+interface AttemptIndex {
+  length: number
+  byTarget: Map<string, Attempt[]>
+  bySkill: Map<string, Attempt[]>
+}
+const indexes = new WeakMap<Attempt[], AttemptIndex>()
+
+/** Essais classés une fois par cible et par compétence : tous les écrans relisent la même liste. */
+function indexOf(attempts: Attempt[]): AttemptIndex {
+  const known = indexes.get(attempts)
+  if (known?.length === attempts.length) return known
+  const index: AttemptIndex = { length: attempts.length, byTarget: new Map(), bySkill: new Map() }
+  const add = (map: Map<string, Attempt[]>, key: string, a: Attempt) => {
+    const list = map.get(key)
+    if (list) list.push(a)
+    else map.set(key, [a])
+  }
+  for (const a of attempts) {
+    add(index.byTarget, a.targetId, a)
+    if (a.targetType === 'exercice') for (const id of new Set(a.skillIds)) add(index.bySkill, id, a)
+  }
+  indexes.set(attempts, index)
+  return index
+}
+
+const NONE: Attempt[] = []
+/** Essais sur une connaissance ou un exercice, du plus ancien au plus récent. */
+export const attemptsOn = (targetId: string, attempts: Attempt[]) => indexOf(attempts).byTarget.get(targetId) ?? NONE
+/** Exercices faits sur une compétence, du plus ancien au plus récent. */
+export const attemptsForSkill = (skillId: string, attempts: Attempt[]) => indexOf(attempts).bySkill.get(skillId) ?? NONE
+
+export const isProof = (a: Attempt) => a.result === 'reussi' && a.autonomy === 'seul' && a.writing !== 'insuffisante'
+
+export interface SkillMastery {
+  /** 0 = non évaluée, 1 = fragile, 2 = partielle, 3 = solide, 4 = maîtrisée. */
+  level: number
+  /** Ce qu'il faut encore prouver pour progresser ; null si la compétence est maîtrisée. */
+  missing: string | null
+  /** Étape du dernier échec non rattrapé. */
+  failedStage: AttemptStage | null
+  /** Du plus ancien au plus récent. */
+  attempts: Attempt[]
+  /** Part des essais récents faits sans aide, entre 0 et 1. */
+  autonomy: number | null
+  /** Durée réelle rapportée à la durée visée (médiane récente). */
+  pace: number | null
+  writing: Attempt['writing']
+}
+
+function median(values: number[]): number | null {
+  if (values.length === 0) return null
+  const sorted = [...values].sort((a, b) => a - b)
+  const middle = Math.floor(sorted.length / 2)
+  return sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2
+}
+
+export const isSlow = (pace: number | null) => pace !== null && pace > SLOW_RATIO
+
+/** `attempts` : du plus ancien au plus récent, comme dans l'espace de travail. */
+export function skillMastery(skillId: string, attempts: Attempt[]): SkillMastery {
+  const own = attemptsForSkill(skillId, attempts)
+  const recent = own.slice(-RECENT)
+  const pace = median(own.flatMap((a) => (a.minutes && a.targetMinutes ? [a.minutes / a.targetMinutes] : [])).slice(-RECENT))
+  const writing = own.findLast((a) => a.writing !== null)?.writing ?? null
+  const base = {
+    attempts: own,
+    autonomy: recent.length > 0 ? recent.filter((a) => a.autonomy === 'seul').length / recent.length : null,
+    pace,
+    writing,
+  }
+  if (own.length === 0) return { ...base, level: 0, failedStage: null, missing: 'Jamais testée : commence par une application directe.' }
+
+  const proofs = own.filter((a) => isProof(a) && STAGE_RANK[a.stage] >= STAGE_RANK.application)
+  // Refaire le même exercice ne compte qu'une fois.
+  const distinct = new Set(proofs.map((a) => a.targetId)).size
+  const days = new Set(proofs.map((a) => a.date)).size
+  const best = Math.max(0, ...proofs.map((a) => STAGE_RANK[a.stage]))
+  const span = proofs.length > 0 ? daysBetween(proofs[0]!.date, proofs.at(-1)!.date) : 0
+  const written = writing === 'correcte' || writing === 'rigoureuse'
+
+  let level = 1
+  let missing: string | null = 'Réussis seul une application directe.'
+  if (distinct >= 1) {
+    level = 2
+    missing =
+      best < STAGE_RANK.intermediaire ? 'Réussis seul un exercice intermédiaire.'
+      : distinct < 2 ? 'Réussis seul un deuxième exercice.'
+      : days < 2 ? 'Confirme avec un exercice un autre jour.'
+      : null
+  }
+  if (level === 2 && missing === null) {
+    level = 3
+    missing =
+      best < STAGE_RANK.difficile ? 'Réussis seul un exercice difficile ou transversal.'
+      : distinct < 3 ? 'Réussis seul un troisième exercice.'
+      : !written ? 'Fais contrôler ta rédaction sur un exercice.'
+      : isSlow(pace) ? 'Refais un exercice dans le temps visé.'
+      : span < MASTERY_SPAN_DAYS ? 'Confirme à une semaine d’écart.'
+      : null
+  }
+  if (level === 3 && missing === null) level = 4
+
+  // Un échec non rattrapé par une réussite de même niveau plafonne la compétence.
+  const failure = own.filter((a, i) => a.result === 'echec' && !own.slice(i + 1).some((later) => isProof(later) && STAGE_RANK[later.stage] >= STAGE_RANK[a.stage]))
+    .sort((a, b) => STAGE_RANK[a.stage] - STAGE_RANK[b.stage])[0]
+  if (failure) {
+    level = Math.min(level, STAGE_RANK[failure.stage] <= STAGE_RANK.application ? 1 : STAGE_RANK[failure.stage] === STAGE_RANK.intermediaire ? 2 : 3)
+    missing = `Échec à rattraper : réussis seul un exercice «\u00a0${stageLabels[failure.stage].toLowerCase()}\u00a0».`
+  }
+  return { ...base, level, missing, failedStage: failure?.stage ?? null }
+}
+
+/**
+ * Maîtrise entre 0 et 1. Une compétence jamais testée compte pour zéro : ne pas savoir
+ * n'est pas une bonne nouvelle. Null tant qu'aucune compétence n'a été testée.
+ */
+export function masteryOf(skills: Skill[], attempts: Attempt[]): number | null {
+  const levels = skills.map((s) => skillMastery(s.id, attempts).level)
+  if (levels.every((level) => level === 0)) return null
+  return levels.reduce((sum, level) => sum + level, 0) / (levels.length * MAX_LEVEL)
+}
+
+export function chapterMastery(chapterId: string, skills: Skill[], attempts: Attempt[]): number | null {
+  return masteryOf(skills.filter((s) => s.chapterId === chapterId), attempts)
+}
+
+/** Les chapitres pas encore commencés en classe ne pèsent pas dans la matière. */
+export function subjectMastery(subjectId: string, chapters: Chapter[], skills: Skill[], attempts: Attempt[]): number | null {
+  const ids = new Set(chapters.filter((c) => c.subjectId === subjectId && c.status !== 'a_venir').map((c) => c.id))
+  return masteryOf(skills.filter((s) => ids.has(s.chapterId)), attempts)
+}
+
+/**
+ * Chapitre fragile d'après les preuves, ou, sans preuve, d'après l'auto-évaluation :
+ * se dire fragile est crédible, se dire maître ne l'est pas.
+ */
+export function isWeakChapter(chapterId: string, skills: Skill[], attempts: Attempt[]): boolean {
+  const own = skills.filter((s) => s.chapterId === chapterId)
+  const proven = masteryOf(own, attempts)
+  if (proven !== null) return proven < WEAK_THRESHOLD
+  const felt = own.filter((s) => s.level > 0)
+  return felt.length > 0 && felt.reduce((sum, s) => sum + s.level, 0) / (felt.length * MAX_LEVEL) < WEAK_THRESHOLD
+}
+
+export type KnowledgeState = 'non_verifiee' | 'a_revoir' | 'a_confirmer' | 'sue'
+
+export const knowledgeStateLabels: Record<KnowledgeState, string> = {
+  non_verifiee: 'Jamais vérifiée',
+  a_revoir: 'À revoir',
+  a_confirmer: 'À confirmer',
+  sue: 'Sue',
+}
+
+/** Une erreur classique se garde à l'œil, elle ne se récite pas. */
+export const isRecallable = (k: Knowledge) => k.kind !== 'erreur_classique'
+
+/** Sue : dernière restitution correcte, et au moins deux réussites à des jours différents. */
+export function knowledgeState(id: string, attempts: Attempt[]): KnowledgeState {
+  const own = attemptsOn(id, attempts)
+  const last = own.at(-1)
+  if (!last) return 'non_verifiee'
+  if (!isProof(last)) return 'a_revoir'
+  return new Set(own.filter(isProof).map((a) => a.date)).size >= 2 ? 'sue' : 'a_confirmer'
+}
+
+/** Nombre d'erreurs par catégorie, de la plus fréquente à la plus rare. */
+export function errorBreakdown(errors: ErrorEntry[]): { category: ErrorEntry['category']; count: number }[] {
+  const counts = new Map<ErrorEntry['category'], number>()
+  for (const error of errors) counts.set(error.category, (counts.get(error.category) ?? 0) + 1)
+  return [...counts].map(([category, count]) => ({ category, count })).sort((a, b) => b.count - a.count)
+}

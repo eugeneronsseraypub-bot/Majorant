@@ -1,0 +1,337 @@
+/**
+ * Page d'un chapitre. Le bilan répond d'emblée à quatre questions : que dois-je savoir,
+ * qu'est-ce que je maîtrise, que dois-je travailler, quel est le prochain exercice ?
+ */
+import { useState } from 'react'
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import type { PendingPdf } from '../../documents/document-service'
+import { formatDueDate } from '../../domain/dates'
+import { chapterStatusLabels, exerciseStageLabels, knowledgeGroupLabels, originLabels, skillLevelLabels } from '../../domain/labels'
+import { chapterStatuses, exerciseStages, knowledgeKinds, type Chapter } from '../../domain/schema'
+import { errorCycle } from '../../pedagogy/error-cycle'
+import { chapterMastery, isRecallable, knowledgeStateLabels } from '../../pedagogy/mastery'
+import { chapterProgress, type ChapterProgress } from '../../pedagogy/progress'
+import { setChapterStatus } from '../../pedagogy/review-service'
+import { ChapterReviewSheet, TaskList } from '../components/items'
+import { PdfPicker } from '../components/pdf'
+import { Button, Card, Empty, List, MasteryBar, Meta, Page, RowChevron, Section, Segmented } from '../components/primitives'
+import { errorStatus } from '../error-list'
+import { ChapterForm, ErrorForm, TaskForm } from '../forms'
+import { NextStep, PracticePanels, type PracticePanel } from '../practice-panels'
+import { useWorkspace } from '../workspace'
+import { DocumentList, ImportForm } from './DocumentScreens'
+
+const views = [
+  { value: 'bilan', label: 'Bilan' },
+  { value: 'cours', label: 'Cours' },
+  { value: 'exercices', label: 'Exercices' },
+  { value: 'suivi', label: 'Suivi' },
+] as const
+type View = (typeof views)[number]['value']
+
+type Panel = PracticePanel | { type: 'edit' | 'review' | 'task' | 'error' } | { type: 'import'; files: PendingPdf[] }
+
+const Add = ({ label, onClick }: { label: string; onClick: () => void }) => (
+  <Button variant="ghost" className="-mr-3" aria-label={label} onClick={onClick}>Ajouter</Button>
+)
+
+export function ChapterScreen() {
+  const { id = '' } = useParams()
+  const { ws, today, subject, chapter } = useWorkspace()
+  const navigate = useNavigate()
+  const [params, setParams] = useSearchParams()
+  const [panel, setPanel] = useState<Panel | null>(null)
+  const current = chapter(id)
+  if (!current) return <Navigate to="/matieres" replace />
+
+  // Dans l'adresse : revenir d'un PDF ramène à la même rubrique.
+  const view = views.find((v) => v.value === params.get('vue'))?.value ?? 'bilan'
+  const show = (next: View) => setParams(next === 'bilan' ? {} : { vue: next }, { replace: true })
+  const progress = chapterProgress(ws, id, today)
+  const close = () => setPanel(null)
+  const links = { subjectId: current.subjectId, chapterId: id }
+
+  return (
+    <Page
+      back={{ to: `/matiere/${current.subjectId}`, label: subject(current.subjectId)?.name ?? 'Matière' }}
+      title={current.title}
+      eyebrow={<MasteryBar value={chapterMastery(id, ws.skills, ws.attempts)} />}
+      action={<Button onClick={() => setPanel({ type: 'edit' })}>Modifier</Button>}
+    >
+      <div className="mb-5">
+        <Segmented label="Rubriques du chapitre" value={view} options={[...views]} onChange={show} />
+      </div>
+      {view === 'bilan' && <Overview chapter={current} progress={progress} onOpen={setPanel} onShow={show} />}
+      {view === 'cours' && <CourseView chapter={current} progress={progress} onOpen={setPanel} />}
+      {view === 'exercices' && <PracticeView chapterId={id} progress={progress} onOpen={setPanel} />}
+      {view === 'suivi' && <TrackingView chapter={current} onOpen={setPanel} />}
+
+      <PracticePanels panel={panel} chapterId={id} onOpen={setPanel} onClose={close} />
+      {panel?.type === 'edit' && <ChapterForm chapter={current} subjectId={current.subjectId} onClose={close} onDeleted={() => navigate(`/matiere/${current.subjectId}`, { replace: true })} />}
+      {panel?.type === 'review' && <ChapterReviewSheet chapter={current} onClose={close} />}
+      {panel?.type === 'task' && <TaskForm defaults={links} onClose={close} />}
+      {panel?.type === 'error' && <ErrorForm defaults={links} onClose={close} />}
+      {panel?.type === 'import' && <ImportForm files={panel.files} links={{ subjectId: current.subjectId, chapterIds: [id], origin: null }} onClose={close} />}
+    </Page>
+  )
+}
+
+interface ViewProps {
+  progress: ChapterProgress
+  onOpen: (panel: Panel) => void
+}
+
+const PREVIEW = 4
+
+function Overview({ chapter, progress, onOpen, onShow }: ViewProps & { chapter: Chapter; onShow: (view: View) => void }) {
+  const { today } = useWorkspace()
+  const [expanded, setExpanded] = useState(false)
+  const { mastered, toWork, next } = progress
+  const done = mastered.skills.length + mastered.knowledge.length
+  const todo = toWork.skills.length + toWork.knowledge.length
+  const reviewDue = chapter.nextReviewOn !== null && chapter.nextReviewOn <= today
+
+  if (progress.knowledge.length === 0 && progress.skills.length === 0 && !next) {
+    return (
+      <>
+        {reviewDue && <ReviewCard chapter={chapter} onOpen={onOpen} />}
+        <Empty
+          title="Que faut-il savoir dans ce chapitre ?"
+          action={
+            <>
+              <Button variant="primary" onClick={() => onOpen({ type: 'knowledge-form' })}>Ajouter une connaissance</Button>
+              <Button onClick={() => onOpen({ type: 'skill-form' })}>Ajouter une compétence</Button>
+            </>
+          }
+        >
+          Relève dans ton cours les définitions, théorèmes, démonstrations et méthodes, puis ce que tu dois savoir faire.
+        </Empty>
+      </>
+    )
+  }
+
+  const work = [
+    ...toWork.skills.map((s) => (
+      <Row key={s.skill.id} title={s.skill.label} items={[skillLevelLabels[s.mastery.level], s.mastery.missing]} alert={s.mastery.failedStage !== null} onClick={() => onOpen({ type: 'skill', id: s.skill.id })} />
+    )),
+    ...toWork.knowledge.map((k) => (
+      <Row key={k.item.id} title={k.item.title} items={[knowledgeStateLabels[k.state], 'Cours']} alert={k.state === 'a_revoir'} onClick={() => onOpen({ type: 'recall', id: k.item.id })} />
+    )),
+  ]
+
+  return (
+    <>
+      <dl className="mb-3 grid grid-cols-3 divide-x divide-line rounded-2xl bg-surface py-3 text-center">
+        {([['À savoir', done + todo], ['Maîtrisé', done], ['À travailler', todo]] as const).map(([label, value]) => (
+          <div key={label} className="flex flex-col-reverse">
+            <dt className="text-sm text-muted">{label}</dt>
+            <dd className="text-2xl font-bold tabular-nums">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {next ? (
+        <NextStep label="Prochain exercice" next={next} showSession onOpen={onOpen} />
+      ) : (
+        <Card className="mb-7">
+          <p className="font-medium">Rien de plus à faire aujourd’hui sur ce chapitre.</p>
+          <p className="text-sm text-muted">Les révisions espacées prennent le relais.</p>
+        </Card>
+      )}
+      {reviewDue && <ReviewCard chapter={chapter} onOpen={onOpen} />}
+
+      {todo > 0 && (
+        <Section title="Ce que je dois travailler">
+          <List>{expanded ? work : work.slice(0, PREVIEW)}</List>
+          {work.length > PREVIEW && (
+            <Button variant="ghost" className="w-full" onClick={() => setExpanded(!expanded)}>{expanded ? 'Réduire' : `Voir les ${work.length}`}</Button>
+          )}
+        </Section>
+      )}
+
+      <Section title="Ce que je maîtrise">
+        {done > 0 ? (
+          <List>
+            {mastered.skills.map((s) => (
+              <Row key={s.skill.id} title={s.skill.label} items={[skillLevelLabels[s.mastery.level], s.mastery.missing]} onClick={() => onOpen({ type: 'skill', id: s.skill.id })} />
+            ))}
+            {mastered.knowledge.map((k) => (
+              <Row key={k.item.id} title={k.item.title} items={[knowledgeStateLabels[k.state], 'Cours']} onClick={() => onOpen({ type: 'recall', id: k.item.id })} />
+            ))}
+          </List>
+        ) : (
+          <p className="px-1 text-[15px] text-muted">Rien de prouvé pour l’instant. Il faut plusieurs réussites sans aide, à des jours différents.</p>
+        )}
+      </Section>
+
+      <Section title="Ce que je dois savoir">
+        <List>
+          {knowledgeKinds.map((kind) => {
+            const group = progress.knowledge.filter((k) => k.item.kind === kind)
+            if (group.length === 0) return null
+            const known = group.filter((k) => k.state === 'sue').length
+            return <Row key={kind} title={knowledgeGroupLabels[kind]} items={[kind === 'erreur_classique' ? `${group.length} à éviter` : `Sues : ${known} sur ${group.length}`]} onClick={() => onShow('cours')} />
+          })}
+          {progress.skills.length > 0 && (
+            <Row title="Compétences" items={[`Solides : ${mastered.skills.length} sur ${progress.skills.length}`]} onClick={() => onShow('exercices')} />
+          )}
+        </List>
+      </Section>
+    </>
+  )
+}
+
+function Row({ title, items, alert, onClick }: { title: string; items: (string | 0 | null | false | undefined)[]; alert?: boolean; onClick: () => void }) {
+  return (
+    <li>
+      <button type="button" onClick={onClick} className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left">
+        <span className="min-w-0 flex-1">
+          <span className="block leading-snug break-words">{title}</span>
+          <Meta danger={alert} items={items} />
+        </span>
+        <RowChevron />
+      </button>
+    </li>
+  )
+}
+
+function ReviewCard({ chapter, onOpen }: { chapter: Chapter; onOpen: (panel: Panel) => void }) {
+  const { ws, today } = useWorkspace()
+  const count = ws.reviews.filter((r) => r.targetId === chapter.id).length
+  return (
+    <Card className="mb-7 flex items-center justify-between gap-3">
+      <div>
+        <p className="font-medium">
+          {chapter.nextReviewOn === null ? 'Aucune révision programmée' : chapter.nextReviewOn <= today ? 'À réviser maintenant' : `Révision : ${formatDueDate(chapter.nextReviewOn, today).toLowerCase()}`}
+        </p>
+        <p className="text-sm text-muted">
+          {count > 0 ? `Révisé ${count} fois` : chapter.nextReviewOn ? 'Pas encore révisé' : 'Les révisions commencent quand le chapitre est terminé.'}
+        </p>
+      </div>
+      <Button onClick={() => onOpen({ type: 'review' })}>Réviser</Button>
+    </Card>
+  )
+}
+
+function CourseView({ chapter, progress, onOpen }: ViewProps & { chapter: Chapter }) {
+  const { ws } = useWorkspace()
+  const documents = ws.documents.filter((d) => d.chapterIds.includes(chapter.id))
+  return (
+    <>
+      <div className="mb-5 flex justify-end">
+        <Button className="w-full" onClick={() => onOpen({ type: 'knowledge-form' })}>Ajouter une connaissance</Button>
+      </div>
+      {progress.knowledge.length === 0 && (
+        <div className="mb-7">
+          <Empty title="Aucune connaissance relevée">Parcours ton cours et note ce qu’il faut savoir restituer. Majorant n’ajoute rien à la place de ton professeur.</Empty>
+        </div>
+      )}
+      {knowledgeKinds.map((kind) => {
+        const group = progress.knowledge.filter((k) => k.item.kind === kind)
+        if (group.length === 0) return null
+        return (
+          <Section key={kind} title={knowledgeGroupLabels[kind]} aside={kind !== 'erreur_classique' && `Sues : ${group.filter((k) => k.state === 'sue').length} sur ${group.length}`}>
+            <List>
+              {group.map(({ item, state }) => (
+                <Row
+                  key={item.id}
+                  title={item.title}
+                  items={[isRecallable(item) && knowledgeStateLabels[state], item.origin !== 'personnel' && originLabels[item.origin], item.page && `p. ${item.page}`]}
+                  alert={state === 'a_revoir'}
+                  onClick={() => onOpen({ type: 'recall', id: item.id })}
+                />
+              ))}
+            </List>
+          </Section>
+        )
+      })}
+      <Section
+        title="Documents"
+        aside={
+          <PdfPicker label="Ajouter des PDF au chapitre" className="-mr-3 inline-flex min-h-11 items-center px-4 text-[15px] font-semibold text-accent" onPick={(files) => onOpen({ type: 'import', files })}>
+            Ajouter
+          </PdfPicker>
+        }
+      >
+        {documents.length > 0 ? <DocumentList documents={documents} /> : <p className="px-1 text-[15px] text-muted">Aucun PDF.</p>}
+      </Section>
+      {chapter.notes && <Section title="Notes"><Card><p className="text-[15px] whitespace-pre-wrap break-words">{chapter.notes}</p></Card></Section>}
+    </>
+  )
+}
+
+function PracticeView({ chapterId, progress, onOpen }: ViewProps & { chapterId: string }) {
+  const { ws } = useWorkspace()
+  const exercises = ws.exercises.filter((e) => e.chapterId === chapterId)
+  const lastResult = (exerciseId: string) => {
+    const last = ws.attempts.findLast((a) => a.targetId === exerciseId)
+    if (!last) return 'Pas encore fait'
+    if (last.result === 'reussi') return last.autonomy === 'seul' ? 'Réussi seul' : 'Réussi avec aide'
+    return last.result === 'partiel' ? 'Partiel' : 'Échoué'
+  }
+  return (
+    <>
+      <Section title="Compétences" aside={<Add label="Ajouter une compétence" onClick={() => onOpen({ type: 'skill-form' })} />}>
+        {progress.skills.length === 0 ? (
+          <Empty title="Aucune compétence">Liste ce que tu dois savoir faire. Le niveau viendra de tes exercices.</Empty>
+        ) : (
+          <List>
+            {progress.skills.map(({ skill, mastery }) => (
+              <Row key={skill.id} title={skill.label} items={[skillLevelLabels[mastery.level], mastery.missing]} alert={mastery.failedStage !== null} onClick={() => onOpen({ type: 'skill', id: skill.id })} />
+            ))}
+          </List>
+        )}
+      </Section>
+      <Section title="Exercices" aside={<Add label="Ajouter un exercice" onClick={() => onOpen({ type: 'exercise-form' })} />}>
+        {exercises.length === 0 ? (
+          <Empty title="Aucun exercice">Enregistre ceux de tes TD avec leur niveau et les compétences qu’ils travaillent.</Empty>
+        ) : (
+          <List>
+            {exerciseStages.flatMap((stage) =>
+              exercises
+                .filter((e) => e.stage === stage)
+                .map((e) => (
+                  <Row key={e.id} title={e.title} items={[exerciseStageLabels[stage], lastResult(e.id), e.origin === 'genere' && originLabels.genere]} onClick={() => onOpen({ type: 'practice', id: e.id })} />
+                )),
+            )}
+          </List>
+        )}
+      </Section>
+    </>
+  )
+}
+
+function TrackingView({ chapter, onOpen }: { chapter: Chapter; onOpen: (panel: Panel) => void }) {
+  const { ws, today } = useWorkspace()
+  const tasks = ws.tasks.filter((t) => t.chapterId === chapter.id && t.status !== 'termine')
+  const errors = ws.errors.filter((e) => e.chapterId === chapter.id)
+  return (
+    <>
+      <div className="mb-3">
+        <Segmented
+          label="Avancement"
+          value={chapter.status}
+          options={chapterStatuses.map((value) => ({ value, label: chapterStatusLabels[value] }))}
+          onChange={(status) => void setChapterStatus(chapter, status, today)}
+        />
+      </div>
+      <ReviewCard chapter={chapter} onOpen={onOpen} />
+      <Section title="Tâches en cours" aside={<Add label="Ajouter une tâche" onClick={() => onOpen({ type: 'task' })} />}>
+        {tasks.length > 0 ? <TaskList tasks={tasks} /> : <p className="px-1 text-[15px] text-muted">Aucune tâche.</p>}
+      </Section>
+      <Section title="Erreurs" aside={<Add label="Ajouter une erreur" onClick={() => onOpen({ type: 'error' })} />}>
+        {errors.length > 0 ? (
+          <List>
+            {errors.map((e) => (
+              <li key={e.id} className="px-4 py-3">
+                <p className="text-[15px] break-words">{e.description}</p>
+                <Meta items={[e.source, errorStatus(errorCycle(ws, e, today), today)]} />
+              </li>
+            ))}
+          </List>
+        ) : (
+          <p className="px-1 text-[15px] text-muted">Aucune erreur notée.</p>
+        )}
+      </Section>
+    </>
+  )
+}
