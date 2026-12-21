@@ -3,7 +3,7 @@
  * de choses à faire. Fonctions pures et déterministes ; chaque élément porte la
  * raison de son rang, affichée telle quelle à l'étudiant.
  */
-import { daysBetween, formatDueDate, minutesOfDay, toISODate, weekdayOf, type ISODate } from '../domain/dates'
+import { clockToMinutes, daysBetween, formatDueDate, minutesOfDay, toISODate, weekdayOf, type ISODate } from '../domain/dates'
 import type { Deadline, Task, Workspace } from '../domain/schema'
 import { errorCycle } from '../pedagogy/error-cycle'
 import { isWeakChapter } from '../pedagogy/mastery'
@@ -222,7 +222,9 @@ export function doneMinutesOn(ws: Workspace, today: ISODate): number {
  */
 export function buildDayPlan(ws: Workspace, now: Date): DayPlan {
   const today = toISODate(now)
-  const items = buildWorkItems(ws, today)
+  // Une épreuve du jour déjà commencée ne se prépare plus. Sans heure notée, on ne sait pas : elle reste.
+  const started = new Set(ws.deadlines.filter((d) => d.date === today && d.time !== null && clockToMinutes(d.time) <= minutesOfDay(now)).map((d) => d.id))
+  const items = buildWorkItems(ws, today).filter((i) => !(i.source === 'deadline-prep' && started.has(i.refId)))
   const doneMinutes = doneMinutesOn(ws, today)
   const study = remainingStudyMinutes(slotsOn(today, ws.slots, ws.settings.weekAReference), minutesOfDay(now))
   const target = weekdayOf(today) >= 6 ? ws.settings.weekendMinutes : ws.settings.weekdayMinutes

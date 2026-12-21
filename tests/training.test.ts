@@ -145,15 +145,15 @@ describe('message du soir', () => {
   const ws = merge(course('c', 6), { deadlines: [deadline({ title: 'DS de maths', date: addDays(today, 3), chapterIds: ['c'] })] })
   it('résume le programme et rappelle l’évaluation proche', () => {
     const message = eveningMessage(ws, buildDayPlan(ws, evening(today)), today)!
-    expect(message.title).toMatch(/^Ce soir : .+ de travail$/)
+    expect(message.title).toMatch(/^📚 Ce soir : .+ de travail$/)
     expect(message.text).toMatch(/^• S’exercer : Compétence c0 \(\d+ min\)\n/)
-    expect(message.text).toMatch(/DS de maths dans 3 jours\.$/)
+    expect(message.text).toMatch(/DS de maths dans 3 jours\.\n.+$/)
     expect(message.text.length).toBeLessThan(600)
   })
   it('propose deux activités quand aucun temps de travail n’est prévu', () => {
     const free = { ...ws, settings: { ...ws.settings, weekdayMinutes: 0 } }
     const message = eveningMessage(free, buildDayPlan(free, evening(today)), today)!
-    expect(message.title).toBe('Ce soir, si tu veux avancer')
+    expect(message.title).toBe('🌿 Ce soir, si tu veux avancer')
     expect(message.text.match(/•/g)).toHaveLength(2)
   })
   it('prépare une semaine d’avance, sans les soirs passés ni les soirs vides', () => {

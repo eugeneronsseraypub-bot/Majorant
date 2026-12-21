@@ -84,8 +84,25 @@ const toMinutes = (time: string) => {
 }
 
 /** Jours d'affilée avec du travail noté, jusqu'à aujourd'hui ou hier. */
+/** Jours où du travail est noté : un essai ou une tâche terminée. Un jour absent n'est pas un jour sans travail. */
+export function notedDays(ws: Workspace): Set<ISODate> {
+  return new Set([...ws.attempts.map((a) => a.date), ...ws.tasks.flatMap((t) => (t.completedAt ? [toISODate(new Date(t.completedAt))] : []))])
+}
+
+/** Plus longue suite de jours consécutifs. */
+export function longestRun(days: Iterable<ISODate>): number {
+  const sorted = [...new Set(days)].sort()
+  let best = 0
+  let run = 0
+  sorted.forEach((day, i) => {
+    run = i > 0 && daysBetween(sorted[i - 1]!, day) === 1 ? run + 1 : 1
+    best = Math.max(best, run)
+  })
+  return best
+}
+
 export function streak(ws: Workspace, today: ISODate): number {
-  const days = new Set([...ws.attempts.map((a) => a.date), ...ws.tasks.flatMap((t) => (t.completedAt ? [toISODate(new Date(t.completedAt))] : []))])
+  const days = notedDays(ws)
   let day = days.has(today) ? today : addDays(today, -1)
   let count = 0
   while (days.has(day)) {
@@ -113,16 +130,7 @@ export function earnedBadges(ws: Workspace, today: ISODate): Badge[] {
   return badges
 }
 
-function longestStreak(ws: Workspace): number {
-  const days = [...new Set(ws.attempts.map((a) => a.date))].sort()
-  let best = 0
-  let run = 0
-  days.forEach((day, i) => {
-    run = i > 0 && daysBetween(days[i - 1]!, day) === 1 ? run + 1 : 1
-    best = Math.max(best, run)
-  })
-  return best
-}
+const longestStreak = (ws: Workspace) => longestRun(ws.attempts.map((a) => a.date))
 
 export const accessoriesOf = (badges: Badge[]): Accessory[] => badges.flatMap((b) => (b.accessory ? [b.accessory] : []))
 
@@ -148,11 +156,14 @@ function pick(lines: Line[], input: MascotInput, seed: string, humor: number): L
   return top[hash % top.length]!
 }
 
-/** Humour effectif : coupé quand la période est dure, réduit si l'étudiant n'en veut pas. */
+/** Humour voulu : le réglage, réduit d'un cran si l'étudiant a dit plusieurs fois que l'humour ne l'aide pas. */
+export function wantedHumor(prefs: MascotPrefs, memory: MascotMemory): 0 | 1 | 2 {
+  return Math.max(0, prefs.humor - (memory.feedback.humour <= -2 ? 1 : 0)) as 0 | 1 | 2
+}
+
+/** Humour effectif : coupé quand la période est dure. */
 function effectiveHumor(input: MascotInput, hard: boolean): number {
-  if (hard) return 0
-  const tired = input.memory.feedback.humour <= -2 ? 1 : 0
-  return Math.max(0, input.prefs.humor - tired)
+  return hard ? 0 : wantedHumor(input.prefs, input.memory)
 }
 
 export function difficultPeriod(ws: Workspace, today: ISODate): boolean {

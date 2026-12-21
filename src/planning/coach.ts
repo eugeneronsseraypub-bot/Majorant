@@ -5,6 +5,7 @@
 import { addDays, daysBetween, formatMinutes, toISODate, type ISODate } from '../domain/dates'
 import type { CoachSettings, RelayReminder } from '../domain/relay'
 import type { Workspace } from '../domain/schema'
+import { closing, moodOf, morningTitle, nudgeTitle, reviewTitle, type Humor } from './cheer'
 import { buildDayPlan } from './engine'
 import { EVENING_DAYS } from './evening'
 import { slotsOn } from './timetable'
@@ -39,7 +40,8 @@ function soonExam(ws: Workspace, date: ISODate): string | null {
   return `${exam.title} ${days === 0 ? 'aujourd’hui' : days === 1 ? 'demain' : `dans ${days} jours`}.`
 }
 
-export function coachMessages(ws: Workspace, now: Date, eveningTime: string, coach: CoachSettings): Message[] {
+/** `humor` : réglage de l'étudiant (0 sans humour, 2 taquin). Les faits restent les mêmes quel qu'il soit. */
+export function coachMessages(ws: Workspace, now: Date, eveningTime: string, coach: CoachSettings, humor: Humor = 1): Message[] {
   const today = toISODate(now)
   const messages: Message[] = []
   for (let i = 0; i < EVENING_DAYS; i++) {
@@ -49,6 +51,7 @@ export function coachMessages(ws: Workspace, now: Date, eveningTime: string, coa
     const evening = first ? `${first.title} (${formatMinutes(first.minutes)})` : null
     const noted = workNoted(ws, date)
     const started = i === 0 && noted.attempts + noted.tasks > 0
+    const mood = moodOf(ws, date)
 
     if (coach.morning && at(date, coach.morning) > now) {
       const slots = slotsOn(date, ws.slots, ws.settings.weekAReference).filter((s) => s.kind !== 'etude')
@@ -57,14 +60,14 @@ export function coachMessages(ws: Workspace, now: Date, eveningTime: string, coa
         soonExam(ws, date),
         evening ? `Objectif du soir : ${evening}.` : null,
       ].filter((l): l is string => l !== null)
-      if (lines.length > 0) messages.push({ date, time: coach.morning, title: 'Ta journée', text: lines.join('\n') })
+      if (lines.length > 0) messages.push({ date, time: coach.morning, title: morningTitle(date, mood), text: [...lines, closing('matin', date, humor, mood)].join('\n') })
     }
 
     const nudgeTime = toClock(toMinutes(eveningTime) + NUDGE_MINUTES)
     if (coach.nudge && first && !started && toMinutes(eveningTime) + NUDGE_MINUTES < 24 * 60 && at(date, nudgeTime) > now) {
       messages.push({
-        date, time: nudgeTime, title: 'Tu as commencé ?',
-        text: `Première étape : ${evening}. Cinq minutes suffisent pour lancer la séance.\nDéjà fait ? Note-le dans Majorant : sinon, je ne le sais pas.`,
+        date, time: nudgeTime, title: nudgeTitle(date),
+        text: [`Première étape : ${evening}. Cinq minutes suffisent pour lancer la séance.`, closing('relance', date, humor, mood), 'Déjà fait ? Note-le dans Majorant, sinon je ne peux pas le savoir. 😉'].join('\n'),
       })
     }
 
@@ -76,8 +79,9 @@ export function coachMessages(ws: Workspace, now: Date, eveningTime: string, coa
           ? `Noté aujourd’hui : ${noted.attempts} essai${noted.attempts > 1 ? 's' : ''}${noted.alone > 0 ? `, dont ${noted.alone} réussi${noted.alone > 1 ? 's' : ''} seul` : ''}${noted.tasks > 0 ? `, ${noted.tasks} tâche${noted.tasks > 1 ? 's' : ''} terminée${noted.tasks > 1 ? 's' : ''}` : ''}.`
           : 'Note dans Majorant ce que tu as fait aujourd’hui : demain, ton programme en tiendra compte.',
         tomorrow ? `Demain : ${tomorrow.title}.` : null,
+        closing('bilan', date, humor, mood),
       ].filter((l): l is string => l !== null)
-      messages.push({ date, time: coach.review, title: 'Bilan du jour', text: text.join('\n') })
+      messages.push({ date, time: coach.review, title: reviewTitle(done && i === 0, i === 0 && noted.alone > 0), text: text.join('\n') })
     }
   }
   return messages

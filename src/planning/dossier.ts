@@ -6,13 +6,15 @@ import { addDays, type ISODate } from '../domain/dates'
 import { chapterStatusLabels, deadlineKindLabels, errorCategoryLabels, skillLevelLabels, slotKindLabels, taskKindLabels } from '../domain/labels'
 import type { Workspace } from '../domain/schema'
 import { errorState } from '../pedagogy/error-cycle'
-import { earnedBadges, streak, weeklyChallenge, weekRecap, type MascotMemory, type MascotPrefs } from '../pedagogy/mascot'
-import { chapterMastery, skillMastery } from '../pedagogy/mastery'
+import { earnedBadges, longestRun, notedDays, streak, weeklyChallenge, weekRecap, type MascotMemory, type MascotPrefs } from '../pedagogy/mascot'
+import { chapterMastery, MAX_LEVEL, skillMastery } from '../pedagogy/mastery'
 import { buildDayPlan } from './engine'
 import { slotsOn } from './timetable'
 
 const RECENT_ATTEMPTS = 15
 const DEADLINE_DAYS = 30
+/** Treize semaines de jours notés : de quoi dessiner la régularité, pour le widget comme pour Jarvis. */
+const REGULARITY_DAYS = 91
 
 const humorLabels = ['aucun', 'léger', 'taquin'] as const
 const demandLabels = ['', 'douce', 'normale', 'haute'] as const
@@ -38,6 +40,11 @@ export function buildDossier(ws: Workspace, now: Date, today: ISODate, tone?: Re
     ton_voulu: tone ?? null,
     semaine: { ...weekRecap(ws, today), jours_d_affilee: streak(ws, today), defi: weeklyChallenge(ws, today) },
     recompenses: earnedBadges(ws, today).map((b) => b.title),
+    regularite: {
+      jours_notes: [...notedDays(ws)].filter((d) => d > addDays(today, -REGULARITY_DAYS) && d <= today).sort(),
+      serie: streak(ws, today),
+      record: longestRun(notedDays(ws)),
+    },
     programme_du_jour: {
       a_faire: plan.today.map((item) => ({ quoi: item.title, minutes: item.minutes, pourquoi: item.reason, matiere: subjectName(item.subjectId) })),
       minutes_prevues: plan.plannedMinutes,
@@ -61,6 +68,8 @@ export function buildDossier(ws: Workspace, now: Date, today: ISODate, tone?: Re
           titre: c.title,
           statut: chapterStatusLabels[c.status],
           maitrise: mastery === null ? null : `${Math.round(mastery * 100)} %`,
+          maitrise_pct: mastery === null ? null : Math.round(mastery * 100),
+          competences_maitrisees: ws.skills.filter((s) => s.chapterId === c.id && skillMastery(s.id, ws.attempts).level === MAX_LEVEL).length,
           competences: ws.skills
             .filter((s) => s.chapterId === c.id)
             .map((s) => {

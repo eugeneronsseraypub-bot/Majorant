@@ -1,6 +1,7 @@
 /** Notification du soir : activation, heure, essai, et mise à jour du programme confié au relais. */
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useMascotPrefs } from '../data/jarvis-store'
 import { useRelayLink } from '../data/relay-db'
 import { defaultCoach, type CoachSettings } from '../domain/relay'
 import { changeCoach, changeReminderTime, declineReminder, DEFAULT_TIME, disableReminder, enableReminder, eveningsReady, reminderSupport, syncReminder, testReminder } from '../relay/reminder-service'
@@ -11,10 +12,11 @@ import { useWorkspace } from './workspace'
 
 const UPLOAD_DELAY_MS = 1500
 
-/** Le programme change à chaque exercice fait : le relais reçoit la dernière version. */
+/** Le programme change à chaque exercice fait, le ton avec le réglage d'humour : le relais reçoit la dernière version. */
 export function useReminderSync() {
   const { ws, today } = useWorkspace()
   const active = Boolean(useRelayLink()?.reminder)
+  const humor = useMascotPrefs().humor
   useEffect(() => {
     if (!active) return
     const sync = () => {
@@ -26,7 +28,7 @@ export function useReminderSync() {
       clearTimeout(timer)
       window.removeEventListener('online', sync)
     }
-  }, [active, ws, today])
+  }, [active, ws, today, humor])
 }
 
 export function ReminderPanel() {

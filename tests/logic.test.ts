@@ -101,6 +101,14 @@ describe('moteur de planification', () => {
     expect(buildWorkItems(workspace({ deadlines: [ds], tasks: [task({ deadlineId: ds.id, status: 'termine' })] }), today)).toEqual([])
     expect(buildWorkItems(workspace({ deadlines: [deadline({ date: '2026-02-20' })] }), today)).toEqual([])
   })
+  it('ne propose plus de préparer une épreuve du jour déjà commencée', () => {
+    const ds = deadline({ date: '2026-01-09', time: '08:00' })
+    const plan = (hour: number, d = ds) => buildDayPlan(workspace({ deadlines: [d] }), new Date(2026, 0, 9, hour, 0)).today.map((i) => i.source)
+    expect(plan(7)).toEqual(['deadline-prep'])
+    expect(plan(18)).toEqual([])
+    // Heure inconnue : rien ne dit qu'elle est passée.
+    expect(plan(18, { ...ds, time: null })).toEqual(['deadline-prep'])
+  })
   it('propose les révisions dues et regroupe les erreurs', () => {
     const due = chapter({ nextReviewOn: today })
     const ws = workspace({

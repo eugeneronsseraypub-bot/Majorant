@@ -4,6 +4,7 @@ import type { Env } from '../relais/src/common'
 import worker from '../relais/src/index'
 import { deleteAllData } from '../src/backup/backup-service'
 import { relayDb } from '../src/data/relay-db'
+import { morningTitle } from '../src/planning/cheer'
 import { coachMessages } from '../src/planning/coach'
 import { buildDossier } from '../src/planning/dossier'
 import { clearChat } from '../src/relay/chat-service'
@@ -54,6 +55,15 @@ it('résume ce qui est noté, sans rien inventer', () => {
   expect(JSON.stringify(d)).not.toMatch(/pdf|sha256/i)
 })
 
+it('donne aux widgets les jours notés, la série, le record et la maîtrise en nombre', () => {
+  const w = { ...ws(), attempts: [...ws().attempts, attempt({ chapterId: 'c', skillIds: ['s'], date: '2027-01-05' }), attempt({ chapterId: 'c', skillIds: ['s'], date: '2026-09-01' })] }
+  const d = buildDossier(w, now, today)
+  // Le 4 (essai), le 4 (tâche finie), le 5 ; septembre est trop ancien pour la grille mais compte pour le record.
+  expect(d.regularite).toEqual({ jours_notes: ['2027-01-04', '2027-01-05'], serie: 2, record: 2 })
+  expect(d.chapitres[0]).toMatchObject({ maitrise_pct: expect.any(Number) as number, competences_maitrisees: 0 })
+  expect(buildDossier(workspace(), now, today).regularite).toEqual({ jours_notes: [], serie: 0, record: 0 })
+})
+
 it('confie le dossier au relais, une fois par changement, et Claude le lit avec ses souvenirs', async () => {
   const c = claude(env, (await signIn(env)).access_token)
   expect(JSON.parse((await c.call('lire_dossier')).text)).toMatchObject({ dossier: null, note: expect.stringMatching(/aucun dossier/) })
@@ -90,7 +100,7 @@ it('présente la journée le matin, et rien quand les messages sont coupés', ()
   const w = { ...ws(), slots: [slot({ weekday: 3, start: '08:00', end: '10:00', kind: 'cours' }), slot({ weekday: 3, start: '14:00', end: '17:00', kind: 'td' })] }
   const messages = coachMessages(w, now, '20:00', { morning: '07:00', nudge: true, review: '22:30' })
   const morning = messages.find((m) => m.date === '2027-01-06' && m.time === '07:00')
-  expect(morning).toMatchObject({ title: 'Ta journée', text: expect.stringContaining('Cours de 08:00 à 17:00.') as string })
+  expect(morning).toMatchObject({ title: morningTitle('2027-01-06', 'normal'), text: expect.stringContaining('Cours de 08:00 à 17:00.') as string })
   expect(morning!.text).toContain('DS 5 dans 3 jours.')
   // Le matin d'aujourd'hui est passé : il ne part pas en retard.
   expect(messages.some((m) => m.date === today && m.time === '07:00')).toBe(false)

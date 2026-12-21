@@ -2,10 +2,12 @@
  * Notification du soir. L'application calcule le programme des sept prochains soirs et le confie
  * au relais, qui l'envoie à l'heure choisie même si l'application est fermée.
  */
+import { loadMemory, loadPrefs } from '../data/jarvis-store'
 import { relayDb, type RelayLink } from '../data/relay-db'
 import { addDays, toISODate } from '../domain/dates'
 import { defaultCoach, type CoachSettings, type RelayReminder } from '../domain/relay'
 import type { Workspace } from '../domain/schema'
+import { wantedHumor } from '../pedagogy/mascot'
 import { coachMessages } from '../planning/coach'
 import { EVENING_DAYS, eveningMessages } from '../planning/evening'
 import { disconnectRelay, RelayError, signedCall, updateLink } from './relay-service'
@@ -43,12 +45,13 @@ async function subscribe(link: RelayLink): Promise<PushSubscription> {
 
 async function upload(link: RelayLink, subscription: PushSubscription, ws: Workspace, time: string, coach = link.reminder?.coach ?? defaultCoach): Promise<void> {
   const now = new Date()
+  const humor = wantedHumor(loadPrefs(), loadMemory())
   const { endpoint, keys } = subscription.toJSON()
   if (!endpoint || !keys?.p256dh || !keys.auth) throw new RelayError('Ce navigateur n’a pas pu activer les notifications.')
   const reminder: RelayReminder = {
     address: endpoint, p256dh: keys.p256dh, auth: keys.auth, time,
     until: addDays(toISODate(now), EVENING_DAYS - 1),
-    messages: [...eveningMessages(ws, now, time), ...coachMessages(ws, now, time, coach)],
+    messages: [...eveningMessages(ws, now, time, humor), ...coachMessages(ws, now, time, coach, humor)],
   }
   const sent = JSON.stringify(reminder)
   if (sent !== link.reminder?.sent) await signedCall(link, 'POST', '/rappels', sent)

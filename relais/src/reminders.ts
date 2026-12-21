@@ -57,7 +57,7 @@ const subscriptionOf = (row: ReminderRow) => ({ address: row.adresse, p256dh: ro
 export async function testReminder(device: string, env: Env): Promise<object> {
   const row = await env.DB.prepare('SELECT * FROM rappels WHERE appareil = ?').bind(device).first<ReminderRow>()
   if (!row) throw new HttpError(404, 'Active d’abord la notification du soir.')
-  const message = messageFor(row, parisTime(new Date()).day) ?? { title: 'Majorant', text: 'Rien à travailler ce soir d’après ton programme.' }
+  const message = messageFor(row, parisTime(new Date()).day) ?? { title: '🌿 Soirée libre', text: 'Rien au programme ce soir d’après Majorant : profites-en pour souffler. 🙂' }
   const delivery = await push(subscriptionOf(row), message, env)
   if (delivery === 'envoye') return {}
   if (delivery === 'perdu') await stopReminder(device, env)
@@ -66,7 +66,7 @@ export async function testReminder(device: string, env: Env): Promise<object> {
 
 /** Null s'il n'y a rien à faire ce soir-là : aucune notification. */
 function messageFor(row: ReminderRow, day: string): { title: string; text: string } | null {
-  if (day > row.jusqu_au) return { title: 'Ton programme du soir', text: 'Ouvre Majorant pour le préparer : il n’a pas été mis à jour depuis une semaine.' }
+  if (day > row.jusqu_au) return { title: '🗓️ Ton programme du soir', text: 'Ouvre Majorant pour le préparer : il n’a pas été mis à jour depuis une semaine. Je t’attends ! 🙂' }
   const message = (JSON.parse(row.messages) as RelayReminder['messages']).find((m) => m.date === day && !m.time)
   return message ? { title: message.title, text: message.text } : null
 }

@@ -3,6 +3,7 @@ import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, v
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Env } from '../relais/src/common'
 import worker from '../relais/src/index'
+import { nudgeTitle } from '../src/planning/cheer'
 import { encrypt, fromBase64Url, isPushAddress, toBase64Url } from '../relais/src/push'
 import { parisTime } from '../relais/src/reminders'
 import { relayDb } from '../src/data/relay-db'
@@ -135,7 +136,7 @@ describe('notification du soir', () => {
     await Promise.all([tick(), tick()])
     at('18:35')
     await tick()
-    expect(messages()).toEqual([{ title: 'Ce soir : 20 min de travail', text: '• S’exercer : Étudier une suite récurrente (20 min)' }])
+    expect(messages()).toEqual([{ title: '📚 Ce soir : 20 min de travail', text: expect.stringMatching(/^• S’exercer : Étudier une suite récurrente \(20 min\)\n.+$/) as string }])
   })
   it('est signée pour le service de notification, sans adresse personnelle', async () => {
     await enableReminder(ws, '18:30')
@@ -170,7 +171,7 @@ describe('notification du soir', () => {
     await tick()
     at('22:30')
     await tick()
-    expect(messages().map((m) => m.title)).toEqual(['Ce soir : 20 min de travail', 'Tu as commencé ?', 'Bilan du jour'])
+    expect(messages().map((m) => m.title)).toEqual(['📚 Ce soir : 20 min de travail', nudgeTitle('2027-01-05'), '🌙 Fin de journée'])
     expect(messages()[1]!.text).toContain('Note-le dans Majorant')
   })
   it('ne relance pas quand un essai est noté, et chaque message se coupe', async () => {
@@ -181,7 +182,7 @@ describe('notification du soir', () => {
     expect(received).toHaveLength(0)
     at('22:30')
     await tick()
-    expect(messages()[0]).toMatchObject({ title: 'Bilan du jour', text: expect.stringContaining('Noté aujourd’hui : 1 essai, dont 1 réussi seul') as string })
+    expect(messages()[0]).toMatchObject({ title: '⭐ Belle journée !', text: expect.stringContaining('Noté aujourd’hui : 1 essai, dont 1 réussi seul') as string })
     await changeCoach(ws, { morning: null, nudge: false, review: null })
     const sent = JSON.parse((await relayDb.link.get('app'))!.reminder!.sent) as { messages: { time?: string }[] }
     expect(sent.messages.filter((m) => m.time)).toEqual([])
