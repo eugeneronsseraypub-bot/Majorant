@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useChat, useRelayLink } from '../data/relay-db'
+import { useHasUnreadAnswer, useRelayLink } from '../data/relay-db'
 import { receiveAnswers } from '../relay/chat-service'
 import { connectRelay, disconnectRelay, markRelaySeen, RelayError, syncRelay } from '../relay/relay-service'
 import { TextField } from './components/fields'
@@ -32,7 +32,7 @@ export function useRelaySync() {
 /** Ce que Claude vient d'ajouter, jusqu'à ce que l'étudiant l'ait vu. */
 export function RelayNotice() {
   const unseen = useRelayLink()?.unseen ?? []
-  const answered = useChat()?.some((m) => m.unread) ?? false
+  const answered = useHasUnreadAnswer()
   if (unseen.length === 0 && !answered) return null
   return (
     <div className="space-y-3">

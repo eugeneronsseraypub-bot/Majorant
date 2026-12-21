@@ -36,7 +36,8 @@ export const relayActionSchema = z.object({
 export type RelayTask = z.infer<typeof relayTaskSchema>
 export type RelayAction = z.infer<typeof relayActionSchema>
 
-export const MAX_PHOTOS = 3
+/** Une copie de DS entière. Chaque photo occupe la mémoire de l'iPhone et consomme l'abonnement Claude. */
+export const MAX_PHOTOS = 10
 /** Longueur d'une photo en base64 : la base du relais refuse les lignes de plus de 2 Mo. */
 export const MAX_PHOTO_LENGTH = 1_400_000
 

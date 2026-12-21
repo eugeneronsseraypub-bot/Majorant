@@ -124,6 +124,19 @@ describe('chat', () => {
     expect(wakes).toHaveLength(25)
     expect((await messages()).filter((m) => m.status === 'echec')).toMatchObject([{ error: expect.stringContaining('Limite de 25') as string }])
   })
+  it('accepte dix photos, pas onze', async () => {
+    await connect()
+    await question({ photos: Array.from({ length: 11 }, () => PHOTO) })
+    expect((await messages()).at(-1)!.status).toBe('echec')
+    later(1000)
+    await clearChat()
+    await env.DB.prepare('DELETE FROM photos').run()
+    await question({ photos: Array.from({ length: 10 }, () => PHOTO) })
+    const c = await agent()
+    const asked = await next(c)
+    expect(asked.photos_a_lire).toBe(10)
+    expect((await c.call('lire_photo', { id: asked.id, numero: 10 })).image).toBe(PHOTO)
+  })
   it('refuse une photo détournée, trop lourde ou qui n’en est pas une', async () => {
     await connect()
     for (const bad of ['PHN2Zz4=', '/9j/' + 'A'.repeat(1_400_000)]) {

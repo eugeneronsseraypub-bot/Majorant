@@ -52,4 +52,11 @@ export const relayDb = new RelayDatabase()
 /** `undefined` pendant la lecture, `null` si aucun relais n'est connecté. */
 export const useRelayLink = (): RelayLink | null | undefined => useLiveQuery(async () => (await relayDb.link.get('app')) ?? null, [])
 
-export const useChat = (): ChatMessage[] | undefined => useLiveQuery(() => relayDb.messages.orderBy('createdAt').toArray(), [])
+/** Derniers messages seulement : les photos pèsent en mémoire. Les plus anciens restent enregistrés. */
+const SHOWN_MESSAGES = 40
+export const useChat = (): ChatMessage[] | undefined => useLiveQuery(async () => (await relayDb.messages.orderBy('createdAt').reverse().limit(SHOWN_MESSAGES).toArray()).reverse(), [])
+
+/** Identifiant d'une réponse, déduit de sa question. Permet de les retrouver sans relire les photos. */
+export const ANSWER_PREFIX = 'reponse-'
+export const unreadAnswers = () => relayDb.messages.where('id').startsWith(ANSWER_PREFIX).filter((m) => m.unread)
+export const useHasUnreadAnswer = (): boolean => useLiveQuery(async () => (await unreadAnswers().count()) > 0, []) ?? false

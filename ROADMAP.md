@@ -19,7 +19,7 @@ Ces points n'ont pas pu être testés pendant le développement, faute d'iPhone 
 Moteur : Claude, par l'abonnement de l'étudiant, à travers un relais gratuit. OpenJarvis étudié et écarté (ordinateur trop juste).
 
 - [x] **Étape 0, preuve** (21 décembre 2026) : Claude crée une tâche depuis le cloud, sans passer par le PC ; elle apparaît sur l'iPhone.
-- [ ] **Étape 1, chat avec photos** : vraie connexion du connecteur, questions, photos et réponses. Développé et testé en local le 21 décembre 2026 avec un Claude simulé ; mise en ligne et essai réel à faire.
+- [x] **Étape 1, chat avec photos** (21 décembre 2026) : vraie connexion du connecteur, questions, photos et réponses. Première photo réelle corrigée en 22 secondes ; exactitude des corrections à suivre à l'usage.
 - [ ] **Étape 1 bis** : calendrier de l'iPhone, historique et annulation, origine « généré » sur les tâches.
 - [ ] **Étape 2, PDF** : chapitres, compétences et exercices créés à partir des documents.
 - [ ] **Étape 3, tests** : réponses corrigées par l'IA, contestables.

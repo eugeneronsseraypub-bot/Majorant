@@ -3,11 +3,21 @@ import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import { defineConfig } from 'vitest/config'
 
+/** KaTeX propose chaque police en trois formats ; tous les navigateurs visés lisent le premier. */
+const katexWoff2Only = {
+  name: 'katex-woff2-only',
+  enforce: 'pre' as const,
+  transform(code: string, id: string) {
+    if (/katex.*\.css/.test(id)) return code.replace(/,\s*url\([^)]*\.(?:woff|ttf)\)\s*format\([^)]*\)/g, '')
+  },
+}
+
 export default defineConfig({
   // Chemins relatifs : le build fonctionne à la racine d'un domaine comme dans un sous-dossier.
   base: './',
   plugins: [
     react(),
+    katexWoff2Only,
     tailwindcss(),
     VitePWA({
       // « prompt » : jamais de rechargement automatique pendant une saisie.
@@ -31,7 +41,7 @@ export default defineConfig({
       },
       workbox: {
         // Tout est mis en cache, ressources PDF.js comprises : l'app doit marcher hors ligne.
-        globPatterns: ['**/*.{js,mjs,css,html,png,wasm,bcmap,pfb,ttf,icc}'],
+        globPatterns: ['**/*.{js,mjs,css,html,png,wasm,bcmap,pfb,ttf,woff2,icc}'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
       },
     }),

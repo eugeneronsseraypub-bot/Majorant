@@ -4,8 +4,10 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useChat, useRelayLink, type ChatMessage } from '../../data/relay-db'
 import { MAX_PHOTOS } from '../../domain/relay'
 import { clearChat, deliver, isWaiting, markChatRead, needsRetry, receiveAnswers, sendQuestion } from '../../relay/chat-service'
+import { speakable } from '../../relay/math-text'
 import { preparePhoto } from '../../relay/photo'
 import { TextArea } from '../components/fields'
+import { MathText } from '../components/MathText'
 import { Button, ButtonLink, ConfirmButton, Empty, Notice, Page } from '../components/primitives'
 import { useWorkspace } from '../workspace'
 
@@ -74,7 +76,7 @@ function Bubble({ message }: { message: ChatMessage }) {
             ))}
           </div>
         )}
-        {message.text && <p className="text-[16px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{message.text}</p>}
+        {message.text && <MathText text={message.text} className="text-[16px] leading-relaxed" />}
         {!mine && <ReadAloud text={message.text} />}
       </div>
       {mine && !retry && isWaiting(message) && <p role="status" className="mt-1 px-1 text-sm text-muted">{message.status === 'envoi' ? 'Envoi…' : 'Claude réfléchit…'}</p>}
@@ -96,7 +98,7 @@ function ReadAloud({ text }: { text: string }) {
   const toggle = () => {
     window.speechSynthesis.cancel()
     if (speaking) return setSpeaking(false)
-    const speech = new SpeechSynthesisUtterance(text)
+    const speech = new SpeechSynthesisUtterance(speakable(text))
     speech.lang = 'fr-FR'
     speech.onend = speech.onerror = () => setSpeaking(false)
     window.speechSynthesis.speak(speech)

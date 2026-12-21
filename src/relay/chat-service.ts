@@ -1,6 +1,6 @@
 /** Conversation avec Claude : une question part par le relais, la réponse arrive quand Claude a fini. */
 import { createId } from '../data/id'
-import { relayDb, type ChatMessage } from '../data/relay-db'
+import { ANSWER_PREFIX, relayDb, unreadAnswers, type ChatMessage } from '../data/relay-db'
 import { relayAnswerSchema, type RelayQuestion } from '../domain/relay'
 import type { Exercise } from '../domain/schema'
 import { RelayError, shared, signedCall, updateLink } from './relay-service'
@@ -38,7 +38,11 @@ export async function deliver(id: string): Promise<void> {
   try {
     const link = await relayDb.link.get('app')
     if (!link) throw new RelayError('Aucun relais connecté.')
-    for (const [i, photo] of message.photos.entries()) await signedCall(link, 'POST', `/photos/${id}/${i + 1}`, photo)
+    for (const [i, photo] of message.photos.entries()) {
+      await signedCall(link, 'POST', `/photos/${id}/${i + 1}`, photo)
+      // Dix photos sur un réseau lent : tant que ça avance, l'envoi n'est pas interrompu.
+      await relayDb.messages.update(id, { sentAt: new Date().toISOString() })
+    }
     const question: RelayQuestion = { id, subject: message.subject?.content ?? '', text: message.text, photos: message.photos.length }
     await signedCall(link, 'POST', '/questions', JSON.stringify(question))
     result = { status: 'attente' }
@@ -64,7 +68,7 @@ export const receiveAnswers = shared(async () => {
         // Une conversation effacée ne revient pas.
         if (!(await relayDb.messages.get(question))) continue
         await relayDb.messages.update(question, { status: 'repondu', error: '' })
-        await relayDb.messages.put({ id: `reponse-${question}`, author: 'claude', text, subject: null, photos: [], createdAt, status: null, sentAt: null, error: '', unread: true })
+        await relayDb.messages.put({ id: ANSWER_PREFIX + question, author: 'claude', text, subject: null, photos: [], createdAt, status: null, sentAt: null, error: '', unread: true })
       }
     })
     await updateLink(link, () => ({ answerCursor: last.seq }))
@@ -79,6 +83,6 @@ export function needsRetry({ status, sentAt }: ChatMessage, now: Date): boolean 
   return status === 'echec' || (status === 'envoi' && elapsed > SENDING_MS) || (status === 'attente' && elapsed > LATE_AFTER_MS)
 }
 
-export const markChatRead = () => relayDb.messages.filter((m) => m.unread).modify({ unread: false })
+export const markChatRead = () => unreadAnswers().modify({ unread: false })
 
 export const clearChat = () => relayDb.messages.clear()

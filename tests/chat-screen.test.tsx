@@ -26,7 +26,7 @@ beforeEach(async () => {
       sent.push(JSON.parse(String(init?.body)) as (typeof sent)[number])
       return Response.json({ etat: 'attente' })
     }
-    if (url.includes('/reponses')) return Response.json({ reponses: answered && url.endsWith('apres=0') ? [{ seq: 1, question: sent[0]!.id, text: 'Ligne 2 : le signe est faux.', createdAt: new Date().toISOString() }] : [] })
+    if (url.includes('/reponses')) return Response.json({ reponses: answered && url.endsWith('apres=0') ? [{ seq: 1, question: sent[0]!.id, text: 'Ligne 2 : le signe est faux. On a $u_n \\le 2$, et $\\commandeInconnue$.', createdAt: new Date().toISOString() }] : [] })
     return Response.json({ actions: [] })
   })
 })
@@ -74,12 +74,15 @@ it('envoie une réponse à un exercice, attend, puis signale et affiche la corre
   answered = true
   window.dispatchEvent(new Event('online'))
   await userEvent.click(await screen.findByText('Claude a répondu à ta question.'))
-  expect(await screen.findByText('Ligne 2 : le signe est faux.')).toBeTruthy()
+  const reply = await screen.findByText(/Ligne 2 : le signe est faux/)
+  // La formule est composée ; une formule mal écrite reste lisible telle quelle.
+  await waitFor(() => expect(reply.parentElement!.querySelectorAll('.katex')).toHaveLength(1))
+  expect(screen.getByText('\\commandeInconnue')).toBeTruthy()
   await waitFor(async () => expect(await relayDb.messages.filter((m) => m.unread).count()).toBe(0))
   // Une correction n'est pas un essai : la maîtrise ne change que par le résultat que l'étudiant enregistre.
   expect(await db.attempts.filter((a) => a.targetId === exercise.id && !a.demo).count()).toBe(0)
 
   await userEvent.click(screen.getByRole('button', { name: 'Effacer la conversation' }))
   await userEvent.click(screen.getByRole('button', { name: 'Effacer de cet appareil ?' }))
-  await waitFor(() => expect(screen.queryByText('Ligne 2 : le signe est faux.')).toBeNull())
+  await waitFor(() => expect(screen.queryByText(/Ligne 2 : le signe est faux/)).toBeNull())
 })

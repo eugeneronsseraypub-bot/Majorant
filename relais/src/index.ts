@@ -36,7 +36,7 @@ export default {
         const body = await readText(request, MAX_BODY)
         return reply(await ask(parseJson(body), await authenticate(request, url, env, body), env))
       }
-      const photo = /^\/photos\/([^/]+)\/(\d)$/.exec(url.pathname)
+      const photo = /^\/photos\/([^/]+)\/(\d{1,2})$/.exec(url.pathname)
       if (photo && request.method === 'POST') {
         const body = await readText(request, MAX_PHOTO_LENGTH)
         await storePhoto(photo[1]!, Number(photo[2]), body, await authenticate(request, url, env, body), env)
@@ -165,7 +165,7 @@ const tools: Record<string, Tool> = {
     description: 'Envoie la réponse à l’étudiant dans Majorant. Une seule réponse par question ; les photos sont alors effacées du relais.',
     input: z.object({
       id: z.string().max(60),
-      texte: z.string().trim().min(1).max(8000).describe('Texte simple, sans LaTeX ni Markdown : l’application n’affiche que du texte. Formules en caractères Unicode, par exemple uₙ₊₁ = √(2 + uₙ).'),
+      texte: z.string().trim().min(1).max(8000).describe('Texte simple, sans Markdown. Toute expression mathématique en LaTeX : $u_n \\le 2$ dans une phrase, $$u_{n+1} = \\sqrt{2 + u_n}$$ sur sa propre ligne.'),
     }),
     readOnly: false,
     run: answer,
