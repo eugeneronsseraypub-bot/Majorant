@@ -1,4 +1,5 @@
 /** Séance guidée d'une compétence : une seule chose à faire à la fois, du cours au transversal. */
+import { MascotLine } from '../jarvis'
 import { Check } from 'lucide-react'
 import { useState } from 'react'
 import { Navigate, useLocation, useParams } from 'react-router-dom'
@@ -29,6 +30,7 @@ export function SessionScreen() {
       title={skill.label}
       action={<Button onClick={() => setPanel({ type: 'skill', id })}>Résultats</Button>}
     >
+      <MascotLine place="seance" />
       <p className="-mt-2 mb-5 text-[15px]">
         <span className="font-semibold">{skillLevelLabels[mastery.level]}.</span>
         {mastery.missing && <span className="text-muted"> {mastery.missing}</span>}

@@ -6,6 +6,7 @@ import { addDays, type ISODate } from '../domain/dates'
 import { chapterStatusLabels, deadlineKindLabels, errorCategoryLabels, skillLevelLabels, slotKindLabels, taskKindLabels } from '../domain/labels'
 import type { Workspace } from '../domain/schema'
 import { errorState } from '../pedagogy/error-cycle'
+import { earnedBadges, streak, weeklyChallenge, weekRecap, type MascotMemory, type MascotPrefs } from '../pedagogy/mascot'
 import { chapterMastery, skillMastery } from '../pedagogy/mastery'
 import { buildDayPlan } from './engine'
 import { slotsOn } from './timetable'
@@ -13,7 +14,18 @@ import { slotsOn } from './timetable'
 const RECENT_ATTEMPTS = 15
 const DEADLINE_DAYS = 30
 
-export function buildDossier(ws: Workspace, now: Date, today: ISODate) {
+const humorLabels = ['aucun', 'léger', 'taquin'] as const
+const demandLabels = ['', 'douce', 'normale', 'haute'] as const
+
+/** Ton voulu par l'étudiant pour Jarvis : réglages et retours « Ça m'aide » / « Pas pour moi ». */
+export const jarvisTone = (prefs: MascotPrefs, memory: MascotMemory) => ({
+  humour: humorLabels[prefs.humor],
+  exigence: demandLabels[prefs.demand],
+  personnalite: ['', 'sobre', 'normale', 'expansive'][prefs.intensity],
+  retours: memory.feedback,
+})
+
+export function buildDossier(ws: Workspace, now: Date, today: ISODate, tone?: ReturnType<typeof jarvisTone>) {
   const subjectName = (id: string | null) => ws.subjects.find((s) => s.id === id)?.name ?? null
   const chapterTitle = (id: string | null) => ws.chapters.find((c) => c.id === id)?.title ?? null
   const plan = buildDayPlan(ws, now)
@@ -23,6 +35,9 @@ export function buildDossier(ws: Workspace, now: Date, today: ISODate) {
   return {
     note: 'Faits notés dans Majorant. Une séance ou un exercice non noté n’y figure pas : l’absence de données ne prouve pas l’absence de travail. Les niveaux viennent des essais notés, jamais d’une auto-évaluation.',
     aujourdhui: today,
+    ton_voulu: tone ?? null,
+    semaine: { ...weekRecap(ws, today), jours_d_affilee: streak(ws, today), defi: weeklyChallenge(ws, today) },
+    recompenses: earnedBadges(ws, today).map((b) => b.title),
     programme_du_jour: {
       a_faire: plan.today.map((item) => ({ quoi: item.title, minutes: item.minutes, pourquoi: item.reason, matiere: subjectName(item.subjectId) })),
       minutes_prevues: plan.plannedMinutes,

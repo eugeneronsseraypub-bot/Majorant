@@ -7,11 +7,13 @@ import { MAX_PHOTOS } from '../../domain/relay'
 import { clearChat, deliver, isWaiting, markChatRead, needsRetry, receiveAnswers, sendQuestion, type NewQuestion } from '../../relay/chat-service'
 import { speakable } from '../../relay/math-text'
 import { preparePhoto } from '../../relay/photo'
-import { describeThread, GENERAL, threadPath } from '../../relay/threads'
+import { describeThread, GENERAL, JARVIS, threadPath } from '../../relay/threads'
 import { TextArea } from '../components/fields'
 import { MathText } from '../components/MathText'
 import { Button, ButtonLink, ConfirmButton, Empty, FoldedSection, List, Meta, Notice, Page, RowChevron } from '../components/primitives'
-import { JarvisHeader, MemoryList } from '../jarvis'
+import { splitMood } from '../../pedagogy/mascot'
+import { Mascot } from '../components/Mascot'
+import { JarvisHeader, JarvisProgress, MemoryList } from '../jarvis'
 import { useWorkspace } from '../workspace'
 
 const POLL_MS = 5_000
@@ -24,7 +26,7 @@ export function AssistantScreen() {
 
 /** Onglet Jarvis : ce qu'il conseille maintenant, la conversation générale, ce qu'il sait de toi. */
 export function JarvisScreen() {
-  return <Conversation thread={GENERAL} jarvis />
+  return <Conversation thread={JARVIS} jarvis />
 }
 
 function Conversation({ thread, jarvis = false }: { thread: string; jarvis?: boolean }) {
@@ -50,9 +52,11 @@ function Conversation({ thread, jarvis = false }: { thread: string; jarvis?: boo
   useEffect(() => {
     if (unread) void markChatRead(thread)
   }, [unread, thread])
+  // Dans l'onglet Jarvis, la mascotte reste en haut à l'ouverture ; une nouvelle réponse fait défiler.
+  const opened = useRef(count)
   useEffect(() => {
-    if (count > 0) end.current?.scrollIntoView?.({ block: 'end' })
-  }, [count])
+    if (count > 0 && !(jarvis && count === opened.current)) end.current?.scrollIntoView?.({ block: 'end' })
+  }, [count, jarvis])
 
   if (link === undefined || !messages) return null
   return (
@@ -61,10 +65,10 @@ function Conversation({ thread, jarvis = false }: { thread: string; jarvis?: boo
       {!thread && <ThreadList threads={threads} />}
       {messages.length === 0 && link && (
         <p className="mb-5 text-[15px] text-muted">
-          {thread ? 'Cette discussion ne concerne que ce travail.' : 'Pose une question ou photographie ta réponse à un exercice.'} Claude répond ici, en une minute environ. Il peut se tromper, surtout sur une photo : vérifie avec ton cours.
+          {jarvis ? 'Parle-lui de ton organisation, de ta motivation ou de ce qui te bloque. Tes questions d’exercice vont dans « Demander à Claude ».' : thread ? 'Cette discussion ne concerne que ce travail.' : 'Pose une question ou photographie ta réponse à un exercice.'} Claude répond ici, en une minute environ. Il peut se tromper, surtout sur une photo : vérifie avec ton cours.
         </p>
       )}
-      {topic && link && (
+      {topic && link && !jarvis && (
         <details className="mb-5">
           <summary className="flex min-h-11 items-center text-[15px] font-medium text-accent">Ce que Claude reçoit avec ta question</summary>
           <MathText text={topic.context} className="rounded-xl bg-surface px-3 py-2.5 text-[15px]" />
@@ -83,6 +87,7 @@ function Conversation({ thread, jarvis = false }: { thread: string; jarvis?: boo
         </Empty>
       )}
       <div ref={end} />
+      {jarvis && <div className="mt-8"><JarvisProgress /></div>}
       {jarvis && link && <MemoryList />}
       {messages.length > 0 && <ConfirmButton className="mt-8 w-full" label="Effacer la conversation" confirmLabel="Effacer de cet appareil ?" onConfirm={() => void clearChat(thread)} />}
     </Page>
@@ -92,6 +97,7 @@ function Conversation({ thread, jarvis = false }: { thread: string; jarvis?: boo
 /** Discussions ouvertes depuis une tâche, une compétence ou un chapitre. */
 function ThreadList({ threads }: { threads: ChatThread[] }) {
   const unread = new Set(useUnreadThreads().map((t) => t.thread))
+  threads = threads.filter((t) => t.id !== JARVIS)
   if (threads.length === 0) return null
   return (
     <FoldedSection title={`Discussions par tâche (${threads.length})`}>
@@ -116,9 +122,13 @@ function Bubble({ message }: { message: ChatMessage }) {
   const { now } = useWorkspace()
   const mine = message.author === 'moi'
   const retry = needsRetry(message, now)
+  // Claude choisit l'humeur de Jarvis en tête de réponse ; elle s'affiche, elle ne se lit pas.
+  const { mood, text } = mine ? { mood: null, text: message.text } : splitMood(message.text)
+  const avatar = !mine && message.thread === JARVIS
   return (
-    <li className={mine ? 'pl-8' : 'pr-4'}>
-      <div className={`rounded-2xl px-4 py-3 ${mine ? 'bg-accent-soft' : 'bg-surface'}`}>
+    <li className={mine ? 'pl-8' : avatar ? 'flex items-end gap-2 pr-2' : 'pr-4'}>
+      {avatar && <Mascot mood={mood ?? 'neutre'} size={36} animate={false} className="mb-1" />}
+      <div className={`min-w-0 flex-1 rounded-2xl px-4 py-3 ${mine ? 'bg-accent-soft' : 'bg-surface'}`}>
         <p className="sr-only">{mine ? 'Toi' : 'Claude'}</p>
         {message.subject && <p className="mb-1 text-sm font-semibold text-accent">{message.subject.title}</p>}
         {message.photos.length > 0 && !message.analysis && (
@@ -128,13 +138,13 @@ function Bubble({ message }: { message: ChatMessage }) {
             ))}
           </div>
         )}
-        {message.text && <MathText text={message.text} className="text-[16px] leading-relaxed" />}
+        {text && <MathText text={text} className="text-[16px] leading-relaxed" />}
         {message.proposal && (
           <ButtonLink to={`/proposition/${message.id}`} variant={message.added ? 'secondary' : 'primary'} className="mt-3 w-full">
             {message.added ? 'Déjà ajouté : revoir' : `Relire et ajouter (${message.proposal.skills.length + message.proposal.knowledge.length + message.proposal.exercises.length})`}
           </ButtonLink>
         )}
-        {!mine && <ReadAloud text={message.text} />}
+        {!mine && <ReadAloud text={text} />}
       </div>
       {mine && !retry && isWaiting(message) && <p role="status" className="mt-1 px-1 text-sm text-muted">{message.status === 'envoi' ? 'Envoi…' : message.analysis ? 'Claude lit tes pages. Compte quelques minutes, tu peux fermer l’application.' : 'Claude réfléchit…'}</p>}
       {mine && retry && (

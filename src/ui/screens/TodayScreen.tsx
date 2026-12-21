@@ -1,4 +1,5 @@
 import { MessageCircle, Settings } from 'lucide-react'
+import { MascotLine } from '../jarvis'
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { addPcsiSubjects, setTaskDone } from '../../data/commands'
@@ -86,6 +87,7 @@ export function TodayScreen() {
         </p>
       )}
 
+      <MascotLine place="accueil" />
       <div className="mb-4 space-y-3 empty:hidden">
         <RelayNotice />
         <ReminderInvite />

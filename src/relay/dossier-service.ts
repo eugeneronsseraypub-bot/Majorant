@@ -2,7 +2,8 @@
 import { relayDb } from '../data/relay-db'
 import type { ISODate } from '../domain/dates'
 import type { Workspace } from '../domain/schema'
-import { buildDossier } from '../planning/dossier'
+import { loadMemory, loadPrefs } from '../data/jarvis-store'
+import { buildDossier, jarvisTone } from '../planning/dossier'
 import { signedCall, updateLink } from './relay-service'
 
 export interface Memory {
@@ -17,7 +18,7 @@ export interface Memory {
 export async function syncDossier(ws: Workspace, now: Date, today: ISODate): Promise<boolean> {
   const link = await relayDb.link.get('app')
   if (!link) return false
-  const body = JSON.stringify(buildDossier(ws, now, today))
+  const body = JSON.stringify(buildDossier(ws, now, today, jarvisTone(loadPrefs(), loadMemory())))
   if (link.dossierSent === body) return false
   await signedCall(link, 'POST', '/dossier', body)
   await updateLink(link, () => ({ dossierSent: body }))

@@ -1,4 +1,5 @@
-import { FileText, House, Layers, ListTodo, MessageCircle, Settings, Sparkles, type LucideIcon } from 'lucide-react'
+import { FileText, House, Layers, ListTodo, MessageCircle, Settings, type LucideIcon } from 'lucide-react'
+import { MascotIcon } from './components/Mascot'
 import { useEffect } from 'react'
 import { HashRouter, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { clearDemo } from '../data/demo'
@@ -25,7 +26,7 @@ import { useWorkspace, WorkspaceProvider } from './workspace'
 interface Tab {
   to: string
   label: string
-  icon: LucideIcon
+  icon: LucideIcon | typeof MascotIcon
   /** Autres préfixes d'URL rattachés à cet onglet. */
   also?: string
 }
@@ -33,7 +34,7 @@ interface Tab {
 const tabs: Tab[] = [
   { to: '/', label: 'Aujourd’hui', icon: House },
   { to: '/travail', label: 'Travail', icon: ListTodo, also: '/semaine' },
-  { to: '/jarvis', label: 'Jarvis', icon: Sparkles, also: '/assistant' },
+  { to: '/jarvis', label: 'Jarvis', icon: MascotIcon },
   { to: '/matieres', label: 'Matières', icon: Layers, also: '/matiere/ /chapitre/ /seance/' },
   { to: '/documents', label: 'Documents', icon: FileText, also: '/document/' },
 ]

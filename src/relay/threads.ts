@@ -12,6 +12,9 @@ import type { WorkItem } from '../planning/engine'
 import { trainingOf } from '../planning/training'
 
 export const GENERAL = ''
+/** Conversation avec Jarvis, le coach : à part des discussions de travail. */
+export const JARVIS = 'jarvis'
+export const JARVIS_CONTEXT = 'Conversation avec Jarvis, ton coach : organisation, motivation, difficultés, bilans. Ce n’est pas une question sur un exercice précis.'
 const MAX_CONTEXT = 4000
 
 export function threadOf(item: Pick<WorkItem, 'source' | 'refId' | 'skillId'>): string {
@@ -94,6 +97,8 @@ export function describeThread(ws: Workspace, thread: string, today: ISODate): {
       const due = ws.errors.filter((e) => e.nextReviewOn !== null && e.nextReviewOn <= today)
       return result('Carnet d’erreurs', ['Erreurs à revoir aujourd’hui :', ...due.map((e) => `- ${errorCategoryLabels[e.category]} : ${e.description}${e.correction ? ` Correction : ${e.correction}` : ''}`)])
     }
+    case 'jarvis':
+      return result('Jarvis', [JARVIS_CONTEXT])
     case 'recitation':
       return result('Récitation', ['Points de cours à réciter aujourd’hui :', ...trainingOf(ws, today, () => 0).recall.map(point)])
     default:

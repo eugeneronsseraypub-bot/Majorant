@@ -9,6 +9,7 @@ import { clearChat } from '../../relay/chat-service'
 import { Field, FieldRow } from '../components/fields'
 import { Button, Card, ConfirmButton, Notice, Page, Section, Segmented } from '../components/primitives'
 import { Sheet } from '../components/Sheet'
+import { MascotSettings } from '../jarvis'
 import { ReminderPanel } from '../reminder-panel'
 import { RelayPanel } from '../relay-panels'
 import { useWorkspace } from '../workspace'
@@ -59,6 +60,10 @@ export function SettingsScreen() {
           />
           <p className="mt-3 text-sm text-muted">Indique la semaine en cours. À corriger au retour des vacances si l’alternance a glissé.</p>
         </Card>
+      </Section>
+
+      <Section title="Jarvis">
+        <MascotSettings />
       </Section>
 
       <Section title="Notification du soir">

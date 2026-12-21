@@ -86,3 +86,28 @@ it('envoie une réponse à un exercice, attend, puis signale et affiche la corre
   await userEvent.click(screen.getByRole('button', { name: 'Effacer de cet appareil ?' }))
   await waitFor(() => expect(screen.queryByText(/Ligne 2 : le signe est faux/)).toBeNull())
 })
+
+it('garde la conversation de Jarvis à part, et montre l’humeur qu’il a choisie', async () => {
+  await connectRelay('https://relais.test#code-de-connexion-de-test', 'iPhone')
+  window.location.hash = '#/jarvis'
+  render(<App />)
+  expect(await screen.findByRole('heading', { level: 1, name: 'Jarvis' })).toBeTruthy()
+  expect(screen.getAllByRole('img', { name: /^Jarvis, / }).length).toBeGreaterThan(0)
+  await userEvent.click(await screen.findByRole('button', { name: 'Qu’est-ce que je dois faire maintenant ?' }))
+  await waitFor(() => expect(sent).toHaveLength(1))
+  expect(sent[0]!.subject).toMatch(/^Conversation avec Jarvis/)
+  const asked = await relayDb.messages.toArray()
+  expect(asked.map((m) => m.thread)).toEqual(['jarvis'])
+  await relayDb.messages.add({ ...asked[0]!, id: 'r:1', author: 'claude', text: '[humeur:fier] Trois soirs de suite, bravo.', status: null, unread: false })
+  expect(await screen.findByText('Trois soirs de suite, bravo.')).toBeTruthy()
+  expect(screen.getByRole('img', { name: 'Jarvis, fier de toi' })).toBeTruthy()
+  expect(screen.queryByText(/\[humeur/)).toBeNull()
+
+  // « Demander à Claude » ne la liste pas parmi les discussions de travail.
+  cleanup()
+  window.location.hash = '#/assistant'
+  render(<App />)
+  await screen.findByRole('heading', { level: 1, name: 'Demander à Claude' })
+  expect(screen.queryByText(/Discussions par tâche/)).toBeNull()
+  expect(screen.queryByText('Trois soirs de suite, bravo.')).toBeNull()
+})
