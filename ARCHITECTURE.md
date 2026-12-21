@@ -140,12 +140,15 @@ Claude ── connecteur MCP ──> relais (Cloudflare Worker + D1) <── req
 
 Le relais permet à Claude d'agir dans l'application, PC éteint. Il est facultatif : sans connexion, l'application n'appelle rien.
 
-- **Actions** : Claude ne peut faire que ce que `tools` décrit dans `relais/src/index.ts`. Aujourd'hui, `creer_tache` et `etat_du_relais`. Le format commun est dans `domain/relay.ts` ; il est contrôlé par le relais, puis par l'application.
+- **Actions** : Claude ne peut faire que ce que `tools` décrit dans `relais/src/index.ts`. Aujourd'hui : `creer_tache`, `etat_du_relais`, et pour le chat `prochaine_question`, `lire_photo`, `repondre`. Le format commun est dans `domain/relay.ts` ; il est contrôlé par le relais, puis par l'application.
 - **Réception** : l'application demande la suite après la dernière action enregistrée, à l'ouverture, au retour et chaque minute. Cette demande vaut accusé de réception. Une action n'est appliquée qu'une fois et ne réécrit jamais une tâche existante.
 - **Répétitions** : chaque demande de Claude porte une `cle` ; la même clé ne crée qu'une tâche. Limite de 30 tâches par jour.
 - **Accès** : chaque appareil crée une clé ECDSA non extractible et signe ses requêtes ; le code de connexion ne sert qu'à l'enregistrer (5 appareils). Le lien est dans une base à part, `majorant-relais`, jamais sauvegardée.
-- **Confidentialité** : l'application n'envoie que le nom de l'appareil et sa clé publique. Ni cours, ni résultats.
-- **Limite actuelle** : le connecteur est protégé par une adresse secrète, pas encore par une vraie connexion (OAuth). À remplacer avant de transmettre la moindre donnée personnelle.
+- **Connecteur** (`oauth.ts`) : OAuth 2.1 avec PKCE. Le retour n'est accepté que vers les adresses de Claude (`OAUTH_REDIRECTS`), après saisie du code de connexion. Accès d'une heure, renouvelé ; seules les empreintes des jetons sont stockées.
+- **Chat** (`chat.ts`, `relay/chat-service.ts`) : l'application dépose la question et jusqu'à 3 photos réduites, le relais réveille une tâche programmée de Claude par une requête vide, Claude vient lire la question et répond. L'application demande la réponse toutes les 5 secondes, écran ouvert. La consigne donnée à Claude est dans `relais/CONSIGNE_CHAT.md`. Limite de 25 réveils en 24 heures. Un renvoi est toujours sans risque.
+- **Confidentialité** : ne partent que la question, les photos et l'exercice joints par l'étudiant. Les photos sont effacées du relais dès la réponse, ou par le ménage de nuit après 24 heures sans réponse ; les textes après 30 jours. La conversation reste sur l'appareil, hors sauvegarde.
+- **Maîtrise** : une réponse de Claude ne crée aucun essai. L'étudiant enregistre lui-même son résultat.
+- **Secrets du relais** : `PAIRING_CODE`, `ROUTINE_URL`, `ROUTINE_TOKEN`. Sans les deux derniers, le chat répond qu'il n'est pas activé.
 
 ## Mode hors ligne et mises à jour
 
@@ -164,6 +167,8 @@ Le service worker met en cache toute l'application, ressources PDF.js comprises.
 - `library.test.tsx` écrans de la bibliothèque, ouverture à une page
 - `pdf-factory.ts` fabrique les PDF de test : aucun vrai document dans les tests
 - `relay.test.ts` trajet complet de Claude à Majorant avec le vrai code du relais, accès refusés, répétitions
+- `chat.test.ts` question, photos, réponse, plafond, ménage, connexion du connecteur ; `fake-relay.ts` fait tourner le vrai relais en mémoire
+- `chat-screen.test.tsx` écran du chat
 - `relay-screens.test.tsx` connexion au relais, tâche reçue signalée, déconnexion
 - `flows.test.tsx` parcours utilisateur
 - `screens.test.tsx` rendu de chaque écran, vide et rempli

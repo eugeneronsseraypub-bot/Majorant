@@ -1,8 +1,9 @@
-import { Settings } from 'lucide-react'
+import { MessageCircle, Settings } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { addPcsiSubjects, setTaskDone } from '../../data/commands'
 import { loadDemo } from '../../data/demo'
+import { useRelayLink } from '../../data/relay-db'
 import { tasks as taskRepository } from '../../data/repositories'
 import { daysBetween, formatLongDate, formatMinutes, minutesOfDay, toISODate } from '../../domain/dates'
 import { slotKindLabels } from '../../domain/labels'
@@ -21,6 +22,7 @@ export function TodayScreen() {
   const { ws, now, today, subject, chapter } = useWorkspace()
   const navigate = useNavigate()
   const [panel, setPanel] = useState<Panel | null>(null)
+  const connected = Boolean(useRelayLink())
 
   const plan = useMemo(() => buildDayPlan(ws, now), [ws, now])
   const isEmpty = ws.subjects.length === 0 && ws.tasks.length === 0 && ws.deadlines.length === 0
@@ -59,6 +61,11 @@ export function TodayScreen() {
       title="Aujourd’hui"
       action={
         <div className="flex gap-2">
+          {connected && (
+            <Link to="/assistant" aria-label="Demander à Claude" className="grid size-11 place-items-center rounded-full bg-sunken md:hidden">
+              <MessageCircle size={20} aria-hidden />
+            </Link>
+          )}
           <Link to="/reglages" aria-label="Réglages" className="grid size-11 place-items-center rounded-full bg-sunken md:hidden">
             <Settings size={20} aria-hidden />
           </Link>

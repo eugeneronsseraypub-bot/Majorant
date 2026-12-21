@@ -5,6 +5,7 @@ import { updateSettings } from '../../data/repositories'
 import { formatSize, requestPersistence, storageStatus, type StorageStatus } from '../../documents/document-service'
 import { processLibrary } from '../../documents/extraction-service'
 import { addDays, formatLongDate, formatMinutes, mondayOf, toISODate, weekLetter } from '../../domain/dates'
+import { clearChat } from '../../relay/chat-service'
 import { Field, FieldRow } from '../components/fields'
 import { Button, Card, ConfirmButton, Notice, Page, Section, Segmented } from '../components/primitives'
 import { Sheet } from '../components/Sheet'
@@ -71,7 +72,7 @@ export function SettingsScreen() {
           ) : (
             ws.subjects.length === 0 && <Button className="w-full" onClick={() => void loadDemo(today)}>Charger des données de démonstration</Button>
           )}
-          <ConfirmButton className="w-full" label="Tout effacer sur cet appareil" confirmLabel="Effacer définitivement toutes les données ?" onConfirm={() => void deleteAllData()} />
+          <ConfirmButton className="w-full" label="Tout effacer sur cet appareil" confirmLabel="Effacer définitivement toutes les données ?" onConfirm={() => void Promise.all([deleteAllData(), clearChat()])} />
         </Card>
       </Section>
     </Page>

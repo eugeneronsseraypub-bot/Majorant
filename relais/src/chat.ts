@@ -1,0 +1,141 @@
+/** Chat : l'application dépose une question, Claude est réveillé, vient la chercher et y répond. */
+import { MAX_PHOTO_LENGTH, MAX_PHOTOS, relayQuestionSchema, type RelayAnswer } from '../../src/domain/relay'
+import { HttpError, type Env } from './common'
+
+/** Réveils par 24 heures : chacun ouvre une session de Claude et consomme l'abonnement. */
+const MAX_WAKES_PER_DAY = 25
+const MAX_STORED_PHOTOS = 40
+/** Au-delà, la session qui avait pris la question est considérée comme perdue. */
+const CLAIM_MS = 4 * 60_000
+const HISTORY = 6
+const DAY_MS = 24 * 60 * 60_000
+const KEEP_TEXT_DAYS = 30
+
+const now = () => new Date().toISOString()
+const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
+
+export async function storePhoto(question: string, index: number, content: string, device: string, env: Env): Promise<void> {
+  // « /9j/ » : début de tout JPEG en base64. Le relais n'ouvre pas la photo.
+  const valid = /^[0-9a-f-]{36}$/.test(question) && index >= 1 && index <= MAX_PHOTOS && content.startsWith('/9j/') && content.length <= MAX_PHOTO_LENGTH
+  if (!valid) throw new HttpError(400, 'Photo invalide.')
+  const stored = await env.DB.prepare('SELECT COUNT(*) AS n FROM photos').first<{ n: number }>()
+  if (stored!.n >= MAX_STORED_PHOTOS) throw new HttpError(429, 'Trop de photos en attente de réponse. Réessaie demain.')
+  // Un renvoi tardif ne redépose pas une photo déjà effacée après la réponse.
+  await env.DB.prepare('INSERT INTO photos (question, numero, appareil, contenu, cree_le) SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM reponses WHERE question = ?) ON CONFLICT DO NOTHING')
+    .bind(question, index, device, content, now(), question)
+    .run()
+}
+
+/** Répétable sans risque : une question n'est enregistrée qu'une fois, et Claude n'est réveillé que si elle attend encore. */
+export async function ask(body: unknown, device: string, env: Env): Promise<{ etat: 'attente' | 'repondu' }> {
+  const parsed = relayQuestionSchema.safeParse(body)
+  if (!parsed.success) throw new HttpError(400, 'Question invalide.')
+  if (!env.ROUTINE_URL || !env.ROUTINE_TOKEN) throw new HttpError(503, 'Le chat n’est pas encore activé sur ton relais.')
+  const { id, subject, text, photos } = parsed.data
+  const known = await env.DB.prepare('SELECT appareil, reponse_seq, pris_le FROM questions WHERE id = ?')
+    .bind(id)
+    .first<{ appareil: string; reponse_seq: number | null; pris_le: string | null }>()
+  if (known && known.appareil !== device) throw new HttpError(404, 'Introuvable.')
+  if (known?.reponse_seq) return { etat: 'repondu' }
+  if (known?.pris_le && known.pris_le > ago(CLAIM_MS)) return { etat: 'attente' }
+  const received = await env.DB.prepare('SELECT COUNT(*) AS n FROM photos WHERE question = ? AND appareil = ?').bind(id, device).first<{ n: number }>()
+  if (received!.n !== photos) throw new HttpError(409, 'Une photo n’est pas arrivée. Réessaie.')
+  await reserveWake(env)
+  await env.DB.prepare('INSERT INTO questions (id, appareil, sujet, texte, photos, cree_le) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING')
+    .bind(id, device, subject, text, photos, now())
+    .run()
+  await wake(env)
+  return { etat: 'attente' }
+}
+
+async function reserveWake(env: Env): Promise<void> {
+  // La limite est dans l'insertion : deux envois simultanés ne la dépassent pas.
+  const row = await env.DB.prepare('INSERT INTO reveils (cree_le) SELECT ? WHERE (SELECT COUNT(*) FROM reveils WHERE cree_le > ?) < ? RETURNING cree_le')
+    .bind(now(), ago(DAY_MS), MAX_WAKES_PER_DAY)
+    .first()
+  if (!row) throw new HttpError(429, `Limite de ${MAX_WAKES_PER_DAY} questions en 24 heures atteinte, pour ménager ton abonnement.`)
+}
+
+/** Le réveil ne contient ni question ni photo : Claude vient les chercher par le connecteur. */
+async function wake(env: Env): Promise<void> {
+  let status = 0
+  try {
+    const response = await fetch(env.ROUTINE_URL!, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.ROUTINE_TOKEN}`,
+        'anthropic-beta': 'experimental-cc-routine-2026-04-01',
+        'anthropic-version': '2023-06-01',
+        'content-type': 'application/json',
+      },
+      body: '{}',
+      signal: AbortSignal.timeout(12_000),
+    })
+    if (response.ok) return
+    status = response.status
+  } catch {
+    // Pas de réponse : même message qu'une panne.
+  }
+  if (status === 429) throw new HttpError(429, 'La limite de ton abonnement Claude est atteinte. Réessaie plus tard.')
+  if (status === 401 || status === 403 || status === 404) throw new HttpError(502, 'Claude refuse le réveil : le jeton du relais est à renouveler.')
+  throw new HttpError(502, 'Claude n’a pas pu être réveillé. Réessaie dans un instant.')
+}
+
+export async function answersAfter(after: number, device: string, env: Env): Promise<{ reponses: RelayAnswer[] }> {
+  const { results } = await env.DB.prepare('SELECT seq, question, texte, cree_le FROM reponses WHERE appareil = ? AND seq > ? ORDER BY seq LIMIT 20')
+    .bind(device, after)
+    .all<{ seq: number; question: string; texte: string; cree_le: string }>()
+  return { reponses: results.map((r) => ({ seq: r.seq, question: r.question, text: r.texte, createdAt: r.cree_le })) }
+}
+
+// --- Côté Claude -----------------------------------------------------------
+
+/** Prend la plus ancienne question en attente. Deux sessions simultanées n'obtiennent jamais la même. */
+export async function nextQuestion(_input: unknown, env: Env): Promise<string> {
+  const row = await env.DB.prepare(
+    `UPDATE questions SET pris_le = ? WHERE id = (
+       SELECT id FROM questions WHERE reponse_seq IS NULL AND cree_le > ? AND (pris_le IS NULL OR pris_le < ?) ORDER BY cree_le LIMIT 1
+     ) RETURNING id, appareil, sujet, texte, photos, cree_le`,
+  )
+    .bind(now(), ago(DAY_MS), ago(CLAIM_MS))
+    .first<{ id: string; appareil: string; sujet: string; texte: string; photos: number; cree_le: string }>()
+  if (!row) return 'Aucune question en attente. Il n’y a rien à faire : termine.'
+  const { results } = await env.DB.prepare(
+    `SELECT q.sujet AS sujet, q.texte AS question, r.texte AS reponse FROM questions q JOIN reponses r ON r.question = q.id
+     WHERE q.appareil = ? AND q.cree_le < ? AND q.cree_le > ? ORDER BY q.cree_le DESC LIMIT ?`,
+  )
+    .bind(row.appareil, row.cree_le, ago(2 * DAY_MS), HISTORY)
+    .all<{ sujet: string; question: string; reponse: string }>()
+  return JSON.stringify({ id: row.id, sujet: row.sujet || null, question: row.texte, photos_a_lire: row.photos, echanges_precedents: results.reverse() })
+}
+
+export async function readPhoto({ id, numero }: { id: string; numero: number }, env: Env): Promise<{ jpeg: string }> {
+  const row = await env.DB.prepare('SELECT contenu FROM photos WHERE question = ? AND numero = ?').bind(id, numero).first<{ contenu: string }>()
+  if (!row) throw new HttpError(404, 'Photo introuvable, ou déjà effacée.')
+  return { jpeg: row.contenu }
+}
+
+export async function answer({ id, texte }: { id: string; texte: string }, env: Env): Promise<string> {
+  const question = await env.DB.prepare('SELECT appareil FROM questions WHERE id = ?').bind(id).first<{ appareil: string }>()
+  if (!question) throw new HttpError(404, 'Question introuvable.')
+  const created = await env.DB.prepare('INSERT INTO reponses (question, appareil, texte, cree_le) VALUES (?, ?, ?, ?) ON CONFLICT (question) DO NOTHING RETURNING seq')
+    .bind(id, question.appareil, texte, now())
+    .first<{ seq: number }>()
+  // Les photos ne servent plus. Répété à chaque appel, au cas où le premier aurait été interrompu ici.
+  await env.DB.batch([
+    env.DB.prepare('UPDATE questions SET reponse_seq = (SELECT seq FROM reponses WHERE question = ?) WHERE id = ?').bind(id, id),
+    env.DB.prepare('DELETE FROM photos WHERE question = ?').bind(id),
+  ])
+  return created ? 'Réponse envoyée à l’étudiant.' : 'Cette question avait déjà une réponse : rien n’a été changé.'
+}
+
+/** Chaque nuit : photos restées sans réponse et vieux échanges. */
+export async function purgeChat(env: Env): Promise<void> {
+  const old = ago(KEEP_TEXT_DAYS * DAY_MS)
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM photos WHERE cree_le < ?').bind(ago(DAY_MS)),
+    env.DB.prepare('DELETE FROM reponses WHERE cree_le < ?').bind(old),
+    env.DB.prepare('DELETE FROM questions WHERE cree_le < ?').bind(old),
+    env.DB.prepare('DELETE FROM reveils WHERE cree_le < ?').bind(ago(DAY_MS)),
+  ])
+}

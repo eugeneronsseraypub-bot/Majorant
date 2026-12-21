@@ -1,41 +1,22 @@
 /**
  * Relais de Majorant (Cloudflare Worker, offre gratuite).
  *
- *   Claude ── connecteur MCP ──> relais ──> file d'actions ──> Majorant sur l'iPhone
+ *   Claude ── connecteur MCP ──> relais <── requêtes signées ── Majorant sur l'iPhone
  *
- * Claude ne peut faire que ce que `tools` décrit. Majorant vient chercher les actions ;
+ * Claude ne peut faire que ce que `tools` décrit. Majorant vient chercher les actions et les réponses ;
  * chaque appareil signe ses requêtes avec une clé qui ne quitte pas son navigateur.
  */
 import { z } from 'zod'
-import { relayTaskSchema, signedText, type RelayAction } from '../../src/domain/relay'
-
-/** Sous-ensemble de l'API D1 utilisé ici. */
-interface Statement {
-  bind(...values: unknown[]): Statement
-  first<T>(): Promise<T | null>
-  all<T>(): Promise<{ results: T[] }>
-  run(): Promise<unknown>
-}
-export interface Env {
-  DB: { prepare(sql: string): Statement }
-  /** Sites autorisés à appeler le relais, séparés par des virgules. */
-  ORIGINS: string
-  /** Secrets Cloudflare, jamais dans le dépôt. */
-  MCP_SECRET: string
-  PAIRING_CODE: string
-}
+import { MAX_PHOTO_LENGTH, MAX_PHOTOS, relayTaskSchema, signedText, type RelayAction } from '../../src/domain/relay'
+import { answer, answersAfter, ask, nextQuestion, purgeChat, readPhoto, storePhoto } from './chat'
+import { HttpError, parseJson, readText, same, sha256, toHex, type Env } from './common'
+import { oauth, purgeTokens, refuseMcp } from './oauth'
 
 const MAX_DEVICES = 5
 const MAX_ACTIONS_PER_DAY = 30
 const MAX_CLOCK_SKEW_MS = 5 * 60_000
 const PAGE_SIZE = 50
 const MAX_BODY = 20_000
-
-class HttpError extends Error {
-  constructor(readonly status: number, message: string) {
-    super(message)
-  }
-}
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -49,14 +30,32 @@ export default {
     try {
       if (request.method === 'OPTIONS') return new Response(null, { status: allowed ? 204 : 403, headers: cors })
       if (url.pathname === '/appairage' && request.method === 'POST') return reply(await pair(request, env))
-      if (url.pathname === '/actions' && request.method === 'GET') return reply(await pendingActions(request, url, env))
-      if (url.pathname.startsWith('/mcp/') && (await same(url.pathname.slice(5), env.MCP_SECRET))) return await mcp(request, env)
+      if (url.pathname === '/actions' && request.method === 'GET') return reply(await pendingActions(await authenticate(request, url, env), position(url), env))
+      if (url.pathname === '/reponses' && request.method === 'GET') return reply(await answersAfter(position(url), await authenticate(request, url, env), env))
+      if (url.pathname === '/questions' && request.method === 'POST') {
+        const body = await readText(request, MAX_BODY)
+        return reply(await ask(parseJson(body), await authenticate(request, url, env, body), env))
+      }
+      const photo = /^\/photos\/([^/]+)\/(\d)$/.exec(url.pathname)
+      if (photo && request.method === 'POST') {
+        const body = await readText(request, MAX_PHOTO_LENGTH)
+        await storePhoto(photo[1]!, Number(photo[2]), body, await authenticate(request, url, env, body), env)
+        return reply({})
+      }
+      if (url.pathname === '/mcp') return (await refuseMcp(request, url, env)) ?? (await mcp(request, env))
+      const connection = await oauth(request, url, env)
+      if (connection) return connection
       throw new HttpError(404, 'Introuvable.')
     } catch (cause) {
       if (cause instanceof HttpError) return reply({ erreur: cause.message }, cause.status)
       console.error(cause instanceof Error ? cause.message : 'erreur inconnue')
       return reply({ erreur: 'Le relais a rencontré une erreur.' }, 500)
     }
+  },
+  /** Ménage quotidien, voir « triggers » dans wrangler.jsonc. */
+  async scheduled(_event: unknown, env: Env): Promise<void> {
+    await purgeChat(env)
+    await purgeTokens(env)
   },
 }
 
@@ -69,7 +68,7 @@ const pairingSchema = z.object({
 })
 
 async function pair(request: Request, env: Env) {
-  const input = pairingSchema.safeParse(await readJson(request))
+  const input = pairingSchema.safeParse(parseJson(await readText(request, MAX_BODY)))
   if (!input.success) throw new HttpError(400, 'Demande de connexion incomplète.')
   if (!(await same(input.data.code, env.PAIRING_CODE))) throw new HttpError(403, 'Code de connexion incorrect.')
   const id = crypto.randomUUID()
@@ -81,7 +80,8 @@ async function pair(request: Request, env: Env) {
   return { appareil: id }
 }
 
-async function authenticate(request: Request, url: URL, env: Env): Promise<string> {
+/** Renvoie l'appareil qui a signé la requête, contenu compris. */
+async function authenticate(request: Request, url: URL, env: Env, body = ''): Promise<string> {
   const refused = new HttpError(401, 'Appareil non reconnu.')
   const id = request.headers.get('x-appareil') ?? ''
   const timestamp = request.headers.get('x-date') ?? ''
@@ -89,17 +89,20 @@ async function authenticate(request: Request, url: URL, env: Env): Promise<strin
   if (!device) throw refused
   if (!(Math.abs(Date.now() - Date.parse(timestamp)) <= MAX_CLOCK_SKEW_MS)) throw new HttpError(401, 'L’heure de l’appareil est incorrecte.')
   const key = await crypto.subtle.importKey('jwk', JSON.parse(device.cle) as JsonWebKey, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify'])
-  const text = new TextEncoder().encode(signedText(request.method, url.pathname + url.search, timestamp))
+  const text = new TextEncoder().encode(signedText(request.method, url.pathname + url.search, timestamp, body && toHex(await sha256(body))))
   const valid = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, fromHex(request.headers.get('x-signature') ?? ''), text)
   if (!valid) throw refused
   return id
 }
 
-/** Demander la suite après `n` confirme que l'appareil a bien enregistré tout ce qui précède. */
-async function pendingActions(request: Request, url: URL, env: Env): Promise<{ actions: RelayAction[] }> {
+function position(url: URL): number {
   const after = Number(url.searchParams.get('apres'))
   if (!Number.isInteger(after) || after < 0) throw new HttpError(400, 'Position invalide.')
-  const device = await authenticate(request, url, env)
+  return after
+}
+
+/** Demander la suite après `n` confirme que l'appareil a bien enregistré tout ce qui précède. */
+async function pendingActions(device: string, after: number, env: Env): Promise<{ actions: RelayAction[] }> {
   await env.DB.prepare('UPDATE appareils SET curseur = MAX(curseur, ?), vu_le = ? WHERE id = ?').bind(after, new Date().toISOString(), device).run()
   const { results } = await env.DB.prepare('SELECT seq, id, type, contenu, cree_le FROM actions WHERE seq > ? ORDER BY seq LIMIT ?').bind(after, PAGE_SIZE).all<ActionRow>()
   return { actions: results.map((r) => ({ id: r.id, seq: r.seq, createdAt: r.cree_le, type: r.type, task: JSON.parse(r.contenu) as RelayAction['task'] })) }
@@ -130,7 +133,7 @@ interface Tool {
   description: string
   input: z.ZodType
   readOnly: boolean
-  run(input: never, env: Env): Promise<string>
+  run(input: never, env: Env): Promise<string | { jpeg: string }>
 }
 
 const tools: Record<string, Tool> = {
@@ -145,6 +148,27 @@ const tools: Record<string, Tool> = {
     input: z.object({}),
     readOnly: true,
     run: relayState,
+  },
+  prochaine_question: {
+    description: 'Prend la plus ancienne question posée par l’étudiant dans le chat de Majorant et encore sans réponse, avec les échanges précédents. Chaque question prise doit recevoir une réponse par « repondre ».',
+    input: z.object({}),
+    readOnly: false,
+    run: nextQuestion,
+  },
+  lire_photo: {
+    description: 'Montre une photo jointe à une question, le plus souvent une copie manuscrite. Les lire toutes, de 1 à photos_a_lire, avant de répondre.',
+    input: z.object({ id: z.string().max(60), numero: z.number().int().min(1).max(MAX_PHOTOS) }),
+    readOnly: true,
+    run: readPhoto,
+  },
+  repondre: {
+    description: 'Envoie la réponse à l’étudiant dans Majorant. Une seule réponse par question ; les photos sont alors effacées du relais.',
+    input: z.object({
+      id: z.string().max(60),
+      texte: z.string().trim().min(1).max(8000).describe('Texte simple, sans LaTeX ni Markdown : l’application n’affiche que du texte. Formules en caractères Unicode, par exemple uₙ₊₁ = √(2 + uₙ).'),
+    }),
+    readOnly: false,
+    run: answer,
   },
 }
 
@@ -191,9 +215,9 @@ const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26']
 
 async function mcp(request: Request, env: Env): Promise<Response> {
   if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } })
-  const message = (await readJson(request)) as { id?: string | number; method?: string; params?: Record<string, unknown> } | null
-  const answer = (body: object) => Response.json({ jsonrpc: '2.0', id: message?.id ?? null, ...body })
-  const failure = (code: number, text: string) => answer({ error: { code, message: text } })
+  const message = parseJson(await readText(request, MAX_BODY)) as { id?: string | number; method?: string; params?: Record<string, unknown> } | null
+  const reply = (body: object) => Response.json({ jsonrpc: '2.0', id: message?.id ?? null, ...body })
+  const failure = (code: number, text: string) => reply({ error: { code, message: text } })
   if (!message || typeof message.method !== 'string') return failure(-32600, 'Requête invalide.')
   // Une notification n'attend pas de réponse.
   if (message.id === undefined) return new Response(null, { status: 202 })
@@ -201,25 +225,25 @@ async function mcp(request: Request, env: Env): Promise<Response> {
   switch (message.method) {
     case 'initialize': {
       const asked = message.params?.protocolVersion
-      return answer({
+      return reply({
         result: {
           protocolVersion: PROTOCOLS.find((v) => v === asked) ?? PROTOCOLS[0],
           capabilities: { tools: {} },
-          serverInfo: { name: 'majorant', title: 'Majorant', version: '0.1.0' },
+          serverInfo: { name: 'majorant', title: 'Majorant', version: '0.2.0' },
           instructions: 'Majorant est l’application de travail d’un étudiant en PCSI. Écris en français. N’invente ni date, ni échéance, ni consigne de professeur.',
         },
       })
     }
     case 'ping':
-      return answer({ result: {} })
+      return reply({ result: {} })
     case 'tools/list':
-      return answer({
+      return reply({
         result: {
           tools: Object.entries(tools).map(([name, tool]) => ({
             name,
             description: tool.description,
             inputSchema: z.toJSONSchema(tool.input, { io: 'input', unrepresentable: 'any' }),
-            annotations: { readOnlyHint: tool.readOnly, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+            annotations: { readOnlyHint: tool.readOnly, destructiveHint: false, idempotentHint: name !== 'prochaine_question', openWorldHint: false },
           })),
         },
       })
@@ -227,11 +251,13 @@ async function mcp(request: Request, env: Env): Promise<Response> {
       const name = String(message.params?.name)
       const tool = Object.hasOwn(tools, name) ? tools[name] : undefined
       if (!tool) return failure(-32602, `Outil inconnu : ${name}`)
-      const result = (text: string, isError: boolean) => answer({ result: { content: [{ type: 'text', text }], isError } })
+      const result = (text: string, isError: boolean) => reply({ result: { content: [{ type: 'text', text }], isError } })
       const input = tool.input.safeParse(message.params?.arguments ?? {})
-      if (!input.success) return result(`Demande refusée, rien n’a été ajouté. ${z.prettifyError(input.error)}`, true)
+      if (!input.success) return result(`Demande refusée, rien n’a été enregistré. ${z.prettifyError(input.error)}`, true)
       try {
-        return result(await tool.run(input.data as never, env), false)
+        const output = await tool.run(input.data as never, env)
+        if (typeof output === 'string') return result(output, false)
+        return reply({ result: { content: [{ type: 'image', data: output.jpeg, mimeType: 'image/jpeg' }], isError: false } })
       } catch (cause) {
         if (cause instanceof HttpError) return result(cause.message, true)
         throw cause
@@ -243,23 +269,5 @@ async function mcp(request: Request, env: Env): Promise<Response> {
 }
 
 // --- Outils ----------------------------------------------------------------
-
-async function readJson(request: Request): Promise<unknown> {
-  const text = await request.text()
-  if (text.length > MAX_BODY) throw new HttpError(413, 'Demande trop longue.')
-  try {
-    return JSON.parse(text)
-  } catch {
-    return null
-  }
-}
-
-/** Compare des empreintes : la durée ne renseigne pas sur le secret. Un secret absent refuse tout. */
-async function same(given: string, expected: string | undefined): Promise<boolean> {
-  if (!expected || expected.length < 20) return false
-  const digest = async (text: string) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
-  const [a, b] = await Promise.all([digest(given), digest(expected)])
-  return a.reduce((difference, byte, i) => difference | (byte ^ b[i]!), 0) === 0
-}
 
 const fromHex = (hex: string) => new Uint8Array((hex.match(/^(?:[0-9a-f]{2})+$/) ? hex.match(/../g)! : []).map((pair) => parseInt(pair, 16)))

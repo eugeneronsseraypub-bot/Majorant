@@ -1,7 +1,8 @@
 /** Feuilles de travail : restituer une connaissance, faire un exercice, consulter une compétence. */
 import { FileText } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { useRelayLink } from '../data/relay-db'
 import { formatMinutes, formatShortDate } from '../domain/dates'
 import { attemptResultLabels, autonomyLabels, errorCategoryCriteria, errorCategoryLabels, knowledgeKindLabels, originLabels, skillLevelLabels, stageLabels, writingLabels } from '../domain/labels'
 import { attemptResults, autonomyLevels, errorCategories, writingLevels, type Attempt, type Exercise, type Knowledge, type Skill } from '../domain/schema'
@@ -9,6 +10,7 @@ import { isRecallable, isSlow, knowledgeState, knowledgeStateLabels, skillMaster
 import { VERIFY_AFTER_DAYS } from '../pedagogy/error-cycle'
 import { needsAnalysis, recordExercise, recordRecall, removeAttempt, type ExerciseReport } from '../pedagogy/practice-service'
 import { assessSkill } from '../pedagogy/review-service'
+import { exerciseSubject } from '../relay/chat-service'
 import { CheckList, NumberField, SelectField, TextArea, useDraft } from './components/fields'
 import { Button, ButtonLink, ConfirmButton, Meta, Notice, Segmented } from './components/primitives'
 import { FormSheet, Sheet } from './components/Sheet'
@@ -109,6 +111,8 @@ function Choice<T extends string>({ label, values, labels, value, onChange }: { 
 export function ExerciseSheet({ exercise, onEdit, onClose }: { exercise: Exercise; onEdit: () => void; onClose: () => void }) {
   const { ws, today, chapter } = useWorkspace()
   const [showSolution, setShowSolution] = useState(false)
+  const connected = Boolean(useRelayLink())
+  const navigate = useNavigate()
   // Aucun résultat présélectionné : il faut se prononcer.
   const { draft, set } = useDraft<ExerciseReport>({ result: null, autonomy: null, writing: null, minutes: null, cause: null, mistake: '', correction: '', errorSkillIds: exercise.skillIds })
   const skills = ws.skills.filter((s) => exercise.skillIds.includes(s.id))
@@ -133,6 +137,7 @@ export function ExerciseSheet({ exercise, onEdit, onClose }: { exercise: Exercis
       )}
       {exercise.statement && <p className="rounded-xl bg-bg px-3 py-2.5 text-[15px] whitespace-pre-wrap break-words">{exercise.statement}</p>}
       <SourceLine item={exercise} />
+      {connected && <Button className="w-full" onClick={() => navigate('/assistant', { state: { subject: exerciseSubject(exercise) } })}>Montrer ma réponse à Claude</Button>}
       {exercise.solution &&
         (showSolution ? (
           <div className="rounded-xl bg-accent-soft px-3 py-2.5 text-[15px] whitespace-pre-wrap break-words">{exercise.solution}</div>

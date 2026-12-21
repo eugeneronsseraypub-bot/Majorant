@@ -1,8 +1,10 @@
-import { CalendarDays, FileText, House, Layers, ListTodo, Settings, type LucideIcon } from 'lucide-react'
+import { CalendarDays, FileText, House, Layers, ListTodo, MessageCircle, Settings, type LucideIcon } from 'lucide-react'
 import { useEffect } from 'react'
 import { HashRouter, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { clearDemo } from '../data/demo'
+import { useRelayLink } from '../data/relay-db'
 import { processLibrary } from '../documents/extraction-service'
+import { AssistantScreen } from './screens/AssistantScreen'
 import { ChapterScreen } from './screens/ChapterScreen'
 import { DocumentsScreen, DocumentViewer } from './screens/DocumentScreens'
 import { ErrorsScreen } from './screens/ErrorsScreen'
@@ -72,6 +74,7 @@ function Shell() {
         <Route path="/seance/:id" element={<SessionScreen />} />
         <Route path="/documents" element={<DocumentsScreen />} />
         <Route path="/document/:id" element={<DocumentViewer />} />
+        <Route path="/assistant" element={<AssistantScreen />} />
         <Route path="/reglages" element={<SettingsScreen />} />
         <Route path="*" element={<TodayScreen />} />
       </Routes>
@@ -80,6 +83,7 @@ function Shell() {
 }
 
 function Navigation() {
+  const connected = Boolean(useRelayLink())
   const { pathname } = useLocation()
   const isActive = (tab: Tab) =>
     tab.to === '/' ? pathname === '/' : pathname.startsWith(tab.to) || (tab.also?.split(' ').some((prefix) => pathname.startsWith(prefix)) ?? false)
@@ -94,6 +98,7 @@ function Navigation() {
         {tabs.map((tab) => (
           <TabLink key={tab.to} tab={tab} active={isActive(tab)} />
         ))}
+        {connected && <TabLink tab={{ to: '/assistant', label: 'Claude', icon: MessageCircle }} active={pathname === '/assistant'} desktopOnly />}
         <TabLink tab={{ to: '/reglages', label: 'Réglages', icon: Settings }} active={pathname === '/reglages'} desktopOnly />
       </div>
     </nav>

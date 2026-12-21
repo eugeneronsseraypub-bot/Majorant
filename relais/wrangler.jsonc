@@ -1,12 +1,17 @@
 {
-  // Relais de Majorant. Les secrets MCP_SECRET et PAIRING_CODE se règlent avec « wrangler secret put », jamais ici.
+  // Relais de Majorant. Les secrets PAIRING_CODE, ROUTINE_URL et ROUTINE_TOKEN se règlent avec « wrangler secret put », jamais ici.
   "name": "majorant-relais",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
   "preview_urls": false,
-  // Aucun journal : l'adresse du connecteur contient un secret.
+  // Aucun journal : les questions de l'étudiant n'ont pas à y figurer.
   "observability": { "enabled": false },
-  "vars": { "ORIGINS": "https://eugeneronsseraypub-bot.github.io,http://localhost:5173" },
+  "vars": {
+    "ORIGINS": "https://eugeneronsseraypub-bot.github.io,http://localhost:5173",
+    "OAUTH_REDIRECTS": "https://claude.ai/api/mcp/auth_callback,https://claude.com/api/mcp/auth_callback"
+  },
+  // Ménage quotidien : photos sans réponse et vieux échanges.
+  "triggers": { "crons": ["17 3 * * *"] },
   "d1_databases": [{ "binding": "DB", "database_name": "majorant-relais", "database_id": "3ab9d135-adeb-4058-be4a-4090d6fc13ae", "migrations_dir": "migrations" }]
 }

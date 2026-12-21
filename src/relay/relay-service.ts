@@ -1,12 +1,12 @@
 /** Connexion au relais et réception des actions de Claude. Sans relais, rien n'est jamais appelé. */
 import { db } from '../data/db'
-import { relayDb } from '../data/relay-db'
+import { relayDb, type RelayLink } from '../data/relay-db'
 import { relayActionSchema, signedText, type RelayAction } from '../domain/relay'
 import type { Task } from '../domain/schema'
 
 export class RelayError extends Error {}
 
-const TIMEOUT_MS = 15_000
+const TIMEOUT_MS = 20_000
 
 async function call(url: string, init?: RequestInit): Promise<Record<string, unknown>> {
   let response: Response
@@ -18,6 +18,21 @@ async function call(url: string, init?: RequestInit): Promise<Record<string, unk
   const body = (await response.json().catch(() => ({}))) as Record<string, unknown>
   if (!response.ok) throw new RelayError(typeof body.erreur === 'string' ? body.erreur : 'Le relais ne répond pas correctement.')
   return body
+}
+
+const toHex = (data: ArrayBuffer) => Array.from(new Uint8Array(data), (b) => b.toString(16).padStart(2, '0')).join('')
+
+/** Requête signée par cet appareil, contenu compris. */
+export async function signedCall(link: RelayLink, method: 'GET' | 'POST', path: string, body = ''): Promise<Record<string, unknown>> {
+  const encode = (text: string) => new TextEncoder().encode(text)
+  const timestamp = new Date().toISOString()
+  const text = signedText(method, path, timestamp, body && toHex(await crypto.subtle.digest('SHA-256', encode(body))))
+  const signature = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, link.privateKey, encode(text))
+  return call(link.url + path, {
+    method,
+    headers: { 'x-appareil': link.deviceId, 'x-date': timestamp, 'x-signature': toHex(signature), ...(body && { 'content-type': 'text/plain' }) },
+    ...(body && { body }),
+  })
 }
 
 /** Le code de connexion réunit l'adresse du relais et le code secret : `https://adresse#code`. */
@@ -43,53 +58,47 @@ export async function connectRelay(connectionCode: string, deviceName: string): 
     body: JSON.stringify({ code, nom: deviceName, cle: { kty, crv, x, y } }),
   })
   if (typeof appareil !== 'string') throw new RelayError('Le relais ne répond pas correctement.')
-  await relayDb.link.put({ id: 'app', url, deviceId: appareil, privateKey: keys.privateKey, cursor: 0, lastSyncAt: null, unseen: [] })
+  await relayDb.link.put({ id: 'app', url, deviceId: appareil, privateKey: keys.privateKey, cursor: 0, answerCursor: 0, lastSyncAt: null, unseen: [] })
 }
 
-/** Oublie le relais sur cet appareil. Les tâches déjà reçues restent. */
+/** Oublie le relais sur cet appareil. Les tâches et la conversation déjà reçues restent. */
 export const disconnectRelay = () => relayDb.link.clear()
 
 export const markRelaySeen = () => relayDb.link.toCollection().modify({ unseen: [] })
 
-let running: Promise<void> | null = null
-
-/** Reçoit ce que Claude a créé. Des appels simultanés partagent la même synchronisation. */
-export function syncRelay(): Promise<void> {
-  running ??= receive().finally(() => {
-    running = null
-  })
-  return running
+/** Des appels simultanés partagent la même exécution. */
+export function shared(action: () => Promise<void>): () => Promise<void> {
+  let running: Promise<void> | null = null
+  return () =>
+    (running ??= action().finally(() => {
+      running = null
+    }))
 }
 
-async function receive(): Promise<void> {
+/** Met à jour le lien, sauf si l'appareil a été déconnecté ou reconnecté entre-temps. */
+export async function updateLink(link: RelayLink, change: (current: RelayLink) => Partial<RelayLink>): Promise<void> {
+  await relayDb.transaction('rw', relayDb.link, async () => {
+    const current = await relayDb.link.get('app')
+    if (current?.deviceId === link.deviceId) await relayDb.link.put({ ...current, ...change(current) })
+  })
+}
+
+/** Reçoit les tâches que Claude a créées. */
+export const syncRelay = shared(async () => {
   for (;;) {
     const link = await relayDb.link.get('app')
     if (!link) return
-    const path = `/actions?apres=${link.cursor}`
-    const timestamp = new Date().toISOString()
-    const signature = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, link.privateKey, new TextEncoder().encode(signedText('GET', path, timestamp)))
-    const { actions } = await call(link.url + path, {
-      headers: {
-        'x-appareil': link.deviceId,
-        'x-date': timestamp,
-        'x-signature': Array.from(new Uint8Array(signature), (b) => b.toString(16).padStart(2, '0')).join(''),
-      },
-    })
+    const { actions } = await signedCall(link, 'GET', `/actions?apres=${link.cursor}`)
     const received = relayActionSchema.array().safeParse(actions)
     // Rien n'est appliqué à moitié : la position ne bouge pas et l'envoi sera redemandé.
     if (!received.success) throw new RelayError('Le relais a envoyé des données que cette version ne comprend pas. Mets Majorant à jour.')
     const added = await applyActions(received.data)
     const last = received.data.at(-1)
-    await relayDb.transaction('rw', relayDb.link, async () => {
-      const current = await relayDb.link.get('app')
-      // L'appareil a pu être déconnecté ou reconnecté entre-temps.
-      if (current?.deviceId !== link.deviceId) return
-      await relayDb.link.put({ ...current, cursor: last?.seq ?? current.cursor, lastSyncAt: timestamp, unseen: [...current.unseen, ...added] })
-    })
+    await updateLink(link, (current) => ({ cursor: last?.seq ?? current.cursor, lastSyncAt: new Date().toISOString(), unseen: [...current.unseen, ...added] }))
     // Le tour suivant demande la suite, ce qui confirme au relais la bonne réception.
     if (!last) return
   }
-}
+})
 
 /** Ajoute les tâches absentes. Une tâche déjà reçue n'est jamais réécrite, même modifiée depuis. */
 async function applyActions(actions: RelayAction[]): Promise<string[]> {

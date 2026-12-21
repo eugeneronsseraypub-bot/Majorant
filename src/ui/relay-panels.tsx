@@ -1,19 +1,21 @@
 import { useEffect, useState } from 'react'
-import { useRelayLink } from '../data/relay-db'
+import { Link } from 'react-router-dom'
+import { useChat, useRelayLink } from '../data/relay-db'
+import { receiveAnswers } from '../relay/chat-service'
 import { connectRelay, disconnectRelay, markRelaySeen, RelayError, syncRelay } from '../relay/relay-service'
 import { TextField } from './components/fields'
 import { Button, Card, ConfirmButton, Notice } from './components/primitives'
 
 const SYNC_EVERY_MS = 60_000
 
-/** Reçoit les actions de Claude à l'ouverture, au retour dans l'app, puis chaque minute. */
+/** Reçoit les tâches et les réponses de Claude à l'ouverture, au retour dans l'app, puis chaque minute. */
 export function useRelaySync() {
   const connected = Boolean(useRelayLink())
   useEffect(() => {
     if (!connected) return
     // Hors ligne ou relais en panne : on réessaiera ; l'état s'affiche dans Réglages.
     const sync = () => {
-      if (document.visibilityState === 'visible' && navigator.onLine) void syncRelay().catch(() => undefined)
+      if (document.visibilityState === 'visible' && navigator.onLine) void Promise.allSettled([syncRelay(), receiveAnswers()])
     }
     sync()
     const timer = setInterval(sync, SYNC_EVERY_MS)
@@ -30,7 +32,23 @@ export function useRelaySync() {
 /** Ce que Claude vient d'ajouter, jusqu'à ce que l'étudiant l'ait vu. */
 export function RelayNotice() {
   const unseen = useRelayLink()?.unseen ?? []
-  if (unseen.length === 0) return null
+  const answered = useChat()?.some((m) => m.unread) ?? false
+  if (unseen.length === 0 && !answered) return null
+  return (
+    <div className="space-y-3">
+      {answered && (
+        <Notice>
+          <Link to="/assistant" className="flex min-h-6 items-center justify-between gap-3 font-semibold">
+            Claude a répondu à ta question.<span className="shrink-0 px-2 text-accent">Lire</span>
+          </Link>
+        </Notice>
+      )}
+      {unseen.length > 0 && <TasksNotice unseen={unseen} />}
+    </div>
+  )
+}
+
+function TasksNotice({ unseen }: { unseen: string[] }) {
   return (
     <Notice>
       <div className="flex items-center justify-between gap-3">
@@ -73,7 +91,7 @@ export function RelayPanel() {
           <p className="text-[15px]">
             Relais connecté.
             <span className="block text-sm text-muted">
-              {link.lastSyncAt ? `Dernier échange : ${new Date(link.lastSyncAt).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.` : 'Pas encore d’échange.'} Claude peut ajouter des tâches ici. Tes cours et tes résultats ne lui sont pas transmis.
+              {link.lastSyncAt ? `Dernier échange : ${new Date(link.lastSyncAt).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.` : 'Pas encore d’échange.'} Claude peut ajouter des tâches et répondre à tes questions. Il ne reçoit que ce que tu lui envoies.
             </span>
           </p>
           {message && <Notice tone={message.tone}>{message.text}</Notice>}
@@ -94,7 +112,7 @@ export function RelayPanel() {
         >
           <p className="text-[15px]">
             Aucune IA n’est connectée.
-            <span className="block text-sm text-muted">Majorant fonctionne entièrement sans elle. Connecte ton relais pour que Claude puisse ajouter des tâches ici.</span>
+            <span className="block text-sm text-muted">Majorant fonctionne entièrement sans elle. Connecte ton relais pour que Claude puisse répondre à tes questions et ajouter des tâches.</span>
           </p>
           {message && <Notice tone={message.tone}>{message.text}</Notice>}
           <TextField label="Code de connexion" value={code} onChange={setCode} required placeholder="https://…" />

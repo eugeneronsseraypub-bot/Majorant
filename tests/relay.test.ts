@@ -1,39 +1,24 @@
 /** Trajet complet, de la demande de Claude à la tâche dans Majorant, avec le vrai code du relais et une base SQL. */
-import { readFileSync } from 'node:fs'
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import worker, { type Env } from '../relais/src/index'
+import type { Env } from '../relais/src/common'
+import worker from '../relais/src/index'
 import { deleteAllData } from '../src/backup/backup-service'
 import { db } from '../src/data/db'
 import { relayDb } from '../src/data/relay-db'
 import { tasks } from '../src/data/repositories'
 import { connectRelay, disconnectRelay, markRelaySeen, RelayError, syncRelay } from '../src/relay/relay-service'
-
-const RELAY = 'https://relais.test'
-const SITE = 'https://site.test'
-const SECRET = 's'.repeat(40)
-const CODE = 'code-de-connexion-de-test'
+import { claude, CODE, fakeEnv, RELAY, signIn, SITE } from './fake-relay'
 
 let env: Env
 let online: boolean
-/** Imite l'API D1 de Cloudflare au-dessus du SQLite de Node. */
-function fakeD1(): Env['DB'] {
-  const sqlite = new DatabaseSync(':memory:')
-  sqlite.exec(readFileSync('relais/migrations/0001_debut.sql', 'utf8'))
-  const statement = (sql: string, values: SQLInputValue[]): ReturnType<Env['DB']['prepare']> => ({
-    bind: (...next) => statement(sql, next as SQLInputValue[]),
-    first: async <T>() => (sqlite.prepare(sql).get(...values) as T | undefined) ?? null,
-    all: async <T>() => ({ results: sqlite.prepare(sql).all(...values) as T[] }),
-    run: async () => sqlite.prepare(sql).run(...values),
-  })
-  return { prepare: (sql) => statement(sql, []) }
-}
+let agent: ReturnType<typeof claude>
 
 beforeEach(async () => {
   await deleteAllData()
   await disconnectRelay()
   online = true
-  env = { DB: fakeD1(), ORIGINS: `${SITE},http://localhost:5173`, MCP_SECRET: SECRET, PAIRING_CODE: CODE }
+  env = fakeEnv()
+  agent = claude(env, (await signIn(env)).access_token)
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     if (!online) throw new TypeError('réseau coupé')
     const headers = new Headers(init?.headers)
@@ -46,15 +31,8 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-let request = 0
-async function rpc(method: string, params?: object, secret = SECRET) {
-  const response = await worker.fetch(new Request(`${RELAY}/mcp/${secret}`, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: ++request, method, params }) }), env)
-  return { status: response.status, body: (await response.json()) as { result?: Record<string, never>; error?: { code: number } } }
-}
-async function tool(name: string, args: object): Promise<{ text: string; isError: boolean }> {
-  const { result } = (await rpc('tools/call', { name, arguments: args })).body as unknown as { result: { content: { text: string }[]; isError: boolean } }
-  return { text: result.content[0]!.text, isError: result.isError }
-}
+const rpc = (method: string, params?: object) => agent.rpc(method, params)
+const tool = (name: string, args: object) => agent.call(name, args)
 const create = (cle: string, more: object = {}) => tool('creer_tache', { titre: `Tâche ${cle}`, minutes: 30, cle, ...more })
 const connect = (name = 'iPhone') => connectRelay(`${RELAY}#${CODE}`, name)
 const receivedBy = async () => (JSON.parse((await tool('etat_du_relais', {})).text) as { taches: { titre: string; recue_par: string[] }[] }).taches.map((t) => [t.titre, t.recue_par])
@@ -97,6 +75,7 @@ describe('de Claude à Majorant', () => {
     expect(await db.tasks.count()).toBe(0)
     for (let day = 0; day < 4; day++) {
       vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2027-01-04T10:00:00Z') + day * 86_400_000 })
+      agent = claude(env, (await signIn(env)).access_token)
       for (let i = 0; i < 20; i++) await create(`${day}-${i}`)
     }
     online = true
@@ -164,10 +143,7 @@ describe('accès', () => {
     vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 6 * 60_000 })
     expect((await get('/actions?apres=0', seen[0])).status).toBe(401)
   })
-  it('cache le connecteur sans le bon secret, et reste fermé si aucun secret n’est réglé', async () => {
-    expect((await rpc('tools/list', undefined, 'faux')).status).toBe(404)
-    env.MCP_SECRET = ''
-    expect((await rpc('tools/list', undefined, '')).status).toBe(404)
+  it('reste fermé si aucun code n’est réglé', async () => {
     env.PAIRING_CODE = ''
     await expect(connect()).rejects.toBeInstanceOf(RelayError)
   })
@@ -181,7 +157,7 @@ describe('accès', () => {
 it('parle le protocole attendu par Claude', async () => {
   expect((await rpc('initialize', { protocolVersion: '2025-06-18' })).body.result).toMatchObject({ protocolVersion: '2025-06-18', serverInfo: { name: 'majorant' } })
   const { tools: list } = (await rpc('tools/list')).body.result as unknown as { tools: { name: string; inputSchema: { type: string; required?: string[] } }[] }
-  expect(list.map((t) => t.name)).toEqual(['creer_tache', 'etat_du_relais'])
+  expect(list.map((t) => t.name)).toEqual(['creer_tache', 'etat_du_relais', 'prochaine_question', 'lire_photo', 'repondre'])
   expect(list[0]!.inputSchema).toMatchObject({ type: 'object', required: ['titre', 'minutes', 'cle'] })
   expect((await rpc('inconnue')).body.error?.code).toBe(-32601)
   expect((await rpc('tools/call', { name: 'constructor' })).body.error?.code).toBe(-32602)
