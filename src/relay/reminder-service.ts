@@ -4,8 +4,9 @@
  */
 import { relayDb, type RelayLink } from '../data/relay-db'
 import { addDays, toISODate } from '../domain/dates'
-import type { RelayReminder } from '../domain/relay'
+import { defaultCoach, type CoachSettings, type RelayReminder } from '../domain/relay'
 import type { Workspace } from '../domain/schema'
+import { coachMessages } from '../planning/coach'
 import { EVENING_DAYS, eveningMessages } from '../planning/evening'
 import { disconnectRelay, RelayError, signedCall, updateLink } from './relay-service'
 
@@ -40,18 +41,18 @@ async function subscribe(link: RelayLink): Promise<PushSubscription> {
   }
 }
 
-async function upload(link: RelayLink, subscription: PushSubscription, ws: Workspace, time: string): Promise<void> {
+async function upload(link: RelayLink, subscription: PushSubscription, ws: Workspace, time: string, coach = link.reminder?.coach ?? defaultCoach): Promise<void> {
   const now = new Date()
   const { endpoint, keys } = subscription.toJSON()
   if (!endpoint || !keys?.p256dh || !keys.auth) throw new RelayError('Ce navigateur n’a pas pu activer les notifications.')
   const reminder: RelayReminder = {
     address: endpoint, p256dh: keys.p256dh, auth: keys.auth, time,
     until: addDays(toISODate(now), EVENING_DAYS - 1),
-    messages: eveningMessages(ws, now, time),
+    messages: [...eveningMessages(ws, now, time), ...coachMessages(ws, now, time, coach)],
   }
   const sent = JSON.stringify(reminder)
   if (sent !== link.reminder?.sent) await signedCall(link, 'POST', '/rappels', sent)
-  await updateLink(link, () => ({ reminder: { time, sent } }))
+  await updateLink(link, () => ({ reminder: { time, sent, coach } }))
 }
 
 /** À appeler directement depuis un appui : l'iPhone n'affiche sinon pas la demande d'autorisation. */
@@ -64,7 +65,14 @@ export async function enableReminder(ws: Workspace, time: string): Promise<void>
 }
 
 /** Soirs pour lesquels le relais a réellement quelque chose à envoyer. */
-export const eveningsReady = ({ sent }: NonNullable<RelayLink['reminder']>): number => (JSON.parse(sent) as RelayReminder).messages.length
+export const eveningsReady = ({ sent }: NonNullable<RelayLink['reminder']>): number => (JSON.parse(sent) as RelayReminder).messages.filter((m) => !m.time).length
+
+/** Messages de Jarvis : matin, relance, bilan. */
+export async function changeCoach(ws: Workspace, coach: CoachSettings): Promise<void> {
+  const link = await currentLink()
+  if (!link.reminder) throw new RelayError('Active d’abord la notification du soir.')
+  await upload(link, await subscribe(link), ws, link.reminder.time, coach)
+}
 
 /** Met à jour le programme confié au relais, s'il a changé. */
 export async function syncReminder(ws: Workspace): Promise<void> {

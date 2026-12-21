@@ -1,0 +1,68 @@
+/**
+ * Dossier de l'étudiant pour Jarvis : ce que Claude lit avant de répondre ou d'écrire un message.
+ * Aucun PDF, aucun contenu de cours : des faits notés dans Majorant, et rien d'autre.
+ */
+import { addDays, type ISODate } from '../domain/dates'
+import { chapterStatusLabels, deadlineKindLabels, errorCategoryLabels, skillLevelLabels, slotKindLabels, taskKindLabels } from '../domain/labels'
+import type { Workspace } from '../domain/schema'
+import { errorState } from '../pedagogy/error-cycle'
+import { chapterMastery, skillMastery } from '../pedagogy/mastery'
+import { buildDayPlan } from './engine'
+import { slotsOn } from './timetable'
+
+const RECENT_ATTEMPTS = 15
+const DEADLINE_DAYS = 30
+
+export function buildDossier(ws: Workspace, now: Date, today: ISODate) {
+  const subjectName = (id: string | null) => ws.subjects.find((s) => s.id === id)?.name ?? null
+  const chapterTitle = (id: string | null) => ws.chapters.find((c) => c.id === id)?.title ?? null
+  const plan = buildDayPlan(ws, now)
+  const day = (date: ISODate) =>
+    slotsOn(date, ws.slots, ws.settings.weekAReference).map((s) => ({ debut: s.start, fin: s.end, quoi: s.title || slotKindLabels[s.kind], type: slotKindLabels[s.kind], matiere: subjectName(s.subjectId) }))
+  const tomorrow = addDays(today, 1)
+  return {
+    note: 'Faits notés dans Majorant. Une séance ou un exercice non noté n’y figure pas : l’absence de données ne prouve pas l’absence de travail. Les niveaux viennent des essais notés, jamais d’une auto-évaluation.',
+    aujourdhui: today,
+    programme_du_jour: {
+      a_faire: plan.today.map((item) => ({ quoi: item.title, minutes: item.minutes, pourquoi: item.reason, matiere: subjectName(item.subjectId) })),
+      minutes_prevues: plan.plannedMinutes,
+      minutes_faites: plan.doneMinutes,
+      minutes_disponibles: plan.capacityMinutes,
+    },
+    emploi_du_temps: { [today]: day(today), [tomorrow]: day(tomorrow) },
+    echeances: ws.deadlines
+      .filter((d) => d.date >= today && d.date <= addDays(today, DEADLINE_DAYS))
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .map((d) => ({ date: d.date, heure: d.time, quoi: d.title, type: deadlineKindLabels[d.kind], matiere: subjectName(d.subjectId), chapitres: d.chapterIds.map(chapterTitle).filter(Boolean) })),
+    taches_ouvertes: ws.tasks
+      .filter((t) => t.completedAt === null)
+      .map((t) => ({ quoi: t.title, type: taskKindLabels[t.kind], pour_le: t.dueDate, prevue_le: t.plannedFor, minutes: t.estimatedMinutes, matiere: subjectName(t.subjectId) })),
+    chapitres: ws.chapters
+      .filter((c) => c.status !== 'a_venir' || ws.skills.some((s) => s.chapterId === c.id))
+      .map((c) => {
+        const mastery = chapterMastery(c.id, ws.skills, ws.attempts)
+        return {
+          matiere: subjectName(c.subjectId),
+          titre: c.title,
+          statut: chapterStatusLabels[c.status],
+          maitrise: mastery === null ? null : `${Math.round(mastery * 100)} %`,
+          competences: ws.skills
+            .filter((s) => s.chapterId === c.id)
+            .map((s) => {
+              const m = skillMastery(s.id, ws.attempts)
+              return { quoi: s.label, niveau: skillLevelLabels[m.level], essais: m.attempts.length, reste_a_prouver: m.missing }
+            }),
+        }
+      }),
+    essais_recents: [...ws.attempts]
+      .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
+      .slice(0, RECENT_ATTEMPTS)
+      .map((a) => ({ date: a.date, chapitre: chapterTitle(a.chapterId), quoi: a.label, etape: a.stage, resultat: a.result, autonomie: a.autonomy, minutes: a.minutes, minutes_visees: a.targetMinutes })),
+    erreurs_en_cours: ws.errors
+      .map((e) => ({ e, phase: errorState(e, ws).phase }))
+      .filter(({ phase }) => phase !== 'corrigee')
+      .map(({ e, phase }) => ({ notee_le: e.createdAt, chapitre: chapterTitle(e.chapterId), type: errorCategoryLabels[e.category], quoi: e.description, etape: phase })),
+  }
+}
+
+export type Dossier = ReturnType<typeof buildDossier>

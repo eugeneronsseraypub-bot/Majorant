@@ -9,6 +9,7 @@
 import { z } from 'zod'
 import { MAX_PAGES, MAX_PHOTO_LENGTH, relayDeadlineSchema, relayTaskSchema, signedText, type RelayAction } from '../../src/domain/relay'
 import { answer, answersAfter, ask, nextQuestion, purgeChat, readPhoto, storePhoto } from './chat'
+import { forget, MAX_DOSSIER, memories, memoryInput, readDossier, remember, saveDossier } from './dossier'
 import { HttpError, parseJson, readText, same, sha256, toHex, type Env } from './common'
 import { oauth, purgeTokens, refuseMcp } from './oauth'
 import { proposalInput, proposalOf, propose } from './proposals'
@@ -54,6 +55,21 @@ export default {
         if (url.pathname === '/rappels') return reply(await saveReminder(parseJson(body), device, env))
         if (url.pathname === '/rappels/essai') return reply(await testReminder(device, env))
         if (url.pathname === '/rappels/arret') return reply(await stopReminder(device, env))
+      }
+      if (url.pathname === '/dossier' && request.method === 'POST') {
+        const body = await readText(request, MAX_DOSSIER)
+        return reply(await saveDossier(body, await authenticate(request, url, env, body), env))
+      }
+      if (url.pathname === '/souvenirs' && request.method === 'GET') {
+        await authenticate(request, url, env)
+        return reply({ souvenirs: await memories(env) })
+      }
+      if (url.pathname === '/souvenirs/oubli' && request.method === 'POST') {
+        const body = await readText(request, 200)
+        await authenticate(request, url, env, body)
+        const id = z.object({ id: z.string().max(60) }).safeParse(parseJson(body))
+        if (!id.success) throw new HttpError(400, 'Souvenir invalide.')
+        return reply({ message: await forget(id.data.id, env) })
       }
       const photo = /^\/photos\/([^/]+)\/(\d{1,2})$/.exec(url.pathname)
       if (photo && request.method === 'POST') {
@@ -187,6 +203,24 @@ const tools: Record<string, Tool> = {
     input: z.object({}),
     readOnly: true,
     run: relayState,
+  },
+  lire_dossier: {
+    description: 'Lit le dossier de l’étudiant, envoyé par son application à chaque changement : chapitres, compétences et niveaux, essais récents, erreurs, échéances, emploi du temps, programme du jour et séances notées. Joint ce que tu as retenu de lui. Ce qui n’y figure pas est inconnu : ne déduis jamais qu’il n’a pas travaillé.',
+    input: z.object({}),
+    readOnly: true,
+    run: readDossier,
+  },
+  retenir: {
+    description: 'Retient durablement un fait utile sur l’étudiant, qu’il a dit ou que montrent ses résultats : objectif, habitude, difficulté, réussite, préférence, résultat de DS. Une phrase courte et datée si utile. Avec « id », remplace un souvenir devenu faux. L’étudiant voit et peut effacer chaque souvenir.',
+    input: memoryInput,
+    readOnly: false,
+    run: remember,
+  },
+  oublier: {
+    description: 'Efface un souvenir devenu faux ou inutile.',
+    input: z.object({ id: z.string().max(60) }),
+    readOnly: false,
+    run: (input: { id: string }, env: Env) => forget(input.id, env),
   },
   prochaine_question: {
     description: 'Prend la plus ancienne demande de l’étudiant encore sans réponse, avec les échanges précédents de la même conversation. « type » vaut « question » ou « analyse » (relever le contenu d’un cours ou d’un TD). Chaque demande prise doit finir par « repondre ».',

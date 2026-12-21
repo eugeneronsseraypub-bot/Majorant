@@ -48,6 +48,7 @@ interface ReminderRow {
   jusqu_au: string
   messages: string
   envoye_le: string | null
+  envoye_jusqu: string | null
 }
 
 const subscriptionOf = (row: ReminderRow) => ({ address: row.adresse, p256dh: row.cle_publique, auth: row.cle_auth })
@@ -66,14 +67,37 @@ export async function testReminder(device: string, env: Env): Promise<object> {
 /** Null s'il n'y a rien à faire ce soir-là : aucune notification. */
 function messageFor(row: ReminderRow, day: string): { title: string; text: string } | null {
   if (day > row.jusqu_au) return { title: 'Ton programme du soir', text: 'Ouvre Majorant pour le préparer : il n’a pas été mis à jour depuis une semaine.' }
-  const message = (JSON.parse(row.messages) as RelayReminder['messages']).find((m) => m.date === day)
+  const message = (JSON.parse(row.messages) as RelayReminder['messages']).find((m) => m.date === day && !m.time)
   return message ? { title: message.title, text: message.text } : null
+}
+
+const clockOf = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+
+/** Messages de Jarvis à heure fixe : le plus récent qui est dû et pas encore parti, jamais plus de 90 minutes après son heure. */
+async function sendTimed(env: Env, day: string, minutes: number): Promise<void> {
+  const nowKey = `${day} ${clockOf(minutes)}`
+  const oldest = `${day} ${clockOf(Math.max(0, minutes - LATE_MINUTES))}`
+  const { results } = await env.DB.prepare('SELECT * FROM rappels').all<ReminderRow>()
+  for (const row of results) {
+    const due = (JSON.parse(row.messages) as RelayReminder['messages'])
+      .flatMap((m) => (m.time ? [{ ...m, key: `${m.date} ${m.time}` }] : []))
+      .filter((m) => m.key <= nowKey && m.key >= oldest && m.key > (row.envoye_jusqu ?? ''))
+      .sort((a, b) => a.key.localeCompare(b.key))
+      .pop()
+    if (!due) continue
+    const claimed = await env.DB.prepare('UPDATE rappels SET envoye_jusqu = ? WHERE appareil = ? AND (envoye_jusqu IS NULL OR envoye_jusqu < ?) RETURNING appareil').bind(due.key, row.appareil, due.key).first()
+    if (!claimed) continue
+    const delivery = await push(subscriptionOf(row), { title: due.title, text: due.text }, env)
+    if (delivery === 'perdu') await stopReminder(row.appareil, env)
+    if (delivery === 'echec') await env.DB.prepare('UPDATE rappels SET envoye_jusqu = ? WHERE appareil = ?').bind(row.envoye_jusqu, row.appareil).run()
+  }
 }
 
 /** Appelé toutes les cinq minutes. */
 export async function sendReminders(env: Env, now = new Date()): Promise<void> {
   if (!env.VAPID_KEY) return
   const { day, minutes } = parisTime(now)
+  await sendTimed(env, day, minutes)
   const { results } = await env.DB.prepare('SELECT * FROM rappels WHERE envoye_le IS NULL OR envoye_le <> ?').bind(day).all<ReminderRow>()
   for (const row of results) {
     const [hours = 0, rest = 0] = row.heure.split(':').map(Number)

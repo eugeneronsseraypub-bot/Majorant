@@ -21,6 +21,7 @@ const routes: [string, string][] = [
   ['/travail', 'Travail'],
   ['/travail/echeances', 'Travail'],
   ['/semaine', 'Semaine'],
+  ['/jarvis', 'Jarvis'],
   ['/matieres', 'Matières'],
   ['/matieres/competences', 'Matières'],
   ['/matieres/erreurs', 'Matières'],

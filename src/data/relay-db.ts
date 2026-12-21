@@ -4,7 +4,7 @@
  */
 import Dexie, { type Table } from 'dexie'
 import { useLiveQuery } from 'dexie-react-hooks'
-import type { RelayProposal } from '../domain/relay'
+import type { CoachSettings, RelayProposal } from '../domain/relay'
 
 export interface RelayLink {
   id: 'app'
@@ -20,9 +20,11 @@ export interface RelayLink {
   /** Titres reçus et pas encore signalés comme vus. */
   unseen: string[]
   /** Notification du soir : heure choisie et dernier programme confié au relais. */
-  reminder?: { time: string; sent: string }
+  reminder?: { time: string; sent: string; coach?: CoachSettings }
   /** L'étudiant a refusé la proposition de l'accueil ; les réglages restent disponibles. */
   reminderDeclined?: boolean
+  /** Dernier dossier confié à Jarvis, pour ne renvoyer que ce qui change. */
+  dossierSent?: string
 }
 
 /** Origine d'une page envoyée pour analyse. */

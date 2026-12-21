@@ -38,6 +38,7 @@ Moteur : Claude, par l'abonnement de l'étudiant, à travers un relais gratuit. 
   - [ ] D4 : reconnaissance de caractères facultative, après essai sur de vrais scans.
   - [ ] D5 : passages sourcés pour l'IA. La recherche de passages est prête ; choix des passages et envoi avec le lot 5.
 - [ ] **Lot 4, DS chronométré**. Le mode khôlle est abandonné (décision du 21 décembre 2026).
+- [x] Jarvis J1 à J4 (21 décembre 2026) : dossier, souvenirs, onglet, personnalité, messages du matin, relance et bilan. J5, messages rédigés chaque matin par Claude, après essai sur iPhone.
 - [ ] **Lot 5, pont vers Claude sans API payante** : export du contexte d'un chapitre, import contrôlé, contenu généré gardé à part jusqu'à validation.
 
 Limites actuelles : les résultats sont déclarés par l'étudiant, l'application ne corrige pas les copies ; les formules se saisissent en texte simple.

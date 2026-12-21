@@ -1,0 +1,36 @@
+/** Envoi du dossier à Jarvis et lecture de ce qu'il retient. */
+import { relayDb } from '../data/relay-db'
+import type { ISODate } from '../domain/dates'
+import type { Workspace } from '../domain/schema'
+import { buildDossier } from '../planning/dossier'
+import { signedCall, updateLink } from './relay-service'
+
+export interface Memory {
+  id: string
+  subject: 'objectif' | 'habitude' | 'difficulte' | 'reussite' | 'preference' | 'resultat' | 'autre'
+  text: string
+  createdAt: string
+  updatedAt: string
+}
+
+/** Envoie le dossier s'il a changé depuis le dernier envoi. Rien sans relais connecté. */
+export async function syncDossier(ws: Workspace, now: Date, today: ISODate): Promise<boolean> {
+  const link = await relayDb.link.get('app')
+  if (!link) return false
+  const body = JSON.stringify(buildDossier(ws, now, today))
+  if (link.dossierSent === body) return false
+  await signedCall(link, 'POST', '/dossier', body)
+  await updateLink(link, () => ({ dossierSent: body }))
+  return true
+}
+
+export async function loadMemories(): Promise<Memory[]> {
+  const link = await relayDb.link.get('app')
+  if (!link) return []
+  return (await signedCall(link, 'GET', '/souvenirs')).souvenirs as Memory[]
+}
+
+export async function forgetMemory(id: string): Promise<void> {
+  const link = await relayDb.link.get('app')
+  if (link) await signedCall(link, 'POST', '/souvenirs/oubli', JSON.stringify({ id }))
+}

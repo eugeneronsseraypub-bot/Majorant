@@ -107,9 +107,18 @@ export const relayReminderSchema = z.object({
   time: clock,
   /** Dernier soir préparé. Au-delà, le programme n'est plus connu. */
   until: calendarDate,
-  messages: z.array(z.object({ date: calendarDate, title: z.string().min(1).max(100), text: z.string().max(1200) })).max(14),
+  /** Sans heure : programme du soir, envoyé à `time`. Avec heure : message de Jarvis (matin, relance, bilan). */
+  messages: z.array(z.object({ date: calendarDate, time: clock.optional(), title: z.string().min(1).max(100), text: z.string().max(1200) })).max(40),
 })
 export type RelayReminder = z.infer<typeof relayReminderSchema>
+
+/** Messages de Jarvis : heure du matin et du bilan (null = aucun), relance 30 min après le début de séance. */
+export interface CoachSettings {
+  morning: string | null
+  nudge: boolean
+  review: string | null
+}
+export const defaultCoach: CoachSettings = { morning: '07:00', nudge: true, review: '22:30' }
 
 /** Texte signé par l'appareil : une signature ne vaut que pour cette requête, ce contenu et ce moment. */
 export const signedText = (method: string, path: string, timestamp: string, bodyHash = ''): string =>

@@ -1,0 +1,84 @@
+/**
+ * Messages de Jarvis à heure fixe, calculés par l'application puis confiés au relais.
+ * L'application fermée ne sait rien : chaque message ne dit que ce qui était noté au moment du calcul.
+ */
+import { addDays, daysBetween, formatMinutes, toISODate, type ISODate } from '../domain/dates'
+import type { CoachSettings, RelayReminder } from '../domain/relay'
+import type { Workspace } from '../domain/schema'
+import { buildDayPlan } from './engine'
+import { EVENING_DAYS } from './evening'
+import { slotsOn } from './timetable'
+
+export const NUDGE_MINUTES = 30
+const SOON_DAYS = 3
+
+type Message = RelayReminder['messages'][number]
+
+const toMinutes = (time: string) => {
+  const [h = 0, m = 0] = time.split(':').map(Number)
+  return h * 60 + m
+}
+const toClock = (minutes: number) => `${String(Math.floor(minutes / 60) % 24).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+const at = (date: ISODate, time: string) => {
+  const [y = 0, mo = 1, d = 1] = date.split('-').map(Number)
+  const minutes = toMinutes(time)
+  return new Date(y, mo - 1, d, Math.floor(minutes / 60), minutes % 60)
+}
+
+/** Ce qui est noté ce jour-là : essais et tâches terminées. */
+export function workNoted(ws: Workspace, date: ISODate) {
+  const attempts = ws.attempts.filter((a) => a.date === date)
+  const tasks = ws.tasks.filter((t) => t.completedAt !== null && toISODate(new Date(t.completedAt)) === date)
+  return { attempts: attempts.length, alone: attempts.filter((a) => a.result === 'reussi' && a.autonomy === 'seul').length, tasks: tasks.length }
+}
+
+function soonExam(ws: Workspace, date: ISODate): string | null {
+  const exam = ws.deadlines.filter((d) => d.kind !== 'autre' && d.date >= date && daysBetween(date, d.date) <= SOON_DAYS).sort((a, b) => a.date.localeCompare(b.date))[0]
+  if (!exam) return null
+  const days = daysBetween(date, exam.date)
+  return `${exam.title} ${days === 0 ? 'aujourd’hui' : days === 1 ? 'demain' : `dans ${days} jours`}.`
+}
+
+export function coachMessages(ws: Workspace, now: Date, eveningTime: string, coach: CoachSettings): Message[] {
+  const today = toISODate(now)
+  const messages: Message[] = []
+  for (let i = 0; i < EVENING_DAYS; i++) {
+    const date = addDays(today, i)
+    const plan = buildDayPlan(ws, at(date, eveningTime))
+    const first = plan.today[0]
+    const evening = first ? `${first.title} (${formatMinutes(first.minutes)})` : null
+    const noted = workNoted(ws, date)
+    const started = i === 0 && noted.attempts + noted.tasks > 0
+
+    if (coach.morning && at(date, coach.morning) > now) {
+      const slots = slotsOn(date, ws.slots, ws.settings.weekAReference).filter((s) => s.kind !== 'etude')
+      const lines = [
+        slots.length > 0 ? `Cours de ${slots[0]!.start} à ${slots.at(-1)!.end}.` : null,
+        soonExam(ws, date),
+        evening ? `Objectif du soir : ${evening}.` : null,
+      ].filter((l): l is string => l !== null)
+      if (lines.length > 0) messages.push({ date, time: coach.morning, title: 'Ta journée', text: lines.join('\n') })
+    }
+
+    const nudgeTime = toClock(toMinutes(eveningTime) + NUDGE_MINUTES)
+    if (coach.nudge && first && !started && toMinutes(eveningTime) + NUDGE_MINUTES < 24 * 60 && at(date, nudgeTime) > now) {
+      messages.push({
+        date, time: nudgeTime, title: 'Tu as commencé ?',
+        text: `Première étape : ${evening}. Cinq minutes suffisent pour lancer la séance.\nDéjà fait ? Note-le dans Majorant : sinon, je ne le sais pas.`,
+      })
+    }
+
+    if (coach.review && at(date, coach.review) > now && (first || noted.attempts + noted.tasks > 0)) {
+      const done = noted.attempts + noted.tasks > 0
+      const tomorrow = buildDayPlan(ws, at(addDays(date, 1), eveningTime)).today[0]
+      const text = [
+        done && i === 0
+          ? `Noté aujourd’hui : ${noted.attempts} essai${noted.attempts > 1 ? 's' : ''}${noted.alone > 0 ? `, dont ${noted.alone} réussi${noted.alone > 1 ? 's' : ''} seul` : ''}${noted.tasks > 0 ? `, ${noted.tasks} tâche${noted.tasks > 1 ? 's' : ''} terminée${noted.tasks > 1 ? 's' : ''}` : ''}.`
+          : 'Note dans Majorant ce que tu as fait aujourd’hui : demain, ton programme en tiendra compte.',
+        tomorrow ? `Demain : ${tomorrow.title}.` : null,
+      ].filter((l): l is string => l !== null)
+      messages.push({ date, time: coach.review, title: 'Bilan du jour', text: text.join('\n') })
+    }
+  }
+  return messages
+}

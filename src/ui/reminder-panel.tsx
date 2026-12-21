@@ -2,7 +2,8 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useRelayLink } from '../data/relay-db'
-import { changeReminderTime, declineReminder, DEFAULT_TIME, disableReminder, enableReminder, eveningsReady, reminderSupport, syncReminder, testReminder } from '../relay/reminder-service'
+import { defaultCoach, type CoachSettings } from '../domain/relay'
+import { changeCoach, changeReminderTime, declineReminder, DEFAULT_TIME, disableReminder, enableReminder, eveningsReady, reminderSupport, syncReminder, testReminder } from '../relay/reminder-service'
 import { RelayError } from '../relay/relay-service'
 import { TimeField } from './components/fields'
 import { Button, ButtonLink, Card, ConfirmButton, Notice } from './components/primitives'
@@ -38,6 +39,8 @@ export function ReminderPanel() {
   const reminder = link?.reminder
   const support = reminderSupport()
   const empty = reminder !== undefined && eveningsReady(reminder) === 0
+  const coach = reminder?.coach ?? defaultCoach
+  const setCoach = (next: CoachSettings) => void run(() => changeCoach(ws, next), 'Messages de Jarvis modifiés.')
 
   const run = async (action: () => Promise<void>, success: string) => {
     setBusy(true)
@@ -71,6 +74,17 @@ export function ReminderPanel() {
       ) : reminder ? (
         <>
           <TimeField label="Heure" value={reminder.time} onChange={(value) => value && value !== reminder.time && void run(() => changeReminderTime(ws, value), 'Heure modifiée.')} />
+          <fieldset className="space-y-3 rounded-xl bg-sunken p-3">
+            <legend className="sr-only">Messages de Jarvis</legend>
+            <p className="text-[15px] font-semibold">Messages de Jarvis</p>
+            <TimeField label="Ta journée, le matin" value={coach.morning} onChange={(morning) => morning !== coach.morning && setCoach({ ...coach, morning })} />
+            <label className="flex min-h-11 items-center gap-3 text-[15px]">
+              <input type="checkbox" className="size-5 shrink-0 accent-accent" checked={coach.nudge} onChange={() => setCoach({ ...coach, nudge: !coach.nudge })} />
+              Relance 30 min après le début de séance, si rien n’est noté
+            </label>
+            <TimeField label="Bilan du jour" value={coach.review} onChange={(review) => review !== coach.review && setCoach({ ...coach, review })} />
+            <p className="text-sm text-muted">Efface une heure pour couper ce message. Jarvis ne sait que ce qui est noté dans Majorant, et seulement si l’application a été ouverte depuis.</p>
+          </fieldset>
           <Button className="w-full" disabled={busy} onClick={() => void run(testReminder, 'Envoyée. Elle doit s’afficher dans quelques secondes.')}>{busy ? 'Un instant…' : 'Envoyer un essai maintenant'}</Button>
           <ConfirmButton className="w-full" label="Désactiver" confirmLabel="Confirmer ?" onConfirm={() => void run(disableReminder, 'Notification désactivée.')} />
         </>

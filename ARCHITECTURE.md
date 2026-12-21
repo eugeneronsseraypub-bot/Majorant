@@ -200,3 +200,13 @@ Le service worker met en cache toute l'application, ressources PDF.js comprises.
 - `relay-screens.test.tsx` connexion au relais, tâche reçue signalée, déconnexion
 - `flows.test.tsx` parcours utilisateur
 - `screens.test.tsx` rendu de chaque écran, vide et rempli
+
+## Jarvis
+
+Coach de l'étudiant, avec Claude par l'abonnement. Aucun modèle local : ni l'iPhone ni l'ordinateur n'en font tourner un capable de corriger des maths.
+
+- **Dossier** (`planning/dossier.ts`, `relay/dossier-service.ts`, `relais/src/dossier.ts`) : l'application ouverte et connectée envoie, signé, un résumé de ce qui est noté (programme du jour, compétences et niveaux, essais récents, erreurs en cours, échéances à 30 jours, emploi du temps, tâches ouvertes). Aucun PDF. Renvoyé seulement s'il change, et toutes les 30 minutes écran ouvert. Claude le lit par l'outil `lire_dossier`.
+- **Souvenirs** : Claude écrit par `retenir` ce qu'il apprend de durable (objectif, difficulté, habitude…). L'onglet Jarvis les montre tous et chacun s'efface (`oublier`). 200 au plus.
+- **Personnalité** : dans `relais/CONSIGNE_CHAT.md`. « Que dois-je faire maintenant ? » renvoie au premier élément du programme calculé par l'application ; Claude explique, il ne recalcule pas.
+- **Messages à heure fixe** (`planning/coach.ts`) : matin, relance 30 min après le début de séance si rien n'est noté ce jour-là, bilan. Calculés par l'application et confiés au relais avec le programme du soir ; le relais envoie le plus récent qui est dû, 90 minutes de retard au plus (`envoye_jusqu`). Application fermée, rien n'est recalculé : une relance part si le travail n'a pas été noté, et elle le dit.
+- **Onglet** : `/jarvis` remplace l'onglet Semaine, qui reste dans Travail.

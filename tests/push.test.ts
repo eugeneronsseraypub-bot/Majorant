@@ -7,8 +7,8 @@ import { encrypt, fromBase64Url, isPushAddress, toBase64Url } from '../relais/sr
 import { parisTime } from '../relais/src/reminders'
 import { relayDb } from '../src/data/relay-db'
 import { connectRelay, disconnectRelay } from '../src/relay/relay-service'
-import { changeReminderTime, disableReminder, disconnectDevice, enableReminder, syncReminder, testReminder } from '../src/relay/reminder-service'
-import { chapter, exercise, skill, workspace } from './factories'
+import { changeCoach, changeReminderTime, disableReminder, disconnectDevice, enableReminder, syncReminder, testReminder } from '../src/relay/reminder-service'
+import { attempt, chapter, exercise, skill, workspace } from './factories'
 import { CODE, fakeEnv, RELAY, SITE } from './fake-relay'
 
 const ADDRESS = 'https://web.push.apple.com/abc-123'
@@ -159,6 +159,33 @@ describe('notification du soir', () => {
     at('18:30')
     await tick()
     expect(received).toHaveLength(0)
+  })
+  it('envoie les messages de Jarvis à leur heure : relance si rien n’est noté, puis bilan', async () => {
+    await enableReminder(ws, '18:30')
+    at('18:30')
+    await tick()
+    at('19:00')
+    await Promise.all([tick(), tick()])
+    at('19:05')
+    await tick()
+    at('22:30')
+    await tick()
+    expect(messages().map((m) => m.title)).toEqual(['Ce soir : 20 min de travail', 'Tu as commencé ?', 'Bilan du jour'])
+    expect(messages()[1]!.text).toContain('Note-le dans Majorant')
+  })
+  it('ne relance pas quand un essai est noté, et chaque message se coupe', async () => {
+    await enableReminder(ws, '18:30')
+    await syncReminder({ ...ws, attempts: [attempt({ chapterId: 'c', targetType: 'exercice', targetId: 'x', skillIds: ['k'], date: '2027-01-05', result: 'reussi', autonomy: 'seul' })] })
+    at('19:00')
+    await tick()
+    expect(received).toHaveLength(0)
+    at('22:30')
+    await tick()
+    expect(messages()[0]).toMatchObject({ title: 'Bilan du jour', text: expect.stringContaining('Noté aujourd’hui : 1 essai, dont 1 réussi seul') as string })
+    await changeCoach(ws, { morning: null, nudge: false, review: null })
+    const sent = JSON.parse((await relayDb.link.get('app'))!.reminder!.sent) as { messages: { time?: string }[] }
+    expect(sent.messages.filter((m) => m.time)).toEqual([])
+    expect((await relayDb.link.get('app'))!.reminder!.coach).toEqual({ morning: null, nudge: false, review: null })
   })
   it('retente après une panne, mais pas toute la nuit', async () => {
     await enableReminder(ws, '18:30')

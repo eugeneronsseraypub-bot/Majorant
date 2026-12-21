@@ -11,6 +11,7 @@ import { Countdown } from './TodayScreen'
 const links = [
   { to: '/travail', label: 'Tâches' },
   { to: '/travail/echeances', label: 'Échéances' },
+  { to: '/semaine', label: 'Semaine' },
 ]
 
 export function TasksScreen() {

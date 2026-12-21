@@ -157,7 +157,7 @@ describe('accès', () => {
 it('parle le protocole attendu par Claude', async () => {
   expect((await rpc('initialize', { protocolVersion: '2025-06-18' })).body.result).toMatchObject({ protocolVersion: '2025-06-18', serverInfo: { name: 'majorant' } })
   const { tools: list } = (await rpc('tools/list')).body.result as unknown as { tools: { name: string; inputSchema: { type: string; required?: string[] } }[] }
-  expect(list.map((t) => t.name)).toEqual(['creer_tache', 'creer_echeance', 'etat_du_relais', 'prochaine_question', 'lire_photo', 'proposer_contenu', 'repondre'])
+  expect(list.map((t) => t.name)).toEqual(['creer_tache', 'creer_echeance', 'etat_du_relais', 'lire_dossier', 'retenir', 'oublier', 'prochaine_question', 'lire_photo', 'proposer_contenu', 'repondre'])
   expect(list[0]!.inputSchema).toMatchObject({ type: 'object', required: ['titre', 'minutes', 'cle'] })
   expect((await rpc('inconnue')).body.error?.code).toBe(-32601)
   expect((await rpc('tools/call', { name: 'constructor' })).body.error?.code).toBe(-32602)

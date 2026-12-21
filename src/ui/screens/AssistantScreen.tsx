@@ -11,6 +11,7 @@ import { describeThread, GENERAL, threadPath } from '../../relay/threads'
 import { TextArea } from '../components/fields'
 import { MathText } from '../components/MathText'
 import { Button, ButtonLink, ConfirmButton, Empty, FoldedSection, List, Meta, Notice, Page, RowChevron } from '../components/primitives'
+import { JarvisHeader, MemoryList } from '../jarvis'
 import { useWorkspace } from '../workspace'
 
 const POLL_MS = 5_000
@@ -21,7 +22,12 @@ export function AssistantScreen() {
   return <Conversation key={thread} thread={thread} />
 }
 
-function Conversation({ thread }: { thread: string }) {
+/** Onglet Jarvis : ce qu'il conseille maintenant, la conversation générale, ce qu'il sait de toi. */
+export function JarvisScreen() {
+  return <Conversation thread={GENERAL} jarvis />
+}
+
+function Conversation({ thread, jarvis = false }: { thread: string; jarvis?: boolean }) {
   const { ws, today } = useWorkspace()
   const link = useRelayLink()
   const threads = useThreads()
@@ -50,7 +56,8 @@ function Conversation({ thread }: { thread: string }) {
 
   if (link === undefined || !messages) return null
   return (
-    <Page title={thread ? title : 'Demander à Claude'} eyebrow={thread && 'Discussion avec Claude'} back={{ to: '/', label: 'Aujourd’hui' }}>
+    <Page title={jarvis ? 'Jarvis' : thread ? title : 'Demander à Claude'} eyebrow={jarvis ? 'Ton coach, avec Claude' : thread && 'Discussion avec Claude'} back={jarvis ? undefined : { to: '/', label: 'Aujourd’hui' }}>
+      {jarvis && <JarvisHeader />}
       {!thread && <ThreadList threads={threads} />}
       {messages.length === 0 && link && (
         <p className="mb-5 text-[15px] text-muted">
@@ -76,6 +83,7 @@ function Conversation({ thread }: { thread: string }) {
         </Empty>
       )}
       <div ref={end} />
+      {jarvis && link && <MemoryList />}
       {messages.length > 0 && <ConfirmButton className="mt-8 w-full" label="Effacer la conversation" confirmLabel="Effacer de cet appareil ?" onConfirm={() => void clearChat(thread)} />}
     </Page>
   )

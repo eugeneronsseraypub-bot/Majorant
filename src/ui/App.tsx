@@ -1,11 +1,11 @@
-import { CalendarDays, FileText, House, Layers, ListTodo, MessageCircle, Settings, type LucideIcon } from 'lucide-react'
+import { FileText, House, Layers, ListTodo, MessageCircle, Settings, Sparkles, type LucideIcon } from 'lucide-react'
 import { useEffect } from 'react'
 import { HashRouter, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { clearDemo } from '../data/demo'
 import { useRelayLink } from '../data/relay-db'
 import { processLibrary } from '../documents/extraction-service'
 import { AnalysisScreen } from './screens/AnalysisScreen'
-import { AssistantScreen } from './screens/AssistantScreen'
+import { AssistantScreen, JarvisScreen } from './screens/AssistantScreen'
 import { ChapterScreen } from './screens/ChapterScreen'
 import { DocumentsScreen, DocumentViewer } from './screens/DocumentScreens'
 import { ErrorsScreen } from './screens/ErrorsScreen'
@@ -18,6 +18,7 @@ import { TodayScreen } from './screens/TodayScreen'
 import { WeekScreen } from './screens/WeekScreen'
 import { DeadlinesScreen, TasksScreen } from './screens/WorkScreens'
 import { useRelaySync } from './relay-panels'
+import { useDossierSync } from './jarvis'
 import { useReminderSync } from './reminder-panel'
 import { useWorkspace, WorkspaceProvider } from './workspace'
 
@@ -31,8 +32,8 @@ interface Tab {
 
 const tabs: Tab[] = [
   { to: '/', label: 'Aujourd’hui', icon: House },
-  { to: '/travail', label: 'Travail', icon: ListTodo },
-  { to: '/semaine', label: 'Semaine', icon: CalendarDays },
+  { to: '/travail', label: 'Travail', icon: ListTodo, also: '/semaine' },
+  { to: '/jarvis', label: 'Jarvis', icon: Sparkles, also: '/assistant' },
   { to: '/matieres', label: 'Matières', icon: Layers, also: '/matiere/ /chapitre/ /seance/' },
   { to: '/documents', label: 'Documents', icon: FileText, also: '/document/' },
 ]
@@ -56,6 +57,7 @@ function Shell() {
   }, [pathname])
   useRelaySync()
   useReminderSync()
+  useDossierSync()
   // Lecture des PDF en arrière-plan : au démarrage, puis à chaque document ajouté.
   const { ws } = useWorkspace()
   const library = ws.documents.map((d) => d.id).sort().join()
@@ -80,6 +82,7 @@ function Shell() {
         <Route path="/recitation" element={<RecallScreen />} />
         <Route path="/documents" element={<DocumentsScreen />} />
         <Route path="/document/:id" element={<DocumentViewer />} />
+        <Route path="/jarvis" element={<JarvisScreen />} />
         <Route path="/assistant" element={<AssistantScreen />} />
         <Route path="/assistant/:thread" element={<AssistantScreen />} />
         <Route path="/analyse" element={<AnalysisScreen />} />
