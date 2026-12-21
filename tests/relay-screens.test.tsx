@@ -48,9 +48,9 @@ it('n’appelle rien sans relais, puis connecte, signale la tâche reçue et se 
   await waitFor(async () => expect(await db.tasks.count()).toBe(1))
 
   await userEvent.click(screen.getByRole('link', { name: 'Aujourd’hui' }))
-  expect(await screen.findByText('Claude a ajouté une tâche.')).toBeTruthy()
+  expect(await screen.findByText('Ajouté par Claude :')).toBeTruthy()
   await userEvent.click(screen.getByRole('button', { name: 'Vu' }))
-  await waitFor(() => expect(screen.queryByText('Claude a ajouté une tâche.')).toBeNull())
+  await waitFor(() => expect(screen.queryByText('Ajouté par Claude :')).toBeNull())
   expect(screen.getByRole('heading', { name: 'TD 8, exercice 3' })).toBeTruthy()
 
   await userEvent.click(screen.getAllByRole('link', { name: 'Réglages' })[0]!)

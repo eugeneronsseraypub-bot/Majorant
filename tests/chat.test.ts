@@ -168,10 +168,10 @@ describe('chat', () => {
     await connect()
     await question({ photos: [PHOTO] })
     later(25 * 3_600_000)
-    await worker.scheduled(null, env)
+    await worker.scheduled({ cron: '17 3 * * *' }, env)
     expect([await count('photos'), await count('questions'), await count('reveils')]).toEqual([0, 1, 0])
     later(31 * 24 * 3_600_000)
-    await worker.scheduled(null, env)
+    await worker.scheduled({ cron: '17 3 * * *' }, env)
     expect(await count('questions')).toBe(0)
   })
   it('propose de relancer après un échec, un envoi interrompu ou une longue attente', async () => {

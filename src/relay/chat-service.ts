@@ -1,13 +1,16 @@
 /** Conversation avec Claude : une question part par le relais, la réponse arrive quand Claude a fini. */
 import { createId } from '../data/id'
-import { ANSWER_PREFIX, relayDb, unreadAnswers, type ChatMessage } from '../data/relay-db'
-import { relayAnswerSchema, type RelayQuestion } from '../domain/relay'
+import { ANSWER_PREFIX, messagesOf, relayDb, unreadAnswers, type ChatMessage, type RelayLink } from '../data/relay-db'
+import { relayAnswerSchema, relayProposalSchema, type RelayQuestion } from '../domain/relay'
 import type { Exercise } from '../domain/schema'
+import { plainTitle } from './math-text'
 import { RelayError, shared, signedCall, updateLink } from './relay-service'
 
 const MAX_TEXT = 4000
 /** Au-delà, l'étudiant peut relancer sa question. */
 export const LATE_AFTER_MS = 5 * 60_000
+/** Lire vingt pages prend plus de temps que répondre à une question. */
+export const LATE_ANALYSIS_MS = 20 * 60_000
 /** Un envoi resté dans cet état a été interrompu, par exemple par la fermeture de l'application. */
 const SENDING_MS = 90_000
 
@@ -21,10 +24,20 @@ export function exerciseSubject({ title, statement, solution }: Pick<Exercise, '
   return { title, content: content.filter(Boolean).join('\n\n').slice(0, MAX_TEXT) }
 }
 
-export async function sendQuestion(input: Pick<ChatMessage, 'text' | 'subject' | 'photos'>): Promise<void> {
+export interface NewQuestion extends Pick<ChatMessage, 'text' | 'subject' | 'photos' | 'analysis'> {
+  /** Chose à faire dont on parle ; absente pour la conversation générale. */
+  thread?: { id: string; title: string; context: string }
+}
+
+export async function sendQuestion({ thread, ...input }: NewQuestion): Promise<void> {
   const id = createId()
-  await relayDb.messages.add({
-    ...input, text: input.text.trim().slice(0, MAX_TEXT), id, author: 'moi', createdAt: new Date().toISOString(), status: 'envoi', sentAt: null, error: '', unread: false,
+  const now = new Date().toISOString()
+  await relayDb.transaction('rw', relayDb.messages, relayDb.threads, async () => {
+    if (thread) await relayDb.threads.put({ id: thread.id, title: thread.title, updatedAt: now })
+    await relayDb.messages.add({
+      ...input, thread: thread?.id ?? '', context: thread?.context ?? '', text: input.text.trim().slice(0, MAX_TEXT), id, author: 'moi', createdAt: now,
+      status: 'envoi', sentAt: null, error: '', unread: false,
+    })
   })
   await deliver(id)
 }
@@ -43,7 +56,10 @@ export async function deliver(id: string): Promise<void> {
       // Dix photos sur un réseau lent : tant que ça avance, l'envoi n'est pas interrompu.
       await relayDb.messages.update(id, { sentAt: new Date().toISOString() })
     }
-    const question: RelayQuestion = { id, subject: message.subject?.content ?? '', text: message.text, photos: message.photos.length }
+    const question: RelayQuestion = {
+      id, kind: message.analysis ? 'analyse' : 'question', thread: message.thread, text: message.text, photos: message.photos.length,
+      subject: [message.context, message.subject?.content].filter(Boolean).join('\n\n'),
+    }
     await signedCall(link, 'POST', '/questions', JSON.stringify(question))
     result = { status: 'attente' }
   } catch (cause) {
@@ -63,26 +79,61 @@ export const receiveAnswers = shared(async () => {
     if (!received.success) throw new RelayError('Le relais a envoyé des données que cette version ne comprend pas. Mets Majorant à jour.')
     const last = received.data.at(-1)
     if (!last) return
-    await relayDb.transaction('rw', relayDb.messages, async () => {
+    const proposals = new Map<string, ChatMessage['proposal']>()
+    for (const { question } of received.data) {
+      if ((await relayDb.messages.get(question))?.analysis) proposals.set(question, await fetchProposal(link, question))
+    }
+    await relayDb.transaction('rw', relayDb.messages, relayDb.threads, async () => {
       for (const { question, text, createdAt } of received.data) {
+        const asked = await relayDb.messages.get(question)
         // Une conversation effacée ne revient pas.
-        if (!(await relayDb.messages.get(question))) continue
-        await relayDb.messages.update(question, { status: 'repondu', error: '' })
-        await relayDb.messages.put({ id: ANSWER_PREFIX + question, author: 'claude', text, subject: null, photos: [], createdAt, status: null, sentAt: null, error: '', unread: true })
+        if (!asked) continue
+        const proposal = proposals.get(question)
+        // Les pages analysées sont déjà dans la bibliothèque : inutile de les garder en double.
+        await relayDb.messages.update(question, { status: 'repondu', error: '', ...(asked.analysis && { photos: [] }) })
+        await relayDb.messages.put({
+          id: ANSWER_PREFIX + question, author: 'claude', thread: asked.thread, context: '', text, subject: null, photos: [], createdAt, status: null, sentAt: null, error: '', unread: true,
+          ...(proposal && { proposal, analysis: asked.analysis }),
+        })
+        await relayDb.threads.where('id').equals(asked.thread).modify({ updatedAt: createdAt })
       }
     })
     await updateLink(link, () => ({ answerCursor: last.seq }))
   }
 })
 
+/** Contenu relevé par Claude, vérifié avant d'être gardé. */
+async function fetchProposal(link: RelayLink, question: string): Promise<ChatMessage['proposal']> {
+  const parsed = relayProposalSchema.safeParse((await signedCall(link, 'GET', `/propositions/${question}`)).proposition)
+  if (!parsed.success) throw new RelayError('Le relais a envoyé des données que cette version ne comprend pas. Mets Majorant à jour.')
+  // Les titres servent aussi dans les listes et la notification, où une formule ne s'afficherait pas.
+  const knowledge = parsed.data.knowledge.map((k) => ({ ...k, title: plainTitle(k.title) || k.title }))
+  const skills = parsed.data.skills.map((s) => ({ ...s, label: plainTitle(s.label) || s.label }))
+  const exercises = parsed.data.exercises.map((e) => ({ ...e, title: plainTitle(e.title) || e.title }))
+  return knowledge.length + skills.length + exercises.length > 0 ? { knowledge, skills, exercises } : undefined
+}
+
 export const isWaiting = (message: ChatMessage): boolean => message.status === 'attente' || message.status === 'envoi'
 
 /** Question à relancer : échec, envoi interrompu ou attente anormalement longue. */
-export function needsRetry({ status, sentAt }: ChatMessage, now: Date): boolean {
+export function needsRetry({ status, sentAt, analysis }: ChatMessage, now: Date): boolean {
   const elapsed = sentAt ? now.getTime() - Date.parse(sentAt) : Infinity
-  return status === 'echec' || (status === 'envoi' && elapsed > SENDING_MS) || (status === 'attente' && elapsed > LATE_AFTER_MS)
+  return status === 'echec' || (status === 'envoi' && elapsed > SENDING_MS) || (status === 'attente' && elapsed > (analysis ? LATE_ANALYSIS_MS : LATE_AFTER_MS))
 }
 
-export const markChatRead = () => unreadAnswers().modify({ unread: false })
+export const markChatRead = (thread: string) => unreadAnswers().and((m) => m.thread === thread).modify({ unread: false })
 
-export const clearChat = () => relayDb.messages.clear()
+/** Le contenu relevé a été ajouté au chapitre. */
+export const markProposalAdded = (messageId: string) => relayDb.messages.update(messageId, { added: true })
+
+/** Efface une conversation, ou toutes si aucune n'est précisée. */
+export const clearChat = (thread?: string) =>
+  relayDb.transaction('rw', relayDb.messages, relayDb.threads, async () => {
+    if (thread === undefined) {
+      await relayDb.messages.clear()
+      await relayDb.threads.clear()
+      return
+    }
+    await messagesOf(thread).delete()
+    await relayDb.threads.delete(thread)
+  })

@@ -7,16 +7,22 @@
  * chaque appareil signe ses requêtes avec une clé qui ne quitte pas son navigateur.
  */
 import { z } from 'zod'
-import { MAX_PHOTO_LENGTH, MAX_PHOTOS, relayTaskSchema, signedText, type RelayAction } from '../../src/domain/relay'
+import { MAX_PAGES, MAX_PHOTO_LENGTH, relayDeadlineSchema, relayTaskSchema, signedText, type RelayAction } from '../../src/domain/relay'
 import { answer, answersAfter, ask, nextQuestion, purgeChat, readPhoto, storePhoto } from './chat'
 import { HttpError, parseJson, readText, same, sha256, toHex, type Env } from './common'
 import { oauth, purgeTokens, refuseMcp } from './oauth'
+import { proposalInput, proposalOf, propose } from './proposals'
+import { reminderKey, saveReminder, sendReminders, stopReminder, testReminder } from './reminders'
 
 const MAX_DEVICES = 5
-const MAX_ACTIONS_PER_DAY = 30
+/** Le planning de DS et de khôlles d'une année tient dans une journée. */
+const MAX_ACTIONS_PER_DAY = 80
 const MAX_CLOCK_SKEW_MS = 5 * 60_000
 const PAGE_SIZE = 50
 const MAX_BODY = 20_000
+/** Un lot d'analyse contient des énoncés et des corrigés complets. */
+const MAX_MCP_BODY = 250_000
+const PURGE_CRON = '17 3 * * *'
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -36,6 +42,19 @@ export default {
         const body = await readText(request, MAX_BODY)
         return reply(await ask(parseJson(body), await authenticate(request, url, env, body), env))
       }
+      const proposal = /^\/propositions\/([0-9a-f-]{36})$/.exec(url.pathname)
+      if (proposal && request.method === 'GET') return reply(await proposalOf(proposal[1]!, await authenticate(request, url, env), env))
+      if (url.pathname === '/rappels' && request.method === 'GET') {
+        await authenticate(request, url, env)
+        return reply(reminderKey(env))
+      }
+      if (/^\/rappels(?:\/|$)/.test(url.pathname) && request.method === 'POST') {
+        const body = await readText(request, MAX_BODY)
+        const device = await authenticate(request, url, env, body)
+        if (url.pathname === '/rappels') return reply(await saveReminder(parseJson(body), device, env))
+        if (url.pathname === '/rappels/essai') return reply(await testReminder(device, env))
+        if (url.pathname === '/rappels/arret') return reply(await stopReminder(device, env))
+      }
       const photo = /^\/photos\/([^/]+)\/(\d{1,2})$/.exec(url.pathname)
       if (photo && request.method === 'POST') {
         const body = await readText(request, MAX_PHOTO_LENGTH)
@@ -52,8 +71,9 @@ export default {
       return reply({ erreur: 'Le relais a rencontré une erreur.' }, 500)
     }
   },
-  /** Ménage quotidien, voir « triggers » dans wrangler.jsonc. */
-  async scheduled(_event: unknown, env: Env): Promise<void> {
+  /** Notification du soir et ménage quotidien, voir « triggers » dans wrangler.jsonc. */
+  async scheduled(event: { cron: string }, env: Env): Promise<void> {
+    if (event.cron !== PURGE_CRON) return sendReminders(env)
     await purgeChat(env)
     await purgeTokens(env)
   },
@@ -105,13 +125,15 @@ function position(url: URL): number {
 async function pendingActions(device: string, after: number, env: Env): Promise<{ actions: RelayAction[] }> {
   await env.DB.prepare('UPDATE appareils SET curseur = MAX(curseur, ?), vu_le = ? WHERE id = ?').bind(after, new Date().toISOString(), device).run()
   const { results } = await env.DB.prepare('SELECT seq, id, type, contenu, cree_le FROM actions WHERE seq > ? ORDER BY seq LIMIT ?').bind(after, PAGE_SIZE).all<ActionRow>()
-  return { actions: results.map((r) => ({ id: r.id, seq: r.seq, createdAt: r.cree_le, type: r.type, task: JSON.parse(r.contenu) as RelayAction['task'] })) }
+  return { actions: results.map((r) => ({ id: r.id, seq: r.seq, createdAt: r.cree_le, type: r.type, [contentField[r.type]]: JSON.parse(r.contenu) as object }) as RelayAction) }
 }
+
+const contentField = { creer_tache: 'task', creer_echeance: 'deadline' } as const
 
 interface ActionRow {
   seq: number
   id: string
-  type: 'creer_tache'
+  type: RelayAction['type']
   contenu: string
   cree_le: string
 }
@@ -129,6 +151,17 @@ const createTaskInput = z.object({
   cle: z.string().min(1).max(100).describe('Identifiant stable de cette demande, par exemple « plan-2027-01-04-1 ». Le même appel répété ne crée alors qu’une tâche.'),
 })
 
+const createDeadlineInput = z.object({
+  titre: relayDeadlineSchema.shape.title.describe('Par exemple « DS n°4 de mathématiques » ou « Khôlle de physique ».'),
+  type: relayDeadlineSchema.shape.kind.describe('« ds » pour un devoir surveillé ou un DST, « colle » pour une khôlle.'),
+  date: relayDeadlineSchema.shape.date.describe('AAAA-MM-JJ, telle que donnée par l’étudiant. Ne jamais la deviner.'),
+  heure: relayDeadlineSchema.shape.time.describe('HH:MM, vide si elle n’est pas connue.').default(null),
+  matiere: relayDeadlineSchema.shape.subject.describe('Nom de la matière, comme dans Majorant : Mathématiques, Physique, Chimie, etc.').default(''),
+  chapitres: relayDeadlineSchema.shape.chapters.describe('Titres des chapitres au programme, seulement s’ils sont connus.').default([]),
+  notes: z.string().max(900).default(''),
+  cle: z.string().min(1).max(100).describe('Identifiant stable, par exemple « ds-maths-2027-01-16 ». Le même appel répété ne crée qu’une échéance.'),
+})
+
 interface Tool {
   description: string
   input: z.ZodType
@@ -143,23 +176,35 @@ const tools: Record<string, Tool> = {
     readOnly: false,
     run: createTask,
   },
+  creer_echeance: {
+    description: 'Ajoute un devoir surveillé, une khôlle ou un devoir à rendre dans Majorant. Le programme de travail de chaque soir s’adapte alors à cette date. Uniquement des dates données par l’étudiant.',
+    input: createDeadlineInput,
+    readOnly: false,
+    run: createDeadline,
+  },
   etat_du_relais: {
-    description: 'Liste les dernières tâches envoyées et indique quels appareils les ont réellement reçues.',
+    description: 'Liste les dernières tâches et échéances envoyées et indique quels appareils les ont réellement reçues.',
     input: z.object({}),
     readOnly: true,
     run: relayState,
   },
   prochaine_question: {
-    description: 'Prend la plus ancienne question posée par l’étudiant dans le chat de Majorant et encore sans réponse, avec les échanges précédents. Chaque question prise doit recevoir une réponse par « repondre ».',
+    description: 'Prend la plus ancienne demande de l’étudiant encore sans réponse, avec les échanges précédents de la même conversation. « type » vaut « question » ou « analyse » (relever le contenu d’un cours ou d’un TD). Chaque demande prise doit finir par « repondre ».',
     input: z.object({}),
     readOnly: false,
     run: nextQuestion,
   },
   lire_photo: {
-    description: 'Montre une photo jointe à une question, le plus souvent une copie manuscrite. Les lire toutes, de 1 à photos_a_lire, avant de répondre.',
-    input: z.object({ id: z.string().max(60), numero: z.number().int().min(1).max(MAX_PHOTOS) }),
+    description: 'Montre une photo jointe à une demande : copie manuscrite, page de cours ou de TD. Les lire toutes, de 1 à photos_a_lire, avant de répondre.',
+    input: z.object({ id: z.string().max(60), numero: z.number().int().min(1).max(MAX_PAGES) }),
     readOnly: true,
     run: readPhoto,
+  },
+  proposer_contenu: {
+    description: 'Pour une demande de type « analyse » : enregistre par lots les points de cours, les compétences et les exercices relevés. L’étudiant les relit avant de les ajouter. Terminer ensuite par « repondre ».',
+    input: proposalInput,
+    readOnly: false,
+    run: propose,
   },
   repondre: {
     description: 'Envoie la réponse à l’étudiant dans Majorant. Une seule réponse par question ; les photos sont alors effacées du relais.',
@@ -172,14 +217,7 @@ const tools: Record<string, Tool> = {
   },
 }
 
-async function createTask(input: z.infer<typeof createTaskInput>, env: Env): Promise<string> {
-  const existing = () => env.DB.prepare('SELECT seq FROM actions WHERE cle = ?').bind(input.cle).first<{ seq: number }>()
-  const known = await existing()
-  if (known) return `Déjà enregistrée (n° ${known.seq}) : rien n’a été ajouté.`
-  const now = new Date().toISOString()
-  const day = now.slice(0, 10)
-  const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM actions WHERE cree_le >= ?').bind(day).first<{ n: number }>()
-  if ((count?.n ?? 0) >= MAX_ACTIONS_PER_DAY) throw new HttpError(429, `Limite de ${MAX_ACTIONS_PER_DAY} tâches par jour atteinte : rien n’a été ajouté.`)
+function createTask(input: z.infer<typeof createTaskInput>, env: Env): Promise<string> {
   const task = relayTaskSchema.parse({
     title: input.titre,
     kind: input.type,
@@ -189,10 +227,34 @@ async function createTask(input: z.infer<typeof createTaskInput>, env: Env): Pro
     dueDate: input.pour_le,
     notes: input.notes,
   })
+  return addAction('creer_tache', input.cle, task, env)
+}
+
+function createDeadline(input: z.infer<typeof createDeadlineInput>, env: Env): Promise<string> {
+  const deadline = relayDeadlineSchema.parse({
+    title: input.titre,
+    kind: input.type,
+    date: input.date,
+    time: input.heure,
+    subject: input.matiere,
+    chapters: input.chapitres,
+    notes: input.notes,
+  })
+  return addAction('creer_echeance', input.cle, deadline, env)
+}
+
+async function addAction(type: RelayAction['type'], key: string, content: { title: string }, env: Env): Promise<string> {
+  const existing = () => env.DB.prepare('SELECT seq FROM actions WHERE cle = ?').bind(key).first<{ seq: number }>()
+  const known = await existing()
+  if (known) return `Déjà enregistrée (n° ${known.seq}) : rien n’a été ajouté.`
+  const now = new Date().toISOString()
+  const day = now.slice(0, 10)
+  const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM actions WHERE cree_le >= ?').bind(day).first<{ n: number }>()
+  if ((count?.n ?? 0) >= MAX_ACTIONS_PER_DAY) throw new HttpError(429, `Limite de ${MAX_ACTIONS_PER_DAY} ajouts par jour atteinte : rien n’a été ajouté.`)
   await env.DB.prepare('INSERT INTO actions (id, cle, type, contenu, cree_le) VALUES (?, ?, ?, ?, ?) ON CONFLICT (cle) DO NOTHING')
-    .bind(crypto.randomUUID(), input.cle, 'creer_tache', JSON.stringify(task), now)
+    .bind(crypto.randomUUID(), key, type, JSON.stringify(content), now)
     .run()
-  return `Enregistrée (n° ${(await existing())!.seq}) : « ${task.title} ». Elle sera dans Majorant à sa prochaine ouverture avec du réseau. etat_du_relais dit quand elle est reçue.`
+  return `Enregistrée (n° ${(await existing())!.seq}) : « ${content.title} ». Elle sera dans Majorant à sa prochaine ouverture avec du réseau. etat_du_relais dit quand elle est reçue.`
 }
 
 async function relayState(_input: unknown, env: Env): Promise<string> {
@@ -202,7 +264,7 @@ async function relayState(_input: unknown, env: Env): Promise<string> {
     appareils: devices.map((d) => ({ nom: d.nom, derniere_connexion: d.vu_le })),
     taches: actions.map((a) => ({
       numero: a.seq,
-      titre: (JSON.parse(a.contenu) as RelayAction['task']).title,
+      titre: (JSON.parse(a.contenu) as { title: string }).title,
       envoyee_le: a.cree_le,
       recue_par: devices.filter((d) => d.curseur >= a.seq).map((d) => d.nom),
     })),
@@ -215,7 +277,7 @@ const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26']
 
 async function mcp(request: Request, env: Env): Promise<Response> {
   if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } })
-  const message = parseJson(await readText(request, MAX_BODY)) as { id?: string | number; method?: string; params?: Record<string, unknown> } | null
+  const message = parseJson(await readText(request, MAX_MCP_BODY)) as { id?: string | number; method?: string; params?: Record<string, unknown> } | null
   const reply = (body: object) => Response.json({ jsonrpc: '2.0', id: message?.id ?? null, ...body })
   const failure = (code: number, text: string) => reply({ error: { code, message: text } })
   if (!message || typeof message.method !== 'string') return failure(-32600, 'Requête invalide.')
@@ -229,7 +291,7 @@ async function mcp(request: Request, env: Env): Promise<Response> {
         result: {
           protocolVersion: PROTOCOLS.find((v) => v === asked) ?? PROTOCOLS[0],
           capabilities: { tools: {} },
-          serverInfo: { name: 'majorant', title: 'Majorant', version: '0.2.0' },
+          serverInfo: { name: 'majorant', title: 'Majorant', version: '0.3.0' },
           instructions: 'Majorant est l’application de travail d’un étudiant en PCSI. Écris en français. N’invente ni date, ni échéance, ni consigne de professeur.',
         },
       })

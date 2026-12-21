@@ -97,3 +97,52 @@ export const speakable = (text: string): string =>
   splitMath(text)
     .map((part) => (part.kind === 'text' ? part.value : part.display ? `. ${speakFormula(part.value)}. ` : speakFormula(part.value)))
     .join('')
+
+const symbols: Record<string, string> = {
+  le: '≤', leq: '≤', leqslant: '≤', ge: '≥', geq: '≥', geqslant: '≥', ne: '≠', neq: '≠', approx: '≈', sim: '~', in: '∈', notin: '∉', subset: '⊂', cup: '∪', cap: '∩', forall: '∀', exists: '∃',
+  to: '→', rightarrow: '→', mapsto: '↦', implies: '⇒', Rightarrow: '⇒', iff: '⇔', Leftrightarrow: '⇔', infty: '∞', sum: '∑', prod: '∏', int: '∫', times: '×', cdot: '·', pm: '±', circ: '∘', partial: '∂',
+  ldots: '…', dots: '…', cdots: '…', alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', Delta: 'Δ', varepsilon: 'ε', epsilon: 'ε', theta: 'θ', lambda: 'λ', mu: 'μ', pi: 'π', rho: 'ρ', sigma: 'σ', tau: 'τ', varphi: 'φ', phi: 'φ', omega: 'ω', Omega: 'Ω', ell: 'ℓ',
+}
+const subscripts: Record<string, string> = { ...Object.fromEntries([...'0123456789'].map((c, i) => [c, '₀₁₂₃₄₅₆₇₈₉'[i]!])), '+': '₊', '-': '₋', n: 'ₙ', k: 'ₖ', i: 'ᵢ', j: 'ⱼ', p: 'ₚ', m: 'ₘ', x: 'ₓ' }
+const superscripts: Record<string, string> = { ...Object.fromEntries([...'0123456789'].map((c, i) => [c, '⁰¹²³⁴⁵⁶⁷⁸⁹'[i]!])), '+': '⁺', '-': '⁻', n: 'ⁿ', "'": '′' }
+
+function plainFormula(tex: string): string {
+  let result = ''
+  let i = 0
+  const raised = (table: Record<string, string>, sign: string) => {
+    const { value, end } = group(tex, i + 1)
+    i = end
+    const chars = [...plainFormula(value).replace(/\s/g, '')]
+    return chars.every((c) => table[c]) ? chars.map((c) => table[c]).join('') : sign + (chars.length > 1 ? `(${chars.join('')})` : chars.join(''))
+  }
+  while (i < tex.length) {
+    const name = /^\\([A-Za-z]+|.)/.exec(tex.slice(i))?.[1]
+    if (name) {
+      i += name.length + 1
+      if (/^[dt]?frac$/.test(name)) {
+        const top = group(tex, i)
+        const bottom = group(tex, top.end)
+        i = bottom.end
+        const side = (value: string) => (/^\w+$/.test(value) ? value : `(${value})`)
+        result += `${side(plainFormula(top.value))}/${side(plainFormula(bottom.value))}`
+      } else if (name === 'sqrt') {
+        const inside = group(tex, i)
+        i = inside.end
+        const value = plainFormula(inside.value)
+        result += value.length > 1 ? `√(${value})` : `√${value}`
+      } else if (name === 'mathbb') {
+        const { value, end } = group(tex, i)
+        i = end
+        result += { R: 'ℝ', C: 'ℂ', N: 'ℕ', Z: 'ℤ', Q: 'ℚ', K: '𝕂' }[value] ?? value
+      } else if (/^[A-Za-z]/.test(name)) result += symbols[name] ?? (silent.has(name) ? '' : name)
+      else result += /[{}|]/.test(name) ? name : ' '
+    } else if (tex[i] === '_') result += raised(subscripts, '_')
+    else if (tex[i] === '^') result += raised(superscripts, '^')
+    else result += /[{}]/.test(tex[i]!) ? (i++, '') : tex[i++]
+  }
+  return result.replace(/\s+/g, ' ').trim()
+}
+
+/** Titre sans LaTeX, pour les listes et les notifications : « u_{n+1} » devient « uₙ₊₁ ». */
+export const plainTitle = (text: string): string =>
+  splitMath(text).map((part) => (part.kind === 'text' ? part.value : plainFormula(part.value))).join('').replace(/\s+/g, ' ').trim()

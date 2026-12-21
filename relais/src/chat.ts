@@ -1,13 +1,15 @@
 /** Chat : l'application dépose une question, Claude est réveillé, vient la chercher et y répond. */
-import { MAX_PHOTO_LENGTH, MAX_PHOTOS, relayQuestionSchema, type RelayAnswer } from '../../src/domain/relay'
+import { MAX_PAGES, MAX_PHOTO_LENGTH, relayQuestionSchema, type RelayAnswer } from '../../src/domain/relay'
 import { HttpError, type Env } from './common'
 
 /** Réveils par 24 heures : chacun ouvre une session de Claude et consomme l'abonnement. */
 const MAX_WAKES_PER_DAY = 25
-const MAX_STORED_PHOTOS = 40
+const MAX_STORED_PHOTOS = 60
 /** Au-delà, la session qui avait pris la question est considérée comme perdue. */
-const CLAIM_MS = 4 * 60_000
+const CLAIM_MS = { question: 4 * 60_000, analyse: 15 * 60_000 }
+/** Échanges rappelés à Claude, dans la même conversation seulement. */
 const HISTORY = 6
+const HISTORY_DAYS = 7
 const DAY_MS = 24 * 60 * 60_000
 const KEEP_TEXT_DAYS = 30
 
@@ -16,7 +18,7 @@ const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
 
 export async function storePhoto(question: string, index: number, content: string, device: string, env: Env): Promise<void> {
   // « /9j/ » : début de tout JPEG en base64. Le relais n'ouvre pas la photo.
-  const valid = /^[0-9a-f-]{36}$/.test(question) && index >= 1 && index <= MAX_PHOTOS && content.startsWith('/9j/') && content.length <= MAX_PHOTO_LENGTH
+  const valid = /^[0-9a-f-]{36}$/.test(question) && index >= 1 && index <= MAX_PAGES && content.startsWith('/9j/') && content.length <= MAX_PHOTO_LENGTH
   if (!valid) throw new HttpError(400, 'Photo invalide.')
   const stored = await env.DB.prepare('SELECT COUNT(*) AS n FROM photos').first<{ n: number }>()
   if (stored!.n >= MAX_STORED_PHOTOS) throw new HttpError(429, 'Trop de photos en attente de réponse. Réessaie demain.')
@@ -31,18 +33,22 @@ export async function ask(body: unknown, device: string, env: Env): Promise<{ et
   const parsed = relayQuestionSchema.safeParse(body)
   if (!parsed.success) throw new HttpError(400, 'Question invalide.')
   if (!env.ROUTINE_URL || !env.ROUTINE_TOKEN) throw new HttpError(503, 'Le chat n’est pas encore activé sur ton relais.')
-  const { id, subject, text, photos } = parsed.data
+  const { id, kind, thread, subject, text, photos } = parsed.data
   const known = await env.DB.prepare('SELECT appareil, reponse_seq, pris_le FROM questions WHERE id = ?')
     .bind(id)
     .first<{ appareil: string; reponse_seq: number | null; pris_le: string | null }>()
   if (known && known.appareil !== device) throw new HttpError(404, 'Introuvable.')
   if (known?.reponse_seq) return { etat: 'repondu' }
-  if (known?.pris_le && known.pris_le > ago(CLAIM_MS)) return { etat: 'attente' }
+  if (known?.pris_le && known.pris_le > ago(CLAIM_MS[kind])) return { etat: 'attente' }
   const received = await env.DB.prepare('SELECT COUNT(*) AS n FROM photos WHERE question = ? AND appareil = ?').bind(id, device).first<{ n: number }>()
   if (received!.n !== photos) throw new HttpError(409, 'Une photo n’est pas arrivée. Réessaie.')
   await reserveWake(env)
-  await env.DB.prepare('INSERT INTO questions (id, appareil, sujet, texte, photos, cree_le) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING')
-    .bind(id, device, subject, text, photos, now())
+  await env.DB.prepare(
+    `INSERT INTO questions (id, appareil, genre, fil, sujet, texte, photos, cree_le) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (id) DO UPDATE SET cree_le = excluded.cree_le WHERE reponse_seq IS NULL AND questions.cree_le < ?`,
+  )
+    // Relancée après un jour, une question redevient visible pour Claude.
+    .bind(id, device, kind, thread, subject, text, photos, now(), ago(DAY_MS))
     .run()
   await wake(env)
   return { etat: 'attente' }
@@ -90,23 +96,28 @@ export async function answersAfter(after: number, device: string, env: Env): Pro
 
 // --- Côté Claude -----------------------------------------------------------
 
-/** Prend la plus ancienne question en attente. Deux sessions simultanées n'obtiennent jamais la même. */
+/** Prend la plus ancienne question en attente, une analyse en dernier. Deux sessions simultanées n'obtiennent jamais la même. */
 export async function nextQuestion(_input: unknown, env: Env): Promise<string> {
   const row = await env.DB.prepare(
     `UPDATE questions SET pris_le = ? WHERE id = (
-       SELECT id FROM questions WHERE reponse_seq IS NULL AND cree_le > ? AND (pris_le IS NULL OR pris_le < ?) ORDER BY cree_le LIMIT 1
-     ) RETURNING id, appareil, sujet, texte, photos, cree_le`,
+       SELECT id FROM questions WHERE reponse_seq IS NULL AND cree_le > ? AND (pris_le IS NULL OR pris_le < CASE genre WHEN 'analyse' THEN ? ELSE ? END)
+       ORDER BY genre = 'analyse', cree_le LIMIT 1
+     ) RETURNING id, appareil, genre, fil, sujet, texte, photos, cree_le`,
   )
-    .bind(now(), ago(DAY_MS), ago(CLAIM_MS))
-    .first<{ id: string; appareil: string; sujet: string; texte: string; photos: number; cree_le: string }>()
+    .bind(now(), ago(DAY_MS), ago(CLAIM_MS.analyse), ago(CLAIM_MS.question))
+    .first<{ id: string; appareil: string; genre: 'question' | 'analyse'; fil: string; sujet: string; texte: string; photos: number; cree_le: string }>()
   if (!row) return 'Aucune question en attente. Il n’y a rien à faire : termine.'
   const { results } = await env.DB.prepare(
     `SELECT q.sujet AS sujet, q.texte AS question, r.texte AS reponse FROM questions q JOIN reponses r ON r.question = q.id
-     WHERE q.appareil = ? AND q.cree_le < ? AND q.cree_le > ? ORDER BY q.cree_le DESC LIMIT ?`,
+     WHERE q.appareil = ? AND q.fil = ? AND q.cree_le < ? AND q.cree_le > ? ORDER BY q.cree_le DESC LIMIT ?`,
   )
-    .bind(row.appareil, row.cree_le, ago(2 * DAY_MS), HISTORY)
+    .bind(row.appareil, row.fil, row.cree_le, ago(HISTORY_DAYS * DAY_MS), HISTORY)
     .all<{ sujet: string; question: string; reponse: string }>()
-  return JSON.stringify({ id: row.id, sujet: row.sujet || null, question: row.texte, photos_a_lire: row.photos, echanges_precedents: results.reverse() })
+  return JSON.stringify({
+    id: row.id, type: row.genre, sujet: row.sujet || null, question: row.texte, photos_a_lire: row.photos,
+    // Le sujet n'est répété que s'il a changé.
+    echanges_precedents: results.reverse().map((e) => ({ ...(e.sujet !== row.sujet && e.sujet && { sujet: e.sujet }), question: e.question, reponse: e.reponse })),
+  })
 }
 
 export async function readPhoto({ id, numero }: { id: string; numero: number }, env: Env): Promise<{ jpeg: string }> {
@@ -136,6 +147,7 @@ export async function purgeChat(env: Env): Promise<void> {
     env.DB.prepare('DELETE FROM photos WHERE cree_le < ?').bind(ago(DAY_MS)),
     env.DB.prepare('DELETE FROM reponses WHERE cree_le < ?').bind(old),
     env.DB.prepare('DELETE FROM questions WHERE cree_le < ?').bind(old),
+    env.DB.prepare('DELETE FROM propositions WHERE cree_le < ?').bind(old),
     env.DB.prepare('DELETE FROM reveils WHERE cree_le < ?').bind(ago(DAY_MS)),
   ])
 }

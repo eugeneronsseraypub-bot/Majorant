@@ -4,15 +4,15 @@
  * raison de son rang, affichée telle quelle à l'étudiant.
  */
 import { daysBetween, formatDueDate, minutesOfDay, toISODate, weekdayOf, type ISODate } from '../domain/dates'
-import type { AttemptStage, Deadline, Task, Workspace } from '../domain/schema'
-import type { Recommendation } from '../pedagogy/choice'
+import type { Deadline, Task, Workspace } from '../domain/schema'
 import { errorCycle } from '../pedagogy/error-cycle'
 import { isWeakChapter } from '../pedagogy/mastery'
-import { chapterProgress } from '../pedagogy/progress'
+import { CHAPTER_METHOD, ERROR_METHOD, taskMethods } from '../pedagogy/method'
 import { ERROR_REVIEW_MINUTES } from '../pedagogy/spaced-repetition'
 import { remainingStudyMinutes, slotsOn } from './timetable'
+import { activityMinutes, EXAM_BONUS, examOf, trainingOf } from './training'
 
-export type WorkSource = 'task' | 'chapter-review' | 'error-review' | 'deadline-prep' | 'practice'
+export type WorkSource = 'task' | 'chapter-review' | 'error-review' | 'deadline-prep' | 'practice' | 'recall'
 
 export interface WorkItem {
   key: string
@@ -26,6 +26,8 @@ export interface WorkItem {
   minutes: number
   score: number
   reason: string
+  /** Comment s'y prendre, en une phrase. */
+  method: string
   dueDate: ISODate | null
   inProgress: boolean
   /** À faire aujourd'hui quel que soit le temps disponible. */
@@ -49,17 +51,6 @@ const PREPARATION: Record<Deadline['kind'], { days: number; minutes: number }> =
   colle: { days: 3, minutes: 45 },
   autre: { days: 2, minutes: 30 },
 }
-
-/** Durée d'un exercice sans durée visée, selon l'étape. */
-const STAGE_MINUTES: Record<AttemptStage, number> = { theorie: 10, comprehension: 10, application: 15, intermediaire: 25, difficile: 40, transversal: 45 }
-/** Exercices recommandés par jour : assez pour avancer, sans noyer le travail demandé. */
-const DAILY_PRACTICE = 3
-const EXAM_HORIZON_DAYS = 7
-/** Au programme d'une évaluation proche. */
-const EXAM_BONUS = 22
-
-const activityMinutes = (next: Recommendation) =>
-  next.type === 'exercice' ? (next.exercise.targetMinutes ?? STAGE_MINUTES[next.exercise.stage]) : next.type === 'connaissance' ? STAGE_MINUTES.theorie : 0
 
 function urgency(days: number): number {
   if (days < 0) return 100 + Math.min(30, -days * 3)
@@ -117,6 +108,7 @@ export function buildWorkItems(ws: Workspace, today: ISODate): WorkItem[] {
       minutes: task.estimatedMinutes,
       score: score + importance(task.subjectId),
       reason,
+      method: taskMethods[task.kind],
       dueDate: due,
       inProgress: task.status === 'en_cours',
       mandatory: mandatory || plannedToday,
@@ -129,8 +121,7 @@ export function buildWorkItems(ws: Workspace, today: ISODate): WorkItem[] {
     if (item) items.push(item)
   }
 
-  const examOn = (chapterId: string) =>
-    ws.deadlines.find((d) => d.chapterIds.includes(chapterId) && d.date >= today && daysBetween(today, d.date) <= EXAM_HORIZON_DAYS)
+  const examOn = (chapterId: string) => examOf(ws, chapterId, today)
 
   for (const chapter of chapters.values()) {
     if (!chapter.nextReviewOn || chapter.nextReviewOn > today) continue
@@ -147,6 +138,7 @@ export function buildWorkItems(ws: Workspace, today: ISODate): WorkItem[] {
       reason: exam
         ? `Au programme : ${exam.title}, ${formatDueDate(exam.date, today).toLowerCase()}`
         : late > 0 ? `Révision en retard de ${late} j` : 'Révision espacée',
+      method: CHAPTER_METHOD,
       dueDate: chapter.nextReviewOn,
       inProgress: false,
       mandatory: false,
@@ -172,19 +164,25 @@ export function buildWorkItems(ws: Workspace, today: ISODate): WorkItem[] {
       minutes: [...work.values()].reduce((sum, minutes) => sum + minutes, 0),
       score: 42 + (dueErrors.some((e) => e.chapterId !== null && examOn(e.chapterId)) ? EXAM_BONUS : 0),
       reason: 'Carnet d’erreurs',
+      method: ERROR_METHOD,
       dueDate: null,
       inProgress: false,
       mandatory: false,
     })
   }
 
-  items.push(...practiceItems())
+  const training = trainingOf(ws, today, importance).items
+  items.push(...training)
+  /** Chapitres déjà travaillés compétence par compétence, aujourd'hui ou ce soir. */
+  const trained = new Set([...training.map((i) => i.refId), ...ws.attempts.filter((a) => a.date === today).map((a) => a.chapterId)])
 
   const prepared = new Set(ws.tasks.map((t) => t.deadlineId))
   for (const deadline of ws.deadlines) {
     const days = daysBetween(today, deadline.date)
     const rule = PREPARATION[deadline.kind]
     if (days < 0 || days > rule.days || prepared.has(deadline.id)) continue
+    // Des exercices précis préparent mieux qu'un rappel général.
+    if (deadline.chapterIds.some((id) => trained.has(id))) continue
     items.push({
       key: `deadline:${deadline.id}`,
       source: 'deadline-prep',
@@ -194,6 +192,7 @@ export function buildWorkItems(ws: Workspace, today: ISODate): WorkItem[] {
       minutes: rule.minutes,
       score: urgency(days) + 5 + importance(deadline.subjectId),
       reason: `${formatDueDate(deadline.date, today)}, aucune tâche prévue`,
+      method: 'Découpe la préparation en tâches courtes, une par chapitre.',
       dueDate: deadline.date,
       inProgress: false,
       mandatory: false,
@@ -201,37 +200,6 @@ export function buildWorkItems(ws: Workspace, today: ISODate): WorkItem[] {
   }
 
   return items.sort(byScore)
-
-  /** Prochaine activité des chapitres commencés, un par chapitre et par jour, les plus utiles seulement. */
-  function practiceItems(): WorkItem[] {
-    const practised = new Set(ws.attempts.filter((a) => a.date === today).map((a) => a.chapterId))
-    const candidates: WorkItem[] = []
-    for (const chapter of ws.chapters) {
-      if (chapter.status === 'a_venir' || practised.has(chapter.id)) continue
-      const progress = chapterProgress(ws, chapter.id, today)
-      const { next } = progress
-      // Une erreur due a déjà sa ligne ; un exercice qui manque n'est pas un travail à planifier.
-      if (!next || next.type === 'a_ajouter' || (next.error?.nextReviewOn && next.error.nextReviewOn <= today)) continue
-      const skill = next.type === 'exercice' ? next.skill : null
-      const exam = examOn(chapter.id)
-      const failed = progress.skills.some((s) => s.skill.id === skill?.id && s.mastery.failedStage !== null)
-      candidates.push({
-        key: `practice:${chapter.id}`,
-        source: 'practice',
-        refId: chapter.id,
-        ...(skill && { skillId: skill.id }),
-        title: next.type === 'connaissance' ? `Réciter : ${next.item.title}` : `S’exercer : ${skill?.label ?? next.exercise.title}`,
-        subjectId: chapter.subjectId,
-        minutes: activityMinutes(next),
-        score: 24 + (exam ? EXAM_BONUS : 0) + (failed ? 8 : 0) + (chapter.status === 'en_cours' ? 4 : 0) + importance(chapter.subjectId),
-        reason: exam ? `Au programme : ${exam.title}, ${formatDueDate(exam.date, today).toLowerCase()}` : failed ? 'Échec à rattraper' : chapter.title,
-        dueDate: null,
-        inProgress: false,
-        mandatory: false,
-      })
-    }
-    return candidates.sort(byScore).slice(0, Math.max(0, DAILY_PRACTICE - practised.size))
-  }
 }
 
 const byScore = (a: WorkItem, b: WorkItem) => b.score - a.score || a.minutes - b.minutes || a.key.localeCompare(b.key)

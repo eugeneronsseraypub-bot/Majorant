@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useHasUnreadAnswer, useRelayLink } from '../data/relay-db'
+import { useRelayLink, useUnreadThreads } from '../data/relay-db'
 import { receiveAnswers } from '../relay/chat-service'
-import { connectRelay, disconnectRelay, markRelaySeen, RelayError, syncRelay } from '../relay/relay-service'
+import { disconnectDevice } from '../relay/reminder-service'
+import { connectRelay, markRelaySeen, RelayError, syncRelay } from '../relay/relay-service'
+import { threadPath } from '../relay/threads'
 import { TextField } from './components/fields'
 import { Button, Card, ConfirmButton, Notice } from './components/primitives'
 
@@ -32,17 +34,17 @@ export function useRelaySync() {
 /** Ce que Claude vient d'ajouter, jusqu'à ce que l'étudiant l'ait vu. */
 export function RelayNotice() {
   const unseen = useRelayLink()?.unseen ?? []
-  const answered = useHasUnreadAnswer()
-  if (unseen.length === 0 && !answered) return null
+  const answered = useUnreadThreads()
+  if (unseen.length === 0 && answered.length === 0) return null
   return (
     <div className="space-y-3">
-      {answered && (
-        <Notice>
-          <Link to="/assistant" className="flex min-h-6 items-center justify-between gap-3 font-semibold">
-            Claude a répondu à ta question.<span className="shrink-0 px-2 text-accent">Lire</span>
+      {answered.map(({ thread, title }) => (
+        <Notice key={thread}>
+          <Link to={threadPath(thread)} className="flex min-h-6 items-center justify-between gap-3 font-semibold">
+            <span className="min-w-0 break-words">{title ? `Claude a répondu : ${title}` : 'Claude a répondu à ta question.'}</span><span className="shrink-0 px-2 text-accent">Lire</span>
           </Link>
         </Notice>
-      )}
+      ))}
       {unseen.length > 0 && <TasksNotice unseen={unseen} />}
     </div>
   )
@@ -53,7 +55,7 @@ function TasksNotice({ unseen }: { unseen: string[] }) {
     <Notice>
       <div className="flex items-center justify-between gap-3">
         <p>
-          <span className="font-semibold">Claude a ajouté {unseen.length > 1 ? `${unseen.length} tâches` : 'une tâche'}.</span> {unseen.slice(0, 3).join(', ')}
+          <span className="font-semibold">Ajouté par Claude :</span> {unseen.slice(0, 3).join(', ')}
           {unseen.length > 3 && '…'}
         </p>
         <button type="button" className="min-h-11 shrink-0 px-2 font-semibold text-accent" onClick={() => void markRelaySeen()}>Vu</button>
@@ -96,7 +98,7 @@ export function RelayPanel() {
           </p>
           {message && <Notice tone={message.tone}>{message.text}</Notice>}
           <Button className="w-full" disabled={busy} onClick={() => void run(syncRelay, 'À jour.')}>{busy ? 'Un instant…' : 'Vérifier maintenant'}</Button>
-          <ConfirmButton className="w-full" label="Déconnecter cet appareil" confirmLabel="Confirmer la déconnexion ?" onConfirm={() => void disconnectRelay()} />
+          <ConfirmButton className="w-full" label="Déconnecter cet appareil" confirmLabel="Confirmer la déconnexion ?" onConfirm={() => void disconnectDevice()} />
         </>
       ) : (
         <form

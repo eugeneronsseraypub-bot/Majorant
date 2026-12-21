@@ -226,13 +226,14 @@ describe('exercices dans le plan de la journée', () => {
   const practice = (ws: Workspace) => buildWorkItems(ws, today).filter((i) => i.source === 'practice')
 
   it('ouvre la séance de la compétence, avec une durée et une raison', () => {
-    expect(practice(setup(1))).toMatchObject([{ skillId: 'k0', refId: 'c0', title: 'S’exercer : Compétence 0', minutes: 12, reason: 'Chapitre 0', mandatory: false }])
+    expect(practice(setup(1))).toMatchObject([{ skillId: 'k0', refId: 'c0', title: 'S’exercer : Compétence 0', minutes: 12, reason: 'Chapitre 0, nouvelle compétence', mandatory: false }])
   })
-  it('se limite à trois, un par chapitre et par jour', () => {
-    expect(practice(setup(6))).toHaveLength(3)
+  it('mélange les chapitres, sans dépasser huit exercices, et ne revient pas sur un chapitre terminé pour aujourd’hui', () => {
+    expect(practice(setup(6))).toHaveLength(6)
+    expect(practice(setup(12))).toHaveLength(8)
     const done = [attempt({ chapterId: 'c0', targetId: 'x0', skillIds: ['k0'], date: today })]
     const items = practice(setup(6, { attempts: done }))
-    expect(items).toHaveLength(2)
+    expect(items).toHaveLength(5)
     expect(items.some((i) => i.refId === 'c0')).toBe(false)
   })
   it('fait passer d’abord le programme du prochain DS, puis les échecs', () => {

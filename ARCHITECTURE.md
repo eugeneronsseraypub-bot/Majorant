@@ -13,6 +13,7 @@ PWA statique sans serveur : React, TypeScript, Vite, Tailwind CSS, Dexie (Indexe
 | `documents` | Import, stockage et rendu des PDF, lecture du texte, recherche, passages | `domain`, `data`, `ai` (types) |
 | `backup` | Sauvegarde et restauration, lecture et écriture de ZIP | `domain`, `data`, `documents` |
 | `ai` | Contrat et registre des fournisseurs | – |
+| `relay` | Relais : tâches, chat, analyses, notification du soir | `domain`, `data`, `planning`, `pedagogy`, `documents` |
 | `ui` | Écrans, formulaires, composants | tous |
 
 Aucun module n'importe `ui`.
@@ -29,11 +30,28 @@ Aucun module n'importe `ui`.
 
 ## Moteur de planification
 
-`buildWorkItems` réunit cinq sources : tâches, révisions de chapitres dues, erreurs à revoir, échéances proches sans tâche associée, exercices recommandés. Chaque élément reçoit un score et une raison affichée à l'écran.
+`buildWorkItems` réunit six sources : tâches, révisions de chapitres dues, erreurs à revoir, échéances proches sans tâche associée, compétences à travailler, cours à réciter. Chaque élément reçoit un score, une raison et une consigne de travail (`pedagogy/method.ts`), affichées à l'écran.
 
 Le score additionne l'urgence (retard 100 et plus, aujourd'hui 90, demain 75, puis décroissant), le choix « à faire aujourd'hui » (+45), la priorité, une tâche déjà commencée, la fragilité du chapitre et l'importance de la matière. Une tâche hérite de la date de l'échéance à laquelle elle est liée.
 
-Les exercices recommandés viennent de `chapterProgress` : un par chapitre commencé, trois par jour au plus, moins les chapitres déjà travaillés dans la journée. Un chapitre au programme d'une évaluation dans les 7 jours passe devant, puis un échec à rattraper. Ils restent derrière les échéances proches et ne sont jamais obligatoires. Une erreur due n'est comptée que dans la ligne « Revoir n erreurs ».
+### Programme par compétences (`training.ts`)
+
+But : que chaque compétence des chapitres commencés devienne solide, sans en oublier.
+
+- **Rythme** : une compétence demande deux exercices réussis, un seul si elle est déjà partielle. Le total est réparti sur les jours restants avant l'évaluation (21 jours au plus), sinon sur 10 jours pour un chapitre en cours. Au moins un et au plus cinq exercices par chapitre et par jour, huit en tout. Un chapitre terminé garde un exercice par jour.
+- **Ordre dans un chapitre** : échec à rattraper, compétence à confirmer après deux jours, compétence nouvelle, puis le reste. Une compétence ne revient pas deux fois le même jour. Une compétence solide revient après trois jours, pour viser la maîtrise.
+- **Alternance** : chaque exercice supplémentaire d'un même chapitre perd des points, les chapitres se mélangent donc. Un chapitre au programme d'une évaluation dans les 7 jours passe devant.
+- **Récitation** (`/recitation`) : points dus à 1, 3, 7, 14, 30 puis 60 jours selon les réussites d'affilée, puis cours jamais vérifié qu'aucune compétence n'utilise. Vingt minutes par jour au plus, chapitres mélangés. Le cours lié à une compétence se récite au début de sa séance.
+- **Erreurs** : une erreur due n'est comptée que dans la ligne « Revoir n erreurs ».
+- La préparation générale d'une échéance disparaît dès que ses chapitres ont des exercices précis à proposer.
+- `chapterPaces` alimente « Avancement des chapitres » : compétences solides, rythme à tenir, compétences sans exercice adapté. Sans exercice enregistré, une compétence ne peut pas être couverte : l'écran le dit.
+
+Rien de tout cela n'est obligatoire : le travail dû passe devant.
+
+### Message du soir (`evening.ts`)
+
+`eveningMessages` calcule le plan des sept prochains soirs à l'heure de la notification, comme si rien n'était fait d'ici là. Un soir sans rien à faire ne produit aucun message.
+
 
 `buildDayPlan` remplit la journée dans cet ordre jusqu'au temps disponible : créneaux « travail personnel » restants s'il y en a ce jour-là, sinon objectif des réglages moins le travail déjà fait. Le travail en retard, dû ou prévu aujourd'hui y figure toujours, quitte à annoncer une journée surchargée.
 
@@ -140,16 +158,19 @@ Claude ── connecteur MCP ──> relais (Cloudflare Worker + D1) <── req
 
 Le relais permet à Claude d'agir dans l'application, PC éteint. Il est facultatif : sans connexion, l'application n'appelle rien.
 
-- **Actions** : Claude ne peut faire que ce que `tools` décrit dans `relais/src/index.ts`. Aujourd'hui : `creer_tache`, `etat_du_relais`, et pour le chat `prochaine_question`, `lire_photo`, `repondre`. Le format commun est dans `domain/relay.ts` ; il est contrôlé par le relais, puis par l'application.
+- **Actions** : Claude ne peut faire que ce que `tools` décrit dans `relais/src/index.ts`. Aujourd'hui : `creer_tache`, `creer_echeance`, `etat_du_relais`, et pour le chat `prochaine_question`, `lire_photo`, `proposer_contenu`, `repondre`. Le format commun est dans `domain/relay.ts` ; il est contrôlé par le relais, puis par l'application. Une échéance arrive avec le nom de la matière et des chapitres ; un nom inconnu reste dans ses notes.
 - **Réception** : l'application demande la suite après la dernière action enregistrée, à l'ouverture, au retour et chaque minute. Cette demande vaut accusé de réception. Une action n'est appliquée qu'une fois et ne réécrit jamais une tâche existante.
-- **Répétitions** : chaque demande de Claude porte une `cle` ; la même clé ne crée qu'une tâche. Limite de 30 tâches par jour.
+- **Répétitions** : chaque demande de Claude porte une `cle` ; la même clé ne crée qu'une tâche ou une échéance. Limite de 80 ajouts par jour.
 - **Accès** : chaque appareil crée une clé ECDSA non extractible et signe ses requêtes ; le code de connexion ne sert qu'à l'enregistrer (5 appareils). Le lien est dans une base à part, `majorant-relais`, jamais sauvegardée.
 - **Connecteur** (`oauth.ts`) : OAuth 2.1 avec PKCE. Le retour n'est accepté que vers les adresses de Claude (`OAUTH_REDIRECTS`), après saisie du code de connexion. Accès d'une heure, renouvelé ; seules les empreintes des jetons sont stockées.
 - **Chat** (`chat.ts`, `relay/chat-service.ts`) : l'application dépose la question et jusqu'à 10 photos réduites, le relais réveille une tâche programmée de Claude par une requête vide, Claude vient lire la question et répond. L'application demande la réponse toutes les 5 secondes, écran ouvert. La consigne donnée à Claude est dans `relais/CONSIGNE_CHAT.md`. Limite de 25 réveils en 24 heures. Un renvoi est toujours sans risque.
+- **Conversations** (`relay/threads.ts`) : une générale, et une par chose à faire. L'identifiant se déduit de l'activité (`tache:…`, `competence:…`, `chapitre:…`, `echeance:…`, `erreurs`, `recitation`). Claude ne relit que les échanges de la même conversation, avec une description de la tâche que l'étudiant peut consulter à l'écran.
+- **Analyse d'un cours ou d'un TD** (`proposals.ts`, `relay/analysis-service.ts`, `pedagogy/proposal-service.ts`) : jusqu'à 20 pages, PDF rendus en images ou photos. Claude dépose cours, compétences et exercices par lots ; le relais lui signale les compétences qui ont moins de deux exercices. L'étudiant relit et décoche avant l'ajout. Tout reste `origin: 'genere'`, relié à la page d'origine ; ce qui existe déjà sous le même nom n'est ni doublé ni modifié. Les titres sont convertis sans LaTeX.
+- **Notification du soir** (`push.ts`, `reminders.ts`, `relay/reminder-service.ts`, `public/notifications.js`) : l'application confie au relais les messages des sept prochains soirs, et les remplace quand ils changent. Toutes les cinq minutes, le relais envoie ceux dont l'heure est venue, à l'heure de Paris, une fois par soir, avec des reprises pendant 90 minutes. Le message est chiffré pour le navigateur (RFC 8291) ; le relais n'écrit qu'aux services d'Apple, Google, Mozilla et Microsoft. Claude n'est pas réveillé.
 - **Formules** : Claude les écrit en LaTeX entre `$`. `relay/math-text.ts` les repère et les traduit en mots pour la lecture à voix haute ; `ui/components/MathText.tsx` les affiche avec KaTeX, embarqué et chargé à la première formule. Une formule mal écrite reste affichée en LaTeX.
-- **Confidentialité** : ne partent que la question, les photos et l'exercice joints par l'étudiant. Les photos sont effacées du relais dès la réponse, ou par le ménage de nuit après 24 heures sans réponse ; les textes après 30 jours. La conversation reste sur l'appareil, hors sauvegarde.
+- **Confidentialité** : ne partent que la question, la description de la tâche concernée, les photos et les pages choisies par l'étudiant et, si la notification est active, les titres de son programme. Les photos et pages sont effacées du relais dès la réponse, ou par le ménage de nuit après 24 heures sans réponse ; les textes et contenus relevés après 30 jours. La conversation reste sur l'appareil, hors sauvegarde.
 - **Maîtrise** : une réponse de Claude ne crée aucun essai. L'étudiant enregistre lui-même son résultat.
-- **Secrets du relais** : `PAIRING_CODE`, `ROUTINE_URL`, `ROUTINE_TOKEN`. Sans les deux derniers, le chat répond qu'il n'est pas activé.
+- **Secrets du relais** : `PAIRING_CODE`, `ROUTINE_URL`, `ROUTINE_TOKEN`, `VAPID_KEY` (clé qui signe les notifications ; la changer oblige à les réactiver). Sans eux, le chat ou les notifications répondent qu'ils ne sont pas activés.
 
 ## Mode hors ligne et mises à jour
 
@@ -170,6 +191,11 @@ Le service worker met en cache toute l'application, ressources PDF.js comprises.
 - `relay.test.ts` trajet complet de Claude à Majorant avec le vrai code du relais, accès refusés, répétitions
 - `chat.test.ts` question, photos, réponse, plafond, ménage, connexion du connecteur ; `fake-relay.ts` fait tourner le vrai relais en mémoire
 - `chat-screen.test.tsx` écran du chat
+- `training.test.ts` couverture de toutes les compétences simulée soir après soir, rythme, alternance, récitation, message du soir
+- `analysis.test.ts` analyse d'un cours jusqu'au programme, conversations séparées, échéances
+- `push.test.ts` chiffrement vérifié avec l'exemple de la norme, envoi à l'heure, reprises, arrêt
+- `programme-screens.test.tsx` récitation, avancement, discussion d'une tâche, relecture d'une analyse
+- `relay-upgrade.test.ts` mise à jour d'un appareil déjà connecté
 - `math-text.test.ts` repérage des formules et lecture à voix haute
 - `relay-screens.test.tsx` connexion au relais, tâche reçue signalée, déconnexion
 - `flows.test.tsx` parcours utilisateur

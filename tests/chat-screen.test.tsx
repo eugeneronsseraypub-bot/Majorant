@@ -73,7 +73,7 @@ it('envoie une réponse à un exercice, attend, puis signale et affiche la corre
   await screen.findByRole('heading', { level: 1, name: 'Aujourd’hui' })
   answered = true
   window.dispatchEvent(new Event('online'))
-  await userEvent.click(await screen.findByText('Claude a répondu à ta question.'))
+  await userEvent.click(await screen.findByText(/^Claude a répondu : /))
   const reply = await screen.findByText(/Ligne 2 : le signe est faux/)
   // La formule est composée ; une formule mal écrite reste lisible telle quelle.
   await waitFor(() => expect(reply.parentElement!.querySelectorAll('.katex')).toHaveLength(1))

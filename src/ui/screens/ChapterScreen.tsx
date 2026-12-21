@@ -4,6 +4,7 @@
  */
 import { useState } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useRelayLink } from '../../data/relay-db'
 import type { PendingPdf } from '../../documents/document-service'
 import { formatDueDate } from '../../domain/dates'
 import { chapterStatusLabels, exerciseStageLabels, knowledgeGroupLabels, originLabels, skillLevelLabels } from '../../domain/labels'
@@ -86,6 +87,8 @@ const PREVIEW = 4
 function Overview({ chapter, progress, onOpen, onShow }: ViewProps & { chapter: Chapter; onShow: (view: View) => void }) {
   const { today } = useWorkspace()
   const [expanded, setExpanded] = useState(false)
+  const connected = Boolean(useRelayLink())
+  const navigate = useNavigate()
   const { mastered, toWork, next } = progress
   const done = mastered.skills.length + mastered.knowledge.length
   const todo = toWork.skills.length + toWork.knowledge.length
@@ -99,7 +102,8 @@ function Overview({ chapter, progress, onOpen, onShow }: ViewProps & { chapter: 
           title="Que faut-il savoir dans ce chapitre ?"
           action={
             <>
-              <Button variant="primary" onClick={() => onOpen({ type: 'knowledge-form' })}>Ajouter une connaissance</Button>
+              {connected && <Button variant="primary" onClick={() => navigate('/analyse', { state: { chapterId: chapter.id } })}>Faire analyser mon cours</Button>}
+              <Button variant={connected ? 'secondary' : 'primary'} onClick={() => onOpen({ type: 'knowledge-form' })}>Ajouter une connaissance</Button>
               <Button onClick={() => onOpen({ type: 'skill-form' })}>Ajouter une compétence</Button>
             </>
           }
@@ -215,9 +219,12 @@ function ReviewCard({ chapter, onOpen }: { chapter: Chapter; onOpen: (panel: Pan
 function CourseView({ chapter, progress, onOpen }: ViewProps & { chapter: Chapter }) {
   const { ws } = useWorkspace()
   const documents = ws.documents.filter((d) => d.chapterIds.includes(chapter.id))
+  const connected = Boolean(useRelayLink())
+  const navigate = useNavigate()
   return (
     <>
-      <div className="mb-5 flex justify-end">
+      <div className="mb-5 space-y-2">
+        {connected && <Button className="w-full" onClick={() => navigate('/analyse', { state: { chapterId: chapter.id } })}>Faire analyser un cours ou un TD</Button>}
         <Button className="w-full" onClick={() => onOpen({ type: 'knowledge-form' })}>Ajouter une connaissance</Button>
       </div>
       {progress.knowledge.length === 0 && (

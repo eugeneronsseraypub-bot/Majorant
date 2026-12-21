@@ -4,6 +4,7 @@
  */
 import Dexie, { type Table } from 'dexie'
 import { useLiveQuery } from 'dexie-react-hooks'
+import type { RelayProposal } from '../domain/relay'
 
 export interface RelayLink {
   id: 'app'
@@ -18,11 +19,26 @@ export interface RelayLink {
   lastSyncAt: string | null
   /** Titres reçus et pas encore signalés comme vus. */
   unseen: string[]
+  /** Notification du soir : heure choisie et dernier programme confié au relais. */
+  reminder?: { time: string; sent: string }
+  /** L'étudiant a refusé la proposition de l'accueil ; les réglages restent disponibles. */
+  reminderDeclined?: boolean
+}
+
+/** Origine d'une page envoyée pour analyse. */
+export interface PageSource {
+  documentId: string | null
+  name: string
+  page: number | null
 }
 
 export interface ChatMessage {
   id: string
   author: 'moi' | 'claude'
+  /** Conversation : vide pour la générale, sinon celle d'une chose à faire (voir relay/threads.ts). */
+  thread: string
+  /** Description de la chose à faire, transmise avec la question. */
+  context: string
   text: string
   /** Exercice joint à la question : titre affiché et contenu transmis. */
   subject: { title: string; content: string } | null
@@ -35,15 +51,32 @@ export interface ChatMessage {
   sentAt: string | null
   error: string
   unread: boolean
+  /** Présent sur une demande d'analyse : chapitre visé et origine de chaque page envoyée. */
+  analysis?: { chapterId: string; sources: PageSource[] }
+  /** Présent sur la réponse à une analyse. `added` : déjà ajouté au chapitre. */
+  proposal?: RelayProposal
+  added?: boolean
+}
+
+export interface ChatThread {
+  id: string
+  title: string
+  updatedAt: string
 }
 
 class RelayDatabase extends Dexie {
   link!: Table<RelayLink, string>
   messages!: Table<ChatMessage, string>
+  /** Conversations propres à une chose à faire. La générale n'y figure pas. */
+  threads!: Table<ChatThread, string>
   constructor() {
     super('majorant-relais')
     this.version(1).stores({ link: 'id' })
     this.version(2).stores({ messages: 'id, createdAt' })
+    // Une conversation par tâche. Les messages existants restent dans la conversation générale.
+    this.version(3)
+      .stores({ messages: 'id, createdAt, [thread+createdAt]', threads: 'id, updatedAt' })
+      .upgrade((tx) => tx.table('messages').toCollection().modify((m: Partial<ChatMessage>) => Object.assign(m, { thread: '', context: '' })))
   }
 }
 
@@ -54,9 +87,22 @@ export const useRelayLink = (): RelayLink | null | undefined => useLiveQuery(asy
 
 /** Derniers messages seulement : les photos pèsent en mémoire. Les plus anciens restent enregistrés. */
 const SHOWN_MESSAGES = 40
-export const useChat = (): ChatMessage[] | undefined => useLiveQuery(async () => (await relayDb.messages.orderBy('createdAt').reverse().limit(SHOWN_MESSAGES).toArray()).reverse(), [])
+export const messagesOf = (thread: string) => relayDb.messages.where('[thread+createdAt]').between([thread, Dexie.minKey], [thread, Dexie.maxKey])
+export const useChat = (thread: string): ChatMessage[] | undefined =>
+  useLiveQuery(async () => {
+    return (await messagesOf(thread).reverse().limit(SHOWN_MESSAGES).toArray()).reverse()
+  }, [thread])
+
+const SHOWN_THREADS = 30
+export const useThreads = (): ChatThread[] => useLiveQuery(() => relayDb.threads.orderBy('updatedAt').reverse().limit(SHOWN_THREADS).toArray(), []) ?? []
+export const useChatMessage = (id: string): ChatMessage | null | undefined => useLiveQuery(async () => (await relayDb.messages.get(id)) ?? null, [id])
 
 /** Identifiant d'une réponse, déduit de sa question. Permet de les retrouver sans relire les photos. */
 export const ANSWER_PREFIX = 'reponse-'
 export const unreadAnswers = () => relayDb.messages.where('id').startsWith(ANSWER_PREFIX).filter((m) => m.unread)
-export const useHasUnreadAnswer = (): boolean => useLiveQuery(async () => (await unreadAnswers().count()) > 0, []) ?? false
+/** Conversations où une réponse attend d'être lue, de la plus ancienne à la plus récente. */
+export const useUnreadThreads = (): { thread: string; title: string }[] =>
+  useLiveQuery(async () => {
+    const threads = [...new Set((await unreadAnswers().toArray()).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((m) => m.thread))]
+    return Promise.all(threads.map(async (thread) => ({ thread, title: (await relayDb.threads.get(thread))?.title ?? '' })))
+  }, []) ?? []

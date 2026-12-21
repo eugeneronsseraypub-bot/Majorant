@@ -1,0 +1,133 @@
+// @vitest-environment jsdom
+/** Écrans du programme : récitation, avancement, discussion propre à une tâche, relecture d'une analyse. */
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { deleteAllData } from '../src/backup/backup-service'
+import { db } from '../src/data/db'
+import { ANSWER_PREFIX, relayDb, type ChatMessage } from '../src/data/relay-db'
+import { connectRelay } from '../src/relay/relay-service'
+import { App } from '../src/ui/App'
+import { chapter, exercise, knowledge, skill, subject, task } from './factories'
+
+let sent: { id: string; thread: string; subject: string; text: string }[]
+
+beforeEach(async () => {
+  await deleteAllData()
+  await relayDb.link.clear()
+  await relayDb.messages.clear()
+  await relayDb.threads.clear()
+  sent = []
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/appairage')) return Response.json({ appareil: 'd1' })
+    if (url.endsWith('/questions')) {
+      sent.push(JSON.parse(String(init?.body)) as (typeof sent)[number])
+      return Response.json({ etat: 'attente' })
+    }
+    return Response.json(url.includes('/reponses') ? { reponses: [] } : { actions: [] })
+  })
+  await db.subjects.add(subject({ id: 's', name: 'Maths' }))
+  await db.chapters.add(chapter({ id: 'c', subjectId: 's', title: 'Suites', status: 'en_cours' }))
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+const open = (path: string) => {
+  window.location.hash = `#${path}`
+  render(<App />)
+}
+const connect = () => connectRelay('https://relais.test#bon', 'iPhone')
+
+it('récite les points dus l’un après l’autre, puis s’arrête', async () => {
+  await db.knowledge.bulkAdd([knowledge({ id: 'n1', title: 'Suite bornée', content: 'Majorée et minorée.' }), knowledge({ id: 'n2', title: 'Suite monotone' })])
+  open('/')
+  expect(await screen.findByRole('heading', { level: 2, name: 'Réciter : 2 points de cours' })).toBeTruthy()
+  // La méthode de travail accompagne toujours la tâche.
+  expect(screen.getByText(/Cours fermé, écris chaque point de mémoire/)).toBeTruthy()
+  await userEvent.click(screen.getByRole('button', { name: 'Commencer à réciter' }))
+  expect(await screen.findByText('1 sur 2')).toBeTruthy()
+  expect(screen.queryByText('Majorée et minorée.')).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'Comparer' }))
+  expect(screen.getByText('Majorée et minorée.')).toBeTruthy()
+  await userEvent.click(screen.getByRole('button', { name: 'Exact' }))
+  expect(await screen.findByText('2 sur 2')).toBeTruthy()
+  await userEvent.click(await screen.findByRole('button', { name: 'Comparer' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Pas su' }))
+  expect(await screen.findByText('Récitation terminée')).toBeTruthy()
+  expect((await db.attempts.toArray()).map((a) => a.result).sort()).toEqual(['echec', 'reussi'])
+})
+
+it('montre l’avancement de chaque chapitre et ce qui empêche de le couvrir', async () => {
+  await db.skills.bulkAdd([skill({ id: 'k1', label: 'Encadrer' }), skill({ id: 'k2', label: 'Majorer' })])
+  await db.exercises.add(exercise({ skillIds: ['k1'] }))
+  await db.chapters.add(chapter({ id: 'vide', subjectId: 's', title: 'Limites', status: 'en_cours' }))
+  open('/')
+  await userEvent.click(await screen.findByText('Avancement des chapitres (2)'))
+  expect(screen.getByText('Compétences à relever dans ton cours')).toBeTruthy()
+  expect(screen.getByText('Solides : 0 sur 2')).toBeTruthy()
+  expect(screen.getByText('1 compétence sans exercice adapté')).toBeTruthy()
+})
+
+it('ouvre une discussion propre à une tâche, sans la mélanger à la générale', async () => {
+  await db.tasks.add(task({ id: 't', title: 'DM 4', subjectId: 's' }))
+  await connect()
+  open('/')
+  await userEvent.click(await screen.findByRole('link', { name: 'Demander à Claude : DM 4' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'DM 4' })).toBeTruthy()
+  await userEvent.type(screen.getByLabelText('Ta question'), 'Par où commencer ?')
+  await userEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
+  await waitFor(() => expect(sent).toMatchObject([{ thread: 'tache:t', text: 'Par où commencer ?', subject: expect.stringContaining('Tâche : DM 4') as string }]))
+  await relayDb.messages.put({ ...(await relayDb.messages.toArray())[0]!, id: ANSWER_PREFIX + sent[0]!.id, author: 'claude', text: 'Par la question 1.', status: null, unread: true })
+  expect(await screen.findByText('Par la question 1.')).toBeTruthy()
+
+  cleanup()
+  open('/assistant')
+  expect(await screen.findByRole('heading', { level: 1, name: 'Demander à Claude' })).toBeTruthy()
+  expect(screen.queryByText('Par où commencer ?')).toBeNull()
+  await userEvent.click(await screen.findByText('Discussions par tâche (1)'))
+  await userEvent.click(screen.getByRole('link', { name: /DM 4/ }))
+  expect(await screen.findByText('Par où commencer ?')).toBeTruthy()
+})
+
+it('fait relire le contenu relevé, puis n’ajoute que ce qui est gardé', async () => {
+  const reply: ChatMessage = {
+    id: 'reponse-1', author: 'claude', thread: 'chapitre:c', context: '', text: 'Voici ce que j’ai relevé.', subject: null, photos: [], createdAt: '2027-01-05T18:00:00.000Z',
+    status: null, sentAt: null, error: '', unread: true, analysis: { chapterId: 'c', sources: [{ documentId: null, name: 'Photo 1', page: null }] },
+    proposal: {
+      knowledge: [{ key: 'c1', kind: 'definition', title: 'Suite bornée', content: 'Majorée et minorée.', page: 1 }],
+      skills: [{ key: 'k1', label: 'Montrer qu’une suite est bornée', knowledge: ['c1'] }],
+      exercises: [
+        { title: 'TD 1, exercice 2', stage: 'application', skills: ['k1'], statement: 'Étudier la suite.', solution: '', minutes: 10, page: 1 },
+        { title: 'Hors programme', stage: 'difficile', skills: ['k1'], statement: 'Autre.', solution: '', minutes: 40, page: null },
+      ],
+    },
+  }
+  await relayDb.messages.add(reply)
+  await relayDb.threads.add({ id: 'chapitre:c', title: 'Suites', updatedAt: reply.createdAt })
+  await connect()
+  open('/')
+  await userEvent.click(await screen.findByText('Claude a répondu : Suites'))
+  await userEvent.click(await screen.findByRole('link', { name: 'Relire et ajouter (4)' }))
+  expect(await screen.findByText(/peut se tromper ou en oublier/)).toBeTruthy()
+  expect(screen.getByText('2 exercices')).toBeTruthy()
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Hors programme' }))
+  expect(screen.getByText('1 seul exercice')).toBeTruthy()
+  await userEvent.click(screen.getByRole('button', { name: 'Ajouter 3 éléments' }))
+  expect(await screen.findByText('Ajouté au chapitre')).toBeTruthy()
+  expect((await db.exercises.toArray()).map((e) => [e.title, e.origin])).toEqual([['TD 1, exercice 2', 'genere']])
+  await userEvent.click(screen.getByRole('link', { name: 'Voir mon programme' }))
+  const first = await screen.findByRole('region', { name: 'En priorité' })
+  expect(within(first).getByText('S’exercer : Montrer qu’une suite est bornée')).toBeTruthy()
+  expect((await relayDb.messages.get('reponse-1'))!.added).toBe(true)
+})
+
+it('n’affirme jamais que la notification est possible quand elle ne l’est pas', async () => {
+  open('/reglages')
+  expect(await screen.findByText('Connecte d’abord ton relais, dans la rubrique Assistant IA.')).toBeTruthy()
+  cleanup()
+  await connect()
+  open('/reglages')
+  expect(await screen.findByText('Cet appareil n’accepte pas les notifications.')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Activer la notification du soir' })).toBeNull()
+})

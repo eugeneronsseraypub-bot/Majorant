@@ -3,7 +3,7 @@
  * Le relais valide ce que Claude demande, Majorant le valide à nouveau avant d'écrire.
  */
 import { z } from 'zod'
-import { priorities, taskKinds } from './schema'
+import { deadlineKinds, exerciseStages, knowledgeKinds, priorities, taskKinds } from './schema'
 
 /** Refuse aussi une date bien écrite mais impossible, comme le 31 février. */
 const calendarDate = z
@@ -24,37 +24,92 @@ export const relayTaskSchema = z.object({
   notes: z.string().max(1000),
 })
 
-/** Action rangée par le relais, dans l'ordre de `seq`, et appliquée une seule fois par appareil. */
-export const relayActionSchema = z.object({
-  id: z.string().min(1),
-  seq: z.number().int().positive(),
-  createdAt: z.string(),
-  type: z.literal('creer_tache'),
-  task: relayTaskSchema,
+const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+
+/** Matière et chapitres arrivent par leur nom : seul l'appareil connaît leurs identifiants. */
+export const relayDeadlineSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  kind: z.enum(deadlineKinds),
+  date: calendarDate,
+  time: clock.nullable(),
+  subject: z.string().trim().max(100),
+  chapters: z.array(z.string().trim().min(1).max(200)).max(20),
+  notes: z.string().max(1000),
 })
 
+const action = z.object({ id: z.string().min(1), seq: z.number().int().positive(), createdAt: z.string() })
+/** Action rangée par le relais, dans l'ordre de `seq`, et appliquée une seule fois par appareil. */
+export const relayActionSchema = z.discriminatedUnion('type', [
+  action.extend({ type: z.literal('creer_tache'), task: relayTaskSchema }),
+  action.extend({ type: z.literal('creer_echeance'), deadline: relayDeadlineSchema }),
+])
+
 export type RelayTask = z.infer<typeof relayTaskSchema>
+export type RelayDeadline = z.infer<typeof relayDeadlineSchema>
 export type RelayAction = z.infer<typeof relayActionSchema>
 
 /** Une copie de DS entière. Chaque photo occupe la mémoire de l'iPhone et consomme l'abonnement Claude. */
 export const MAX_PHOTOS = 10
+/** Pages d'un cours ou d'un TD par analyse. Un document plus long s'envoie en plusieurs fois. */
+export const MAX_PAGES = 20
 /** Longueur d'une photo en base64 : la base du relais refuse les lignes de plus de 2 Mo. */
 export const MAX_PHOTO_LENGTH = 1_400_000
 
 export const relayQuestionSchema = z
   .object({
     id: z.uuid(),
-    /** Exercice concerné ; vide pour une question libre. */
-    subject: z.string().max(4000),
+    /** « analyse » : relever les compétences, le cours et les exercices des pages jointes. */
+    kind: z.enum(['question', 'analyse']).default('question'),
+    /** Conversation : vide pour la générale, sinon propre à une chose à faire. */
+    thread: z.string().max(80).default(''),
+    /** Tâche et exercice concernés ; vide pour une question libre. */
+    subject: z.string().max(8000),
     text: z.string().max(4000),
-    photos: z.number().int().min(0).max(MAX_PHOTOS),
+    photos: z.number().int().min(0).max(MAX_PAGES),
   })
-  .refine((q) => q.text.trim() !== '' || q.photos > 0)
+  .refine((q) => (q.kind === 'analyse' ? q.photos > 0 : q.photos <= MAX_PHOTOS && (q.text.trim() !== '' || q.photos > 0)))
 
 export const relayAnswerSchema = z.object({ seq: z.number().int().positive(), question: z.string().min(1), text: z.string().min(1), createdAt: z.string() })
 
 export type RelayQuestion = z.infer<typeof relayQuestionSchema>
 export type RelayAnswer = z.infer<typeof relayAnswerSchema>
+
+const key = z.string().trim().min(1).max(40)
+/** Numéro de la page envoyée, de 1 à `photos` ; null si le contenu ne vient d'aucune page. */
+const sentPage = z.number().int().min(1).max(MAX_PAGES).nullable()
+
+/** Ce que Claude a relevé dans des pages. Rien n'entre dans Majorant sans l'accord de l'étudiant. */
+export const relayProposalSchema = z.object({
+  knowledge: z.array(z.object({ key, kind: z.enum(knowledgeKinds), title: z.string().trim().min(1).max(200), content: z.string().trim().max(4000), page: sentPage })).max(80),
+  skills: z.array(z.object({ key, label: z.string().trim().min(1).max(200), knowledge: z.array(key).max(20) })).max(40),
+  exercises: z
+    .array(
+      z.object({
+        title: z.string().trim().min(1).max(200),
+        stage: z.enum(exerciseStages),
+        skills: z.array(key).min(1).max(6),
+        statement: z.string().trim().min(1).max(4000),
+        solution: z.string().trim().max(6000),
+        minutes: z.number().int().min(2).max(180),
+        page: sentPage,
+      }),
+    )
+    .max(100),
+})
+export type RelayProposal = z.infer<typeof relayProposalSchema>
+
+/** Message du soir préparé par l'application : le relais l'envoie à l'heure dite, sans réveiller Claude. */
+export const relayReminderSchema = z.object({
+  /** Adresse de notification donnée par le navigateur, et clés qui chiffrent le message pour lui seul. */
+  address: z.url().max(1000),
+  p256dh: z.string().regex(/^[\w-]{80,100}={0,2}$/),
+  auth: z.string().regex(/^[\w-]{20,30}={0,2}$/),
+  time: clock,
+  /** Dernier soir préparé. Au-delà, le programme n'est plus connu. */
+  until: calendarDate,
+  messages: z.array(z.object({ date: calendarDate, title: z.string().min(1).max(100), text: z.string().max(1200) })).max(14),
+})
+export type RelayReminder = z.infer<typeof relayReminderSchema>
 
 /** Texte signé par l'appareil : une signature ne vaut que pour cette requête, ce contenu et ce moment. */
 export const signedText = (method: string, path: string, timestamp: string, bodyHash = ''): string =>

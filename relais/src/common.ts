@@ -16,6 +16,8 @@ export interface Env {
   /** Adresse et jeton qui réveillent Claude. Absents : le chat est désactivé. */
   ROUTINE_URL?: string
   ROUTINE_TOKEN?: string
+  /** Clé privée P-256 (JWK) qui signe les notifications. Absente : elles sont désactivées. */
+  VAPID_KEY?: string
 }
 
 export class HttpError extends Error {

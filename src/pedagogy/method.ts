@@ -1,0 +1,29 @@
+/**
+ * Comment travailler : une consigne courte par activité, fondée sur les méthodes les
+ * mieux établies (rappel actif, espacement, alternance, correction de ses erreurs).
+ */
+import type { AttemptStage, Task } from '../domain/schema'
+
+export const RECALL_METHOD = 'Cours fermé, écris chaque point de mémoire, puis compare mot à mot.'
+export const CHAPTER_METHOD = 'Feuille blanche : écris le plan et les énoncés du chapitre, puis complète avec le cours.'
+export const ERROR_METHOD = 'Refais sans regarder ta correction, puis nomme ce que tu changes.'
+
+const stageMethods: Record<AttemptStage, string> = {
+  theorie: 'Récite d’abord le cours utile sans support, puis fais l’exercice.',
+  comprehension: 'Explique la réponse à voix haute, avec un exemple et un contre-exemple.',
+  application: 'Corrigé fermé : applique la méthode en entier et rédige chaque étape.',
+  intermediaire: 'Cherche dix minutes seul et note les pistes essayées avant tout indice.',
+  difficile: 'Chronomètre-toi et rédige comme en devoir, même si c’est incomplet.',
+  transversal: 'Repère d’abord quels chapitres servent, puis rédige comme en devoir.',
+}
+export const practiceMethod = (stage: AttemptStage): string => stageMethods[stage]
+
+export const taskMethods: Record<Task['kind'], string> = {
+  cours: 'Relis une fois, puis referme et écris ce que tu as retenu.',
+  td: 'Cherche chaque exercice sans corrigé avant de comparer.',
+  dm: 'Cherche au brouillon un jour, rédige au propre un autre jour.',
+  revision: 'Teste-toi avant de relire : tu verras ce qui manque.',
+  colle: 'Récite les démonstrations au tableau ou à voix haute.',
+  ds: 'Fais un sujet en temps limité, puis corrige-le le lendemain.',
+  autre: 'Une seule chose à la fois, téléphone hors de portée.',
+}

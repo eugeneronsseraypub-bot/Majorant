@@ -11,7 +11,9 @@ import { VERIFY_AFTER_DAYS } from '../pedagogy/error-cycle'
 import { needsAnalysis, recordExercise, recordRecall, removeAttempt, type ExerciseReport } from '../pedagogy/practice-service'
 import { assessSkill } from '../pedagogy/review-service'
 import { exerciseSubject } from '../relay/chat-service'
+import { exerciseThread, threadPath } from '../relay/threads'
 import { CheckList, NumberField, SelectField, TextArea, useDraft } from './components/fields'
+import { MathText } from './components/MathText'
 import { Button, ButtonLink, ConfirmButton, Meta, Notice, Segmented } from './components/primitives'
 import { FormSheet, Sheet } from './components/Sheet'
 import { useWorkspace } from './workspace'
@@ -39,17 +41,27 @@ function SourceLine({ item }: { item: Pick<Knowledge, 'origin' | 'documentId' | 
 const recallLabels: Record<Attempt['result'], string> = { echec: 'Pas su', partiel: 'Incomplet', reussi: 'Exact' }
 
 export function RecallSheet({ item, onEdit, onClose }: { item: Knowledge; onEdit: () => void; onClose: () => void }) {
+  return (
+    <Sheet title={knowledgeKindLabels[item.kind]} onClose={onClose}>
+      <RecallBody item={item} onDone={onClose} />
+      <Button variant="ghost" className="mt-4 w-full" onClick={onEdit}>Modifier</Button>
+    </Sheet>
+  )
+}
+
+/** Restituer d'abord, comparer ensuite, puis se noter. */
+export function RecallBody({ item, onDone }: { item: Knowledge; onDone?: () => void }) {
   const { ws, today } = useWorkspace()
   const recallable = isRecallable(item)
   const [revealed, setRevealed] = useState(!recallable)
   const history = ws.attempts.filter((a) => a.targetId === item.id)
   return (
-    <Sheet title={knowledgeKindLabels[item.kind]} onClose={onClose}>
       <div className="space-y-4">
         <div>
           <h3 className="text-xl font-bold break-words">{item.title}</h3>
           <Meta
             items={[
+              knowledgeKindLabels[item.kind],
               recallable && knowledgeStateLabels[knowledgeState(item.id, ws.attempts)],
               originLabels[item.origin],
               history.length > 0 && `Dernier essai : ${formatShortDate(history.at(-1)!.date)}`,
@@ -66,7 +78,7 @@ export function RecallSheet({ item, onEdit, onClose }: { item: Knowledge; onEdit
         ) : (
           <>
             {item.content ? (
-              <div className="rounded-xl bg-accent-soft px-3 py-2.5 text-[15px] whitespace-pre-wrap break-words">{item.content}</div>
+              <MathText text={item.content} className="rounded-xl bg-accent-soft px-3 py-2.5 text-[15px]" />
             ) : (
               <p className="text-[15px] text-muted">Aucun contenu enregistré : compare avec ton cours.</p>
             )}
@@ -82,7 +94,7 @@ export function RecallSheet({ item, onEdit, onClose }: { item: Knowledge; onEdit
                       className="px-1"
                       onClick={() => {
                         void recordRecall(item, result, today)
-                        onClose()
+                        onDone?.()
                       }}
                     >
                       {recallLabels[result]}
@@ -93,9 +105,7 @@ export function RecallSheet({ item, onEdit, onClose }: { item: Knowledge; onEdit
             )}
           </>
         )}
-        <Button variant="ghost" className="w-full" onClick={onEdit}>Modifier</Button>
       </div>
-    </Sheet>
   )
 }
 
@@ -135,12 +145,12 @@ export function ExerciseSheet({ exercise, onEdit, onClose }: { exercise: Exercis
       ) : (
         <Notice>Cet exercice n’est relié à aucune compétence : son résultat ne prouvera rien.</Notice>
       )}
-      {exercise.statement && <p className="rounded-xl bg-bg px-3 py-2.5 text-[15px] whitespace-pre-wrap break-words">{exercise.statement}</p>}
+      {exercise.statement && <MathText text={exercise.statement} className="rounded-xl bg-bg px-3 py-2.5 text-[15px]" />}
       <SourceLine item={exercise} />
-      {connected && <Button className="w-full" onClick={() => navigate('/assistant', { state: { subject: exerciseSubject(exercise) } })}>Montrer ma réponse à Claude</Button>}
+      {connected && <Button className="w-full" onClick={() => navigate(threadPath(exerciseThread(exercise)), { state: { subject: exerciseSubject(exercise) } })}>Montrer ma réponse à Claude</Button>}
       {exercise.solution &&
         (showSolution ? (
-          <div className="rounded-xl bg-accent-soft px-3 py-2.5 text-[15px] whitespace-pre-wrap break-words">{exercise.solution}</div>
+          <MathText text={exercise.solution} className="rounded-xl bg-accent-soft px-3 py-2.5 text-[15px]" />
         ) : (
           <Button className="w-full" onClick={() => setShowSolution(true)}>Voir le corrigé</Button>
         ))}

@@ -1,5 +1,5 @@
 /** Vrai code du relais, au-dessus d'une base SQL en mémoire, avec le trajet complet du connecteur Claude. */
-import { createHash } from 'node:crypto'
+import { createHash, generateKeyPairSync } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import type { Env } from '../relais/src/common'
@@ -29,8 +29,10 @@ function fakeD1(): Env['DB'] {
   }
 }
 
+const vapidKey = JSON.stringify(generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' }))
+
 export const fakeEnv = (): Env => ({
-  DB: fakeD1(), ORIGINS: `${SITE},http://localhost:5173`, OAUTH_REDIRECTS: CALLBACK, PAIRING_CODE: CODE, ROUTINE_URL: ROUTINE, ROUTINE_TOKEN: 'jeton-de-reveil',
+  DB: fakeD1(), ORIGINS: `${SITE},http://localhost:5173`, OAUTH_REDIRECTS: CALLBACK, PAIRING_CODE: CODE, ROUTINE_URL: ROUTINE, ROUTINE_TOKEN: 'jeton-de-reveil', VAPID_KEY: vapidKey,
 })
 
 export const VERIFIER = 'v'.repeat(50)

@@ -20,10 +20,10 @@ Moteur : Claude, par l'abonnement de l'étudiant, à travers un relais gratuit. 
 
 - [x] **Étape 0, preuve** (21 décembre 2026) : Claude crée une tâche depuis le cloud, sans passer par le PC ; elle apparaît sur l'iPhone.
 - [x] **Étape 1, chat avec photos** (21 décembre 2026) : vraie connexion du connecteur, questions, photos et réponses. Première photo réelle corrigée en 22 secondes ; exactitude des corrections à suivre à l'usage.
-- [ ] **Étape 1 bis** : calendrier de l'iPhone, historique et annulation, origine « généré » sur les tâches.
-- [ ] **Étape 2, PDF** : chapitres, compétences et exercices créés à partir des documents.
+- [ ] **Étape 1 bis** : programme adapté aux DS (planning annuel) et aux khôlles (chaque semaine), transmis par l'étudiant ; historique et annulation, origine « généré » sur les tâches.
+- [ ] **Étape 2, programme et cours** : programme par compétences, notification du soir, une discussion par tâche, analyse de cours et de TD avec relecture. Écrit et testé sur ordinateur le 21 décembre 2026. À vérifier : notification sur l'iPhone, qualité d'une analyse sur un vrai cours.
 - [ ] **Étape 3, tests** : réponses corrigées par l'IA, contestables.
-- [ ] **Étape 4, planning** : plan du matin et notification.
+- [ ] **Étape 4, écran d'accueil de l'iPhone** : widget du programme.
 - [ ] **Étape 5, khôlles et DS**.
 
 ## Mission 02, le cerveau pédagogique

@@ -10,10 +10,13 @@ import { slotKindLabels } from '../../domain/labels'
 import type { Chapter, Deadline, NewEntity, Slot, Task } from '../../domain/schema'
 import { buildDayPlan, type WorkItem } from '../../planning/engine'
 import { currentAndNext, slotsOn } from '../../planning/timetable'
+import { threadOf, threadPath } from '../../relay/threads'
 import { ChapterReviewSheet, CheckCircle, TaskList } from '../components/items'
 import { AddButton, Button, Dot, Empty, FoldedSection, List, Meta, Page, RowChevron, Section } from '../components/primitives'
+import { CoverageSection } from '../coverage'
 import { TaskForm } from '../forms'
 import { RelayNotice } from '../relay-panels'
+import { ReminderInvite } from '../reminder-panel'
 import { useWorkspace } from '../workspace'
 
 type Panel = { type: 'task'; task?: Task; defaults?: Partial<NewEntity<Task>> } | { type: 'review'; chapter: Chapter }
@@ -43,6 +46,8 @@ export function TodayScreen() {
       if (target) setPanel({ type: 'review', chapter: target })
     } else if (item.source === 'error-review') {
       navigate('/matieres/erreurs')
+    } else if (item.source === 'recall') {
+      navigate('/recitation')
     } else if (item.source === 'practice') {
       navigate(item.skillId ? `/seance/${item.skillId}` : `/chapitre/${item.refId}`, { state: { from: 'accueil' } })
     } else {
@@ -79,8 +84,9 @@ export function TodayScreen() {
         </p>
       )}
 
-      <div className="mb-4 empty:hidden">
+      <div className="mb-4 space-y-3 empty:hidden">
         <RelayNotice />
+        <ReminderInvite />
       </div>
 
       {isEmpty ? (
@@ -102,8 +108,10 @@ export function TodayScreen() {
           <p className="text-sm font-semibold text-accent">{plan.today.length > 0 ? 'En priorité' : 'Si tu veux avancer'}</p>
           <h2 className="mt-1 text-[22px] leading-snug font-bold tracking-tight break-words">{first.title}</h2>
           <Meta danger={first.mandatory && first.reason.startsWith('En retard')} subject={undefined} items={[first.reason, formatMinutes(first.minutes), subject(first.subjectId)?.name]} />
+          <p className="mt-2 text-[15px]">{first.method}</p>
           <div className="mt-4 flex gap-2">
             <HeroActions item={first} onOpen={() => open(first)} onComplete={() => complete(first)} />
+            {connected && <ChatLink item={first} className="rounded-xl bg-sunken" />}
           </div>
         </section>
       ) : (
@@ -121,7 +129,7 @@ export function TodayScreen() {
                 : `Il reste ${formatMinutes(plan.plannedMinutes)} à faire, au-delà du temps prévu aujourd’hui.`}
             </p>
           )}
-          <WorkList items={rest} onOpen={open} onComplete={complete} />
+          <WorkList items={rest} connected={connected} onOpen={open} onComplete={complete} />
         </Section>
       )}
 
@@ -141,9 +149,10 @@ export function TodayScreen() {
         </Section>
       )}
 
+      <CoverageSection />
       {later.length > 0 && (
         <FoldedSection title={`Peut attendre (${later.length})`}>
-          <WorkList items={later} onOpen={open} onComplete={complete} />
+          <WorkList items={later} connected={connected} onOpen={open} onComplete={complete} />
         </FoldedSection>
       )}
       {doneToday.length > 0 && (
@@ -171,6 +180,7 @@ function preparationTask(deadline: Deadline, item: WorkItem): Partial<NewEntity<
 function HeroActions({ item, onOpen, onComplete }: { item: WorkItem; onOpen: () => void; onComplete: () => void }) {
   if (item.source === 'chapter-review') return <Button variant="primary" className="flex-1" onClick={onOpen}>Réviser</Button>
   if (item.source === 'error-review') return <Button variant="primary" className="flex-1" onClick={onOpen}>Ouvrir le carnet</Button>
+  if (item.source === 'recall') return <Button variant="primary" className="flex-1" onClick={onOpen}>Commencer à réciter</Button>
   if (item.source === 'practice') return <Button variant="primary" className="flex-1" onClick={onOpen}>{item.skillId ? 'Commencer la séance' : 'Ouvrir le chapitre'}</Button>
   if (item.source === 'deadline-prep') return <Button variant="primary" className="flex-1" onClick={onOpen}>Prévoir une tâche</Button>
   return item.inProgress ? (
@@ -186,12 +196,21 @@ function HeroActions({ item, onOpen, onComplete }: { item: WorkItem; onOpen: () 
   )
 }
 
-function WorkList({ items, onOpen, onComplete }: { items: WorkItem[]; onOpen: (item: WorkItem) => void; onComplete: (item: WorkItem) => void }) {
+/** Ouvre la conversation propre à cette chose à faire. */
+function ChatLink({ item, className = '' }: { item: WorkItem; className?: string }) {
+  return (
+    <Link to={threadPath(threadOf(item))} aria-label={`Demander à Claude : ${item.title}`} className={`grid size-11 shrink-0 place-items-center ${className}`}>
+      <MessageCircle size={20} aria-hidden />
+    </Link>
+  )
+}
+
+function WorkList({ items, connected, onOpen, onComplete }: { items: WorkItem[]; connected: boolean; onOpen: (item: WorkItem) => void; onComplete: (item: WorkItem) => void }) {
   const { subject } = useWorkspace()
   return (
     <List>
       {items.map((item) => (
-        <li key={item.key} className="flex items-center pr-4 pl-1.5">
+        <li key={item.key} className={`flex items-center pl-1.5 ${connected ? 'pr-1.5' : 'pr-4'}`}>
           {item.source === 'task' ? (
             <CheckCircle checked={false} label={`Terminer : ${item.title}`} onToggle={() => onComplete(item)} />
           ) : (
@@ -204,8 +223,9 @@ function WorkList({ items, onOpen, onComplete }: { items: WorkItem[]; onOpen: (i
               <span className="block text-base leading-snug break-words">{item.title}</span>
               <Meta danger={item.reason.startsWith('En retard')} items={[item.reason, formatMinutes(item.minutes)]} />
             </span>
-            {item.source !== 'task' && <RowChevron />}
+            {item.source !== 'task' && !connected && <RowChevron />}
           </button>
+          {connected && <ChatLink item={item} className="text-muted" />}
         </li>
       ))}
     </List>

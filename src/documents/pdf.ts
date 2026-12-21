@@ -1,6 +1,7 @@
 /** Seul fichier qui connaît PDF.js. Chargé à la demande pour ne pas alourdir le démarrage. */
 import { getDocument, GlobalWorkerOptions, OPS, type PDFDocumentProxy, type PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
+import { MAX_PHOTO_LENGTH } from '../domain/relay'
 import type { PageReader } from './extraction-service'
 import { FEW_CHARACTERS, type PageContent } from './page-status'
 
@@ -56,6 +57,35 @@ export async function renderPage(
   canvas.style.height = `${cssHeight}px`
   const task = page.render({ canvas, viewport })
   return { done: task.promise, cancel: () => task.cancel() }
+}
+
+/** Côté le plus long d'une page envoyée : assez net pour des indices et des exposants. */
+const JPEG_SIDE = 1600
+
+/** Pages en JPEG base64, l'une après l'autre pour ménager la mémoire de l'iPhone. L'original n'est pas modifié. */
+export async function renderPagesToJpeg(data: ArrayBuffer, pages: number[], onPage: (jpeg: string, page: number) => void): Promise<void> {
+  const pdf = await openPdf(data)
+  const canvas = document.createElement('canvas')
+  try {
+    for (const number of pages) {
+      const page = await pdf.getPage(number)
+      const natural = page.getViewport({ scale: 1 })
+      const viewport = page.getViewport({ scale: JPEG_SIDE / Math.max(natural.width, natural.height) })
+      canvas.width = Math.round(viewport.width)
+      canvas.height = Math.round(viewport.height)
+      await page.render({ canvas, viewport }).promise
+      page.cleanup()
+      let jpeg = ''
+      for (const quality of [0.8, 0.6, 0.4]) {
+        jpeg = canvas.toDataURL('image/jpeg', quality).split(',')[1] ?? ''
+        if (jpeg.length <= MAX_PHOTO_LENGTH) break
+      }
+      onPage(jpeg, number)
+    }
+  } finally {
+    canvas.width = 0
+    await pdf.loadingTask.destroy()
+  }
 }
 
 type Matrix = [number, number, number, number, number, number]

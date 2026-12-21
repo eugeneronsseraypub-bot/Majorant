@@ -1,8 +1,9 @@
 /** Connexion au relais et réception des actions de Claude. Sans relais, rien n'est jamais appelé. */
 import { db } from '../data/db'
 import { relayDb, type RelayLink } from '../data/relay-db'
-import { relayActionSchema, signedText, type RelayAction } from '../domain/relay'
-import type { Task } from '../domain/schema'
+import { relayActionSchema, signedText, type RelayAction, type RelayDeadline } from '../domain/relay'
+import type { Deadline, Task } from '../domain/schema'
+import { fold } from '../documents/text'
 
 export class RelayError extends Error {}
 
@@ -100,11 +101,19 @@ export const syncRelay = shared(async () => {
   }
 })
 
-/** Ajoute les tâches absentes. Une tâche déjà reçue n'est jamais réécrite, même modifiée depuis. */
+/** Ajoute les tâches et échéances absentes. Ce qui est déjà reçu n'est jamais réécrit, même modifié depuis. */
 async function applyActions(actions: RelayAction[]): Promise<string[]> {
   const added: string[] = []
-  await db.transaction('rw', db.tasks, async () => {
-    for (const { id, createdAt, task } of actions) {
+  await db.transaction('rw', db.tasks, db.deadlines, db.subjects, db.chapters, async () => {
+    for (const action of actions) {
+      const { id, createdAt } = action
+      if (action.type === 'creer_echeance') {
+        if (await db.deadlines.get(id)) continue
+        await db.deadlines.add({ id, createdAt, updatedAt: createdAt, ...(await linkDeadline(action.deadline)) })
+        added.push(action.deadline.title)
+        continue
+      }
+      const { task } = action
       if (await db.tasks.get(id)) continue
       const record: Task = {
         ...task, id, createdAt, updatedAt: createdAt, status: 'a_faire', completedAt: null, subjectId: null, chapterId: null, deadlineId: null,
@@ -115,4 +124,20 @@ async function applyActions(actions: RelayAction[]): Promise<string[]> {
     }
   })
   return added
+}
+
+const isSame = (a: string, b: string) => fold(a).trim() === fold(b).trim()
+
+/** Relie une échéance à la matière et aux chapitres de cet appareil. Un nom inconnu reste écrit dans les notes. */
+async function linkDeadline({ subject: subjectName, chapters: names, ...deadline }: RelayDeadline): Promise<Omit<Deadline, 'id' | 'createdAt' | 'updatedAt'>> {
+  const subject = subjectName ? (await db.subjects.toArray()).find((s) => isSame(s.name, subjectName)) : undefined
+  const chapters = (await db.chapters.toArray()).filter((c) => !subject || c.subjectId === subject.id)
+  const found = names.map((name) => ({ name, chapter: chapters.find((c) => isSame(c.title, name)) }))
+  const unknown = [...(subjectName && !subject ? [`Matière : ${subjectName}.`] : []), ...found.filter((c) => !c.chapter).map((c) => `Au programme : ${c.name}.`)]
+  return {
+    ...deadline,
+    subjectId: subject?.id ?? found.find((c) => c.chapter)?.chapter?.subjectId ?? null,
+    chapterIds: found.flatMap((c) => (c.chapter ? [c.chapter.id] : [])),
+    notes: ['Ajoutée par Claude.', deadline.notes, ...unknown].filter(Boolean).join(' '),
+  }
 }

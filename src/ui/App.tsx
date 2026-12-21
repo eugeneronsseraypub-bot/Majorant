@@ -4,10 +4,13 @@ import { HashRouter, NavLink, Route, Routes, useLocation } from 'react-router-do
 import { clearDemo } from '../data/demo'
 import { useRelayLink } from '../data/relay-db'
 import { processLibrary } from '../documents/extraction-service'
+import { AnalysisScreen } from './screens/AnalysisScreen'
 import { AssistantScreen } from './screens/AssistantScreen'
 import { ChapterScreen } from './screens/ChapterScreen'
 import { DocumentsScreen, DocumentViewer } from './screens/DocumentScreens'
 import { ErrorsScreen } from './screens/ErrorsScreen'
+import { ProposalScreen } from './screens/ProposalScreen'
+import { RecallScreen } from './screens/RecallScreen'
 import { SessionScreen } from './screens/SessionScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
 import { SkillsScreen, SubjectScreen, SubjectsScreen } from './screens/SubjectScreens'
@@ -15,6 +18,7 @@ import { TodayScreen } from './screens/TodayScreen'
 import { WeekScreen } from './screens/WeekScreen'
 import { DeadlinesScreen, TasksScreen } from './screens/WorkScreens'
 import { useRelaySync } from './relay-panels'
+import { useReminderSync } from './reminder-panel'
 import { useWorkspace, WorkspaceProvider } from './workspace'
 
 interface Tab {
@@ -51,6 +55,7 @@ function Shell() {
     void window.scrollTo(0, 0)
   }, [pathname])
   useRelaySync()
+  useReminderSync()
   // Lecture des PDF en arrière-plan : au démarrage, puis à chaque document ajouté.
   const { ws } = useWorkspace()
   const library = ws.documents.map((d) => d.id).sort().join()
@@ -72,9 +77,13 @@ function Shell() {
         <Route path="/matiere/:id" element={<SubjectScreen />} />
         <Route path="/chapitre/:id" element={<ChapterScreen />} />
         <Route path="/seance/:id" element={<SessionScreen />} />
+        <Route path="/recitation" element={<RecallScreen />} />
         <Route path="/documents" element={<DocumentsScreen />} />
         <Route path="/document/:id" element={<DocumentViewer />} />
         <Route path="/assistant" element={<AssistantScreen />} />
+        <Route path="/assistant/:thread" element={<AssistantScreen />} />
+        <Route path="/analyse" element={<AnalysisScreen />} />
+        <Route path="/proposition/:id" element={<ProposalScreen />} />
         <Route path="/reglages" element={<SettingsScreen />} />
         <Route path="*" element={<TodayScreen />} />
       </Routes>
@@ -98,7 +107,7 @@ function Navigation() {
         {tabs.map((tab) => (
           <TabLink key={tab.to} tab={tab} active={isActive(tab)} />
         ))}
-        {connected && <TabLink tab={{ to: '/assistant', label: 'Claude', icon: MessageCircle }} active={pathname === '/assistant'} desktopOnly />}
+        {connected && <TabLink tab={{ to: '/assistant', label: 'Claude', icon: MessageCircle }} active={pathname.startsWith('/assistant')} desktopOnly />}
         <TabLink tab={{ to: '/reglages', label: 'Réglages', icon: Settings }} active={pathname === '/reglages'} desktopOnly />
       </div>
     </nav>

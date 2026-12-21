@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { speakable, splitMath } from '../src/relay/math-text'
+import { plainTitle, speakable, splitMath } from '../src/relay/math-text'
 
 it('repère les formules dans la phrase et sur leur propre ligne', () => {
   expect(splitMath('On a $u_n \\le 2$, donc :\n\n$$u_{n+1} = \\sqrt{2 + u_n}$$\n\nFin.')).toEqual([
@@ -21,4 +21,12 @@ it('dit les formules avec des mots', () => {
   expect(speakable('$\\forall \\varepsilon > 0, x \\in \\mathbb{R}$')).toBe('pour tout epsilon supérieur à 0 , x appartient à R')
   expect(speakable('$\\begin{aligned} a &= b \\\\ &= c \\end{aligned}$')).toBe('a égale b , égale c')
   expect(speakable('$\\frac{1}{$ et $x^$')).not.toContain('\\')
+})
+
+it('écrit un titre lisible sans LaTeX', () => {
+  expect(plainTitle('Étudier $u_{n+1} = f(u_n)$')).toBe('Étudier uₙ₊₁ = f(uₙ)')
+  expect(plainTitle('Montrer que $x^2 \\ge \\frac{1}{n+1}$ sur $\\mathbb{R}$')).toBe('Montrer que x² ≥ 1/(n+1) sur ℝ')
+  expect(plainTitle('Limite de $\\sqrt{2 + u_n}$ quand $n \\to +\\infty$')).toBe('Limite de √(2 + uₙ) quand n → +∞')
+  expect(plainTitle('Dérivée de $e^{ax}$')).toBe('Dérivée de e^(ax)')
+  expect(plainTitle('TD 8, exercice 3')).toBe('TD 8, exercice 3')
 })

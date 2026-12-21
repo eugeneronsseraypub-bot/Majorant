@@ -1,0 +1,102 @@
+/**
+ * Une conversation par chose à faire, en plus de la conversation générale. L'identifiant
+ * se déduit de l'activité : la même tâche rouvre toujours la même conversation.
+ * Fonctions pures. Claude ne reçoit que ce que `describeThread` écrit, rien d'autre.
+ */
+import { formatLongDate, type ISODate } from '../domain/dates'
+import { deadlineKindLabels, errorCategoryLabels, knowledgeKindLabels, skillLevelLabels, taskKindLabels } from '../domain/labels'
+import type { Exercise, Knowledge, Workspace } from '../domain/schema'
+import { skillMastery } from '../pedagogy/mastery'
+import { courseOf, skillSession } from '../pedagogy/session'
+import type { WorkItem } from '../planning/engine'
+import { trainingOf } from '../planning/training'
+
+export const GENERAL = ''
+const MAX_CONTEXT = 4000
+
+export function threadOf(item: Pick<WorkItem, 'source' | 'refId' | 'skillId'>): string {
+  switch (item.source) {
+    case 'task': return `tache:${item.refId}`
+    case 'practice': return item.skillId ? `competence:${item.skillId}` : chapterThread(item.refId)
+    case 'chapter-review': return chapterThread(item.refId)
+    case 'deadline-prep': return `echeance:${item.refId}`
+    case 'error-review': return 'erreurs'
+    case 'recall': return 'recitation'
+  }
+}
+export const chapterThread = (chapterId: string) => `chapitre:${chapterId}`
+/** Un exercice se discute avec la compétence qu'il travaille. */
+export const exerciseThread = ({ skillIds, chapterId }: Pick<Exercise, 'skillIds' | 'chapterId'>) => (skillIds[0] ? `competence:${skillIds[0]}` : chapterThread(chapterId))
+
+export const threadPath = (thread: string) => (thread ? `/assistant/${encodeURIComponent(thread)}` : '/assistant')
+
+const point = (k: Knowledge) => `- ${knowledgeKindLabels[k.kind]} : ${k.title}${k.content ? `\n${k.content}` : ''}`
+
+/** Titre et contexte transmis à Claude. Null si la chose à faire n'existe plus. */
+export function describeThread(ws: Workspace, thread: string, today: ISODate): { title: string; context: string } | null {
+  const separator = thread.indexOf(':')
+  const kind = separator < 0 ? thread : thread.slice(0, separator)
+  const id = thread.slice(separator + 1)
+  const place = (chapterId: string | null, subjectId?: string | null) => {
+    const chapter = ws.chapters.find((c) => c.id === chapterId)
+    const subject = ws.subjects.find((s) => s.id === (chapter?.subjectId ?? subjectId))
+    return [subject && `Matière : ${subject.name}`, chapter && `Chapitre : ${chapter.title}`]
+  }
+  const result = (title: string, lines: (string | false | null | undefined)[]) => ({ title, context: lines.filter(Boolean).join('\n').slice(0, MAX_CONTEXT) })
+
+  switch (kind) {
+    case 'tache': {
+      const task = ws.tasks.find((t) => t.id === id)
+      if (!task) return null
+      return result(task.title, [
+        `Tâche : ${task.title} (${taskKindLabels[task.kind]}, ${task.estimatedMinutes} min prévues)`,
+        ...place(task.chapterId, task.subjectId),
+        task.dueDate && `Date limite : ${formatLongDate(task.dueDate)}`,
+        task.notes && `Notes : ${task.notes}`,
+      ])
+    }
+    case 'competence': {
+      const skill = ws.skills.find((s) => s.id === id)
+      if (!skill) return null
+      const { level, missing } = skillMastery(id, ws.attempts)
+      const { next } = skillSession(ws, skill, today)
+      const { items, linked } = courseOf(ws, skill)
+      return result(skill.label, [
+        `Compétence travaillée : ${skill.label}`,
+        ...place(skill.chapterId),
+        `Niveau prouvé : ${skillLevelLabels[level] ?? ''}. ${missing ?? ''}`,
+        next?.type === 'exercice' && `Exercice proposé maintenant : ${next.exercise.title}\n${next.exercise.statement}`,
+        linked && `Cours utile, tel qu’enregistré par l’étudiant :\n${items.map(point).join('\n')}`,
+      ])
+    }
+    case 'chapitre': {
+      const chapter = ws.chapters.find((c) => c.id === id)
+      if (!chapter) return null
+      const skills = ws.skills.filter((s) => s.chapterId === id)
+      const points = ws.knowledge.filter((k) => k.chapterId === id)
+      return result(chapter.title, [
+        ...place(id),
+        skills.length > 0 && `Compétences :\n${skills.map((s) => `- ${s.label} (${(skillLevelLabels[skillMastery(s.id, ws.attempts).level] ?? '').toLowerCase()})`).join('\n')}`,
+        points.length > 0 && `Points de cours enregistrés : ${points.map((k) => k.title).join(' ; ')}`,
+      ])
+    }
+    case 'echeance': {
+      const deadline = ws.deadlines.find((d) => d.id === id)
+      if (!deadline) return null
+      return result(deadline.title, [
+        `Échéance : ${deadline.title} (${deadlineKindLabels[deadline.kind]}), ${formatLongDate(deadline.date)}`,
+        ...place(null, deadline.subjectId),
+        deadline.chapterIds.length > 0 && `Au programme : ${ws.chapters.filter((c) => deadline.chapterIds.includes(c.id)).map((c) => c.title).join(', ')}`,
+        deadline.notes && `Notes : ${deadline.notes}`,
+      ])
+    }
+    case 'erreurs': {
+      const due = ws.errors.filter((e) => e.nextReviewOn !== null && e.nextReviewOn <= today)
+      return result('Carnet d’erreurs', ['Erreurs à revoir aujourd’hui :', ...due.map((e) => `- ${errorCategoryLabels[e.category]} : ${e.description}${e.correction ? ` Correction : ${e.correction}` : ''}`)])
+    }
+    case 'recitation':
+      return result('Récitation', ['Points de cours à réciter aujourd’hui :', ...trainingOf(ws, today, () => 0).recall.map(point)])
+    default:
+      return null
+  }
+}

@@ -46,14 +46,19 @@ export function minutesOfDay(date: Date): number {
   return date.getHours() * 60 + date.getMinutes()
 }
 
-function format(iso: ISODate, options: Intl.DateTimeFormatOptions): string {
-  return new Intl.DateTimeFormat('fr-FR', { ...options, timeZone: 'UTC' }).format(toUTC(iso))
+// Créer un formateur coûte bien plus cher que s'en servir : le plan du jour écrit des centaines de dates.
+const formatter = (options: Intl.DateTimeFormatOptions) => {
+  const { format } = new Intl.DateTimeFormat('fr-FR', { ...options, timeZone: 'UTC' })
+  return (iso: ISODate) => format(toUTC(iso))
 }
+const longDate = formatter({ weekday: 'long', day: 'numeric', month: 'long' })
+const shortDate = formatter({ day: 'numeric', month: 'short' })
+const weekdayName = formatter({ weekday: 'long' })
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
-export const formatLongDate = (iso: ISODate) => capitalize(format(iso, { weekday: 'long', day: 'numeric', month: 'long' }))
-export const formatShortDate = (iso: ISODate) => format(iso, { day: 'numeric', month: 'short' })
+export const formatLongDate = (iso: ISODate) => capitalize(longDate(iso))
+export const formatShortDate = (iso: ISODate) => shortDate(iso)
 
 /** « Aujourd'hui », « Demain », « Jeudi », « 12 janv. », « En retard de 2 j ». */
 export function formatDueDate(iso: ISODate, today: ISODate): string {
@@ -61,7 +66,7 @@ export function formatDueDate(iso: ISODate, today: ISODate): string {
   if (days < 0) return `En retard de ${-days} j`
   if (days === 0) return 'Aujourd’hui'
   if (days === 1) return 'Demain'
-  if (days < 7) return capitalize(format(iso, { weekday: 'long' }))
+  if (days < 7) return capitalize(weekdayName(iso))
   return formatShortDate(iso)
 }
 

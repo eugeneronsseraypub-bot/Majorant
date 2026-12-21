@@ -43,6 +43,9 @@ export default defineConfig({
         // Tout est mis en cache, ressources PDF.js comprises : l'app doit marcher hors ligne.
         globPatterns: ['**/*.{js,mjs,css,html,png,wasm,bcmap,pfb,ttf,woff2,icc}'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+        // Notification du soir : gestionnaires ajoutés au service worker, voir public/notifications.js.
+        importScripts: ['notifications.js'],
+        globIgnores: ['notifications.js'],
       },
     }),
   ],

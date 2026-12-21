@@ -8,7 +8,7 @@ import { stageLabels } from '../domain/labels'
 import { exerciseStages, type Attempt, type AttemptStage, type Exercise, type Knowledge, type Skill, type Workspace } from '../domain/schema'
 import { fits, pick, triedOn, type Recommendation } from './choice'
 import { correctionStep, openCycles, type ErrorCycle } from './error-cycle'
-import { attemptsForSkill, isProof, isRecallable, knowledgeState, MAX_LEVEL, skillMastery, STAGE_RANK, type SkillMastery } from './mastery'
+import { attemptsForSkill, attemptsOn, isProof, isRecallable, knowledgeState, MAX_LEVEL, skillMastery, STAGE_RANK, type SkillMastery } from './mastery'
 
 export const SESSION_STEPS = 1 + exerciseStages.length
 /** Au-delà, insister fatigue sans apprendre. */
@@ -139,7 +139,7 @@ export function skillSession(ws: Workspace, skill: Skill, today: ISODate): Skill
     mastery,
     steps,
     errors,
-    done: ws.attempts.filter((a) => a.date === today && (a.targetType === 'exercice' ? a.skillIds.includes(skill.id) : course.has(a.targetId))),
+    done: [...mastery.attempts, ...[...course].flatMap((id) => attemptsOn(id, ws.attempts))].filter((a) => a.date === today).sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
     pause,
     next: allowed[0] ?? null,
   }
