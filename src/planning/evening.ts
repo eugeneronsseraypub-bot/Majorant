@@ -39,13 +39,21 @@ export function eveningMessage(ws: Workspace, plan: DayPlan, date: ISODate): Eve
   return { date, title: planned ? `Ce soir : ${formatMinutes(plan.plannedMinutes)} de travail` : 'Ce soir, si tu veux avancer', text: lines.join('\n') }
 }
 
-/** Messages des prochains soirs, calculés à l'heure d'envoi, comme si rien n'était fait d'ici là. */
+/** Le soir même, l'application vient d'être ouverte. Ensuite, elle ignore ce qui a été fait. */
+const outdated = (days: number) => (days === 0 ? null : `Programme calculé ${days === 1 ? 'hier' : `il y a ${days} jours`} : ouvre Majorant pour noter ce que tu as déjà fait.`)
+
+/**
+ * Messages des prochains soirs, calculés à l'heure d'envoi, comme si rien n'était fait d'ici là.
+ * Chaque ouverture de l'application les remplace : un message d'un autre jour que le premier
+ * ne part que si elle est restée fermée, et il le dit.
+ */
 export function eveningMessages(ws: Workspace, now: Date, time: string): EveningMessage[] {
   const today = toISODate(now)
   const [hours = 18, minutes = 0] = time.split(':').map(Number)
-  return Array.from({ length: EVENING_DAYS }, (_, i) => addDays(today, i)).flatMap((date) => {
+  return Array.from({ length: EVENING_DAYS }, (_, i) => addDays(today, i)).flatMap((date, i) => {
     const [year = 0, month = 1, day = 1] = date.split('-').map(Number)
     const at = new Date(year, month - 1, day, hours, minutes)
-    return at < now ? [] : [eveningMessage(ws, buildDayPlan(ws, at), date)].filter((m) => m !== null)
+    const message = at < now ? null : eveningMessage(ws, buildDayPlan(ws, at), date)
+    return message ? [{ ...message, text: [message.text, outdated(i)].filter(Boolean).join('\n') }] : []
   })
 }

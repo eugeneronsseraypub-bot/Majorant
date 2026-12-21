@@ -1,8 +1,8 @@
 # Bibliothèque documentaire : état réel
 
-21 décembre 2026, schéma de données version 3. Cette page remplace l'audit du même jour (version 2), qui concluait : « Majorant range et affiche les PDF, il n'en lit pas le contenu. » Les étapes D1, D2 et D3 proposées alors sont développées, et D5 est préparée.
+21 décembre 2026, écrit pour le schéma de données version 3. Cette page remplace l'audit du même jour (version 2), qui concluait : « Majorant range et affiche les PDF, il n'en lit pas le contenu. » Les étapes D1, D2 et D3 proposées alors sont développées, et D5 est préparée.
 
-**Conclusion : Majorant lit désormais le texte des PDF qui en contiennent, page par page, et le retrouve. Il ne lit ni les scans, ni les schémas, et mal les formules. Aucune IA n'est branchée : aucune ne consulte donc les documents.**
+**Conclusion : Majorant lit désormais le texte des PDF qui en contiennent, page par page, et le retrouve. Il ne lit ni les scans, ni les schémas, et mal les formules. Claude ne consulte pas la bibliothèque : il ne reçoit que les pages que l'étudiant choisit de faire analyser, sous forme d'images.**
 
 ## Résultat par point
 
@@ -45,7 +45,7 @@
 
 ### D5. Préparation pour l'IA
 - `findPassages` renvoie des passages avec document, page et origine ; `toContextBlocks` les met au format attendu par `AIProvider`.
-- Rien n'appelle ces fonctions dans l'interface et aucun fournisseur n'est livré.
+- Rien n'appelle encore ces fonctions dans l'interface. L'analyse d'un cours passe par un autre chemin : les pages choisies partent en images par le relais (ARCHITECTURE.md, « Relais »).
 
 ## Mesures
 

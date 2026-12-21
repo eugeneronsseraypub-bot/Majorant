@@ -14,7 +14,7 @@ import { strFromU8, strToU8 } from 'fflate'
 import { z } from 'zod'
 import { linkedTables, repairReferences } from '../data/commands'
 import { db, entityTables, SCHEMA_VERSION, type EntityTableName } from '../data/db'
-import { upgradeDocumentToV3, upgradeErrorToV4, upgradeSkillToV4 } from '../data/migrations'
+import { upgradeDocumentToV3, upgradeErrorToV4, upgradeSkillToV4, upgradeSourcedToV5 } from '../data/migrations'
 import { updateSettings } from '../data/repositories'
 import { readDocumentFile } from '../documents/document-service'
 import { fingerprint, sameBytes } from '../documents/fingerprint'
@@ -36,6 +36,7 @@ import {
   type DocumentFile,
   type Entity,
 } from '../domain/schema'
+import { completeDocument, redirect, sameContent } from './merge'
 import { MAX_ZIP_BYTES, openZip, ZipWriter, type ZipEntries } from './zip'
 
 const FORMAT_VERSION = 1
@@ -74,6 +75,10 @@ function upgradeData(data: Record<string, unknown>, from: number): Record<string
   const { skills, errors, attempts } = current
   if (from < 4 && Array.isArray(skills) && Array.isArray(errors) && Array.isArray(attempts)) {
     current = { ...current, skills: skills.map(upgradeSkillToV4), errors: errors.map((e) => upgradeErrorToV4(e, attempts, skills)) }
+  }
+  const { knowledge, exercises } = current
+  if (from < 5 && Array.isArray(knowledge) && Array.isArray(exercises)) {
+    current = { ...current, knowledge: knowledge.map(upgradeSourcedToV5), exercises: exercises.map(upgradeSourcedToV5) }
   }
   return current
 }
@@ -179,13 +184,18 @@ export async function readBackup(file: Blob): Promise<Backup> {
 /**
  * « remplacer » : l'appareil devient identique à la sauvegarde.
  * « fusionner » : on ajoute ce qui manque et, en cas de doublon, on garde la version
- * modifiée le plus récemment. Un élément supprimé d'un seul côté réapparaît.
+ * modifiée le plus récemment. Un élément supprimé d'un seul côté réapparaît. Une matière ou
+ * un chapitre de même nom, ou un PDF identique, n'est pas ajouté une seconde fois.
  *
  * Une sauvegarde sans documents ne touche jamais aux PDF déjà présents.
  */
 export async function restoreBackup(backup: Backup, mode: RestoreMode): Promise<void> {
   const { includesDocuments } = backup.manifest
   const names = entityTables.filter((name) => name !== 'documents' || includesDocuments)
+  const alias =
+    mode === 'fusionner'
+      ? sameContent(backup.data, { subjects: await db.subjects.toArray(), chapters: await db.chapters.toArray(), documents: await db.documents.toArray() })
+      : new Map<string, string>()
 
   // Les nouveaux PDF sont déposés un par un avant le changement : tant qu'aucune fiche ne
   // les désigne, ils sont invisibles. En cas d'échec, ils sont retirés.
@@ -193,7 +203,10 @@ export async function restoreBackup(backup: Backup, mode: RestoreMode): Promise<
   const added: string[] = []
   const changed: DocumentFile[] = []
   try {
-    for (const [id, read] of backup.files) {
+    for (const [savedId, read] of backup.files) {
+      const id = alias.get(savedId) ?? savedId
+      // Même empreinte : le PDF déjà présent est identique.
+      if (alias.has(savedId) && present.has(id)) continue
       const data = await read()
       if (!present.has(id)) {
         await db.documentFiles.add({ id, data })
@@ -210,8 +223,15 @@ export async function restoreBackup(backup: Backup, mode: RestoreMode): Promise<
           await table.clear()
           await table.bulkAdd(incoming)
         } else {
-          const local = await table.bulkGet(incoming.map((r) => r.id))
-          await table.bulkPut(incoming.filter((r, i) => !local[i] || r.updatedAt > local[i].updatedAt))
+          const records = incoming.filter((r) => !alias.has(r.id)).map((r) => redirect(r, alias))
+          const local = await table.bulkGet(records.map((r) => r.id))
+          await table.bulkPut(records.filter((r, i) => !local[i] || r.updatedAt > local[i].updatedAt))
+        }
+      }
+      if (includesDocuments) {
+        for (const document of backup.data.documents) {
+          const twin = alias.has(document.id) ? await db.documents.get(alias.get(document.id)!) : undefined
+          if (twin) await db.documents.put(completeDocument(twin, redirect(document, alias), new Date().toISOString()))
         }
       }
       if (includesDocuments && mode === 'remplacer') {

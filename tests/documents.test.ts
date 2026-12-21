@@ -59,6 +59,48 @@ describe('conservation des originaux', () => {
     expect(await read(distant.id)).toEqual(bytes(1))
     expect(await read(local.id)).toEqual(bytes(2))
   })
+  it('réunit matière, chapitre et PDF identiques au lieu de les doubler', async () => {
+    // Sauvegarde préparée ailleurs : autres identifiants, classement complet.
+    await db.subjects.add(subject({ id: 's-zip', name: 'Mathématiques' }))
+    await db.chapters.bulkAdd([chapter({ id: 'c-zip', subjectId: 's-zip', title: 'Suites numériques' }), chapter({ id: 'n-zip', subjectId: 's-zip', title: 'Dérivabilité' })])
+    await db.knowledge.add(knowledge({ id: 'k-zip', chapterId: 'c-zip' }))
+    const known = await add(bytes(1), null)
+    const fresh = await add(bytes(2), null)
+    await documents.update(known.id, { subjectId: 's-zip', chapterIds: ['c-zip', 'n-zip'], origin: 'professeur', kind: 'td' })
+    await documents.update(fresh.id, { subjectId: 's-zip', chapterIds: ['c-zip'] })
+    const backup = await createBackup({ includeDocuments: true })
+    await deleteAllData()
+
+    // Sur l'appareil : même matière et même PDF, ajoutés à la main.
+    await db.subjects.bulkAdd([subject({ id: 'demo', name: 'Mathématiques', demo: true }), subject({ id: 's', name: 'mathematiques' })])
+    await db.chapters.add(chapter({ id: 'c1', subjectId: 's', title: 'Suites  numériques', notes: 'À moi' }))
+    const mine = await add(bytes(1), null, 'Mon nom.pdf')
+    for (let i = 0; i < 2; i++) {
+      await restoreBackup(await readBackup(backup), 'fusionner')
+      const ws = await loadWorkspace()
+      expect(ws.subjects.map((s) => s.id).sort()).toEqual(['demo', 's'])
+      expect(ws.chapters.map((c) => [c.id, c.subjectId]).sort()).toEqual([['c1', 's'], ['n-zip', 's']])
+      expect(ws.chapters.find((c) => c.id === 'c1')!.notes).toBe('À moi')
+      expect(ws.knowledge.map((k) => k.chapterId)).toEqual(['c1'])
+      expect(ws.documents).toHaveLength(2)
+      expect(ws.documents.find((d) => d.id === mine.id)).toMatchObject({ name: 'Mon nom', kind: 'cours', subjectId: 's', chapterIds: ['c1', 'n-zip'], origin: 'professeur' })
+      expect(ws.documents.find((d) => d.id === fresh.id)).toMatchObject({ subjectId: 's', chapterIds: ['c1'] })
+    }
+    expect((await db.documentFiles.toCollection().primaryKeys()).sort()).toEqual([mine.id, fresh.id].sort())
+    expect(await read(mine.id)).toEqual(bytes(1))
+    expect(findDuplicates((await loadWorkspace()).documents)).toEqual([])
+  })
+  it('rend son PDF à une fiche qui l’avait perdu', async () => {
+    await add(bytes(1))
+    const backup = await createBackup({ includeDocuments: true })
+    await deleteAllData()
+    const mine = await add(bytes(1))
+    await db.documentFiles.clear()
+    await restoreBackup(await readBackup(backup), 'fusionner')
+    expect(await documentsWithoutFile()).toEqual([])
+    expect(await read(mine.id)).toEqual(bytes(1))
+    expect(await db.documents.count()).toBe(1)
+  })
   it('refuse une sauvegarde à laquelle il manque un PDF, sans toucher à l’existant', async () => {
     const meta = await add(bytes())
     const entries = unzipSync(new Uint8Array(await (await createBackup({ includeDocuments: true })).arrayBuffer()))

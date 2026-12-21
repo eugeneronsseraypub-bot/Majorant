@@ -21,6 +21,24 @@ export interface AnalysisInput {
 
 export const pageCount = ({ pdfs, photos }: Pick<AnalysisInput, 'pdfs' | 'photos'>) => photos.length + pdfs.reduce((sum, { from, to }) => sum + Math.max(0, to - from + 1), 0)
 
+const usefulness = (d: DocumentMeta) => (d.kind === 'cours' ? 0 : d.kind === 'td' ? 1 : 2)
+/** Le cours, puis le TD, puis le reste. */
+export const byUsefulness = (a: DocumentMeta, b: DocumentMeta) => usefulness(a) - usefulness(b)
+
+/** Pages proposées d'office : le cours et le TD du chapitre, s'ils n'ont pas déjà été analysés et tiennent dans un envoi. */
+export function suggestedPages(ws: Pick<Workspace, 'documents' | 'knowledge' | 'exercises'>, chapterId: string): PdfPages[] {
+  const done = new Set([...ws.knowledge, ...ws.exercises].filter((item) => item.chapterId === chapterId && item.transcribed).map((item) => item.documentId))
+  const chosen: PdfPages[] = []
+  let left = MAX_PAGES
+  for (const document of ws.documents.filter((d) => d.chapterIds.includes(chapterId) && usefulness(d) < 2 && !done.has(d.id)).sort(byUsefulness)) {
+    // Un document trop long pour un premier envoi commence par ses premières pages.
+    if (document.pageCount > left && chosen.length > 0) continue
+    chosen.push({ document, from: 1, to: Math.min(document.pageCount, left) })
+    left = Math.max(0, left - document.pageCount)
+  }
+  return chosen
+}
+
 const listed = (names: string[]) => (names.length > 0 ? names.map((name) => `- ${name}`).join('\n') : '- rien')
 
 /** Ce que Claude doit savoir pour ne rien relever deux fois et citer la bonne page. */

@@ -1,4 +1,5 @@
 /** Analyse d'un cours, conversations par tâche et échéances : du geste de l'étudiant au programme du soir. */
+import { contentOrigin } from '../src/domain/labels'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Env } from '../relais/src/common'
 import worker from '../relais/src/index'
@@ -8,9 +9,10 @@ import { db } from '../src/data/db'
 import { relayDb } from '../src/data/relay-db'
 import { chapters, loadWorkspace, skills, tasks } from '../src/data/repositories'
 import type { RelayProposal } from '../src/domain/relay'
+import type { Workspace } from '../src/domain/schema'
 import { addProposal } from '../src/pedagogy/proposal-service'
 import { chapterPaces, trainingOf } from '../src/planning/training'
-import { analysisContext } from '../src/relay/analysis-service'
+import { analysisContext, suggestedPages } from '../src/relay/analysis-service'
 import { clearChat, deliver, LATE_AFTER_MS, LATE_ANALYSIS_MS, needsRetry, receiveAnswers, sendQuestion } from '../src/relay/chat-service'
 import { connectRelay, disconnectRelay, syncRelay } from '../src/relay/relay-service'
 import { chapterThread, describeThread, exerciseThread, threadOf } from '../src/relay/threads'
@@ -81,12 +83,14 @@ describe('analyse d’un cours', () => {
     const everything = { knowledge: ['c1'], skills: ['k1'], exercises: [0, 1] }
     expect(await addProposal(owner, proposal, sources, everything)).toEqual({ knowledge: 1, skills: 1, exercises: 2 })
     const ws = await loadWorkspace()
-    expect(ws.knowledge).toMatchObject([{ title: 'Limite monotone', origin: 'genere', documentId: 'doc', page: 3 }])
+    expect(ws.knowledge).toMatchObject([{ title: 'Limite monotone', origin: 'genere', transcribed: true, documentId: 'doc', page: 3 }])
     expect(ws.skills).toMatchObject([{ knowledgeIds: [ws.knowledge[0]!.id], level: 0 }])
     expect(ws.exercises).toMatchObject([
-      { title: 'TD 8, exercice 1', origin: 'genere', documentId: null, page: null, targetMinutes: 15, skillIds: [ws.skills[0]!.id] },
+      { title: 'TD 8, exercice 1', origin: 'genere', transcribed: true, documentId: null, page: null, targetMinutes: 15, skillIds: [ws.skills[0]!.id] },
       { title: 'Suite récurrente', origin: 'genere', documentId: null },
     ])
+    // Une photo ne laisse pas de renvoi, mais ce qui en vient ne se confond pas avec ce que Claude a écrit.
+    expect(ws.exercises.map(contentOrigin)).toEqual(['Relevé par Claude, à vérifier', 'Généré, à vérifier'])
     // Le chapitre entre dans le programme, sans qu'aucune compétence ne soit déclarée acquise.
     expect(ws.chapters[0]!.status).toBe('en_cours')
     expect(chapterPaces(ws, today)).toMatchObject([{ skills: 1, solid: 0, remaining: 2, blocked: [] }])
@@ -223,4 +227,15 @@ describe('échéances ajoutées par Claude', () => {
     expect(chapterPaces(ws, today)[0]!.exam?.title).toBe('DS n°4')
     expect((await relayDb.link.get('app'))!.unseen).toEqual(['DS n°4'])
   })
+})
+
+it('propose d’office le cours puis le TD du chapitre, sans dépasser un envoi', () => {
+  const doc = (id: string, kind: 'cours' | 'td' | 'dm', pageCount: number) => document({ id, kind, pageCount, chapterIds: ['c'] })
+  const pages = (documents: ReturnType<typeof doc>[], v: Partial<Workspace> = {}) => suggestedPages(workspace({ documents, ...v }), 'c').map((p) => [p.document.id, p.from, p.to])
+  const [td, cours, dm] = [doc('td', 'td', 2), doc('cours', 'cours', 10), doc('dm', 'dm', 1)]
+  expect(pages([td, dm, cours, document({ id: 'ailleurs', chapterIds: ['autre'] })])).toEqual([['cours', 1, 10], ['td', 1, 2]])
+  expect(pages([doc('long', 'cours', 34), td])).toEqual([['long', 1, 20]])
+  expect(pages([doc('long', 'cours', 19), td])).toEqual([['long', 1, 19]])
+  // Déjà analysé : il ne repart pas sans qu'on le demande.
+  expect(pages([cours, td], { knowledge: [knowledge({ documentId: 'cours', page: 1, origin: 'genere', transcribed: true })] })).toEqual([['td', 1, 2]])
 })

@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useRelayLink } from '../data/relay-db'
 import { formatMinutes, formatShortDate } from '../domain/dates'
-import { attemptResultLabels, autonomyLabels, errorCategoryCriteria, errorCategoryLabels, knowledgeKindLabels, originLabels, skillLevelLabels, stageLabels, writingLabels } from '../domain/labels'
+import { attemptResultLabels, autonomyLabels, contentOrigin, errorCategoryCriteria, errorCategoryLabels, knowledgeKindLabels, skillLevelLabels, stageLabels, writingLabels } from '../domain/labels'
 import { attemptResults, autonomyLevels, errorCategories, writingLevels, type Attempt, type Exercise, type Knowledge, type Skill } from '../domain/schema'
 import { isRecallable, isSlow, knowledgeState, knowledgeStateLabels, skillMastery } from '../pedagogy/mastery'
 import { VERIFY_AFTER_DAYS } from '../pedagogy/error-cycle'
@@ -19,12 +19,16 @@ import { FormSheet, Sheet } from './components/Sheet'
 import { useWorkspace } from './workspace'
 
 /** Origine et lien vers la page du PDF. Un contenu généré est toujours signalé. */
-function SourceLine({ item }: { item: Pick<Knowledge, 'origin' | 'documentId' | 'page'> }) {
+function SourceLine({ item }: { item: Pick<Knowledge, 'origin' | 'documentId' | 'page' | 'transcribed'> }) {
   const { ws } = useWorkspace()
   const document = ws.documents.find((d) => d.id === item.documentId)
   return (
     <>
-      {item.origin === 'genere' && <Notice>Contenu généré : compare-le à ton cours avant de t’y fier.</Notice>}
+      {item.origin === 'genere' && (
+        <Notice>
+          {!item.transcribed ? 'Contenu généré : compare-le à ton cours avant de t’y fier.' : document ? 'Relevé par Claude dans ce document : compare avec la page.' : 'Relevé par Claude dans une photo de ton cours : compare avec l’original.'}
+        </Notice>
+      )}
       {document && (
         <Link
           to={`/document/${document.id}${item.page ? `?page=${item.page}` : ''}`}
@@ -63,7 +67,7 @@ export function RecallBody({ item, onDone }: { item: Knowledge; onDone?: () => v
             items={[
               knowledgeKindLabels[item.kind],
               recallable && knowledgeStateLabels[knowledgeState(item.id, ws.attempts)],
-              originLabels[item.origin],
+              contentOrigin(item),
               history.length > 0 && `Dernier essai : ${formatShortDate(history.at(-1)!.date)}`,
             ]}
           />
@@ -136,7 +140,7 @@ export function ExerciseSheet({ exercise, onEdit, onClose }: { exercise: Exercis
     <FormSheet title="Exercice" onClose={onClose} onSubmit={save}>
       <div>
         <h3 className="text-xl font-bold break-words">{exercise.title}</h3>
-        <Meta items={[stageLabels[exercise.stage], exercise.targetMinutes && `${formatMinutes(exercise.targetMinutes)} visées`, originLabels[exercise.origin]]} />
+        <Meta items={[stageLabels[exercise.stage], exercise.targetMinutes && `${formatMinutes(exercise.targetMinutes)} visées`, contentOrigin(exercise)]} />
       </div>
       {skills.length > 0 ? (
         <ul className="list-disc space-y-1 pl-5 text-[15px]">

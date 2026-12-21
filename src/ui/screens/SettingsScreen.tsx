@@ -212,7 +212,7 @@ function RestoreSheet({ backup, onClose, onRestore }: { backup: Backup; onClose:
         {content.join(', ')}.{!manifest.includesDocuments && ' Les PDF n’y figurent pas : ceux de cet appareil seront conservés.'}
       </p>
       <Button variant="primary" className="w-full" onClick={() => onRestore('fusionner')}>Fusionner avec cet appareil</Button>
-      <p className="mt-1.5 mb-5 text-sm text-muted">Ajoute ce qui manque et garde la version la plus récente de chaque élément. Un élément supprimé ici peut réapparaître.</p>
+      <p className="mt-1.5 mb-5 text-sm text-muted">Ajoute ce qui manque et garde la version la plus récente de chaque élément. Matières et chapitres de même nom sont réunis, un PDF déjà présent n’est pas recopié. Un élément supprimé ici peut réapparaître.</p>
       <ConfirmButton className="w-full" label="Remplacer les données de cet appareil" confirmLabel="Remplacer définitivement ?" onConfirm={() => onRestore('remplacer')} />
       <p className="mt-1.5 text-sm text-muted">Les données actuelles sont perdues si elles ne figurent pas dans la sauvegarde.</p>
     </Sheet>

@@ -161,4 +161,10 @@ describe('message du soir', () => {
     expect(eveningMessages(ws, new Date(`${today}T19:00:00`), '18:30')[0]!.date).toBe(addDays(today, 1))
     expect(eveningMessages(workspace(), new Date(`${today}T12:00:00`), '18:30')).toEqual([])
   })
+  it('avoue, les soirs suivants, qu’elle ignore ce qui a été fait depuis', () => {
+    const [first, second, third] = eveningMessages(ws, new Date(`${today}T12:00:00`), '18:30')
+    expect(first!.text).not.toContain('calculé')
+    expect(second!.text).toMatch(/\nProgramme calculé hier : ouvre Majorant pour noter ce que tu as déjà fait\.$/)
+    expect(third!.text).toContain('Programme calculé il y a 2 jours')
+  })
 })

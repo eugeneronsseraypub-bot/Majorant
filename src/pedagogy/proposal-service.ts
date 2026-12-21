@@ -36,9 +36,12 @@ export async function addProposal(chapter: Chapter, proposal: RelayProposal, sou
   }
   await db.transaction('rw', db.knowledge, db.skills, db.exercises, db.documents, async () => {
     const documents = new Set(await db.documents.toCollection().primaryKeys())
-    const origin = (sent: number | null): Pick<Knowledge, 'origin' | 'documentId' | 'page'> => {
+    const origin = (sent: number | null): Pick<Knowledge, 'origin' | 'documentId' | 'page' | 'transcribed'> => {
       const source = sent === null ? undefined : sources[sent - 1]
-      return source?.documentId && documents.has(source.documentId) ? { origin: 'genere', documentId: source.documentId, page: source.page } : { origin: 'genere', documentId: null, page: null }
+      if (!source) return { origin: 'genere', documentId: null, page: null }
+      // Une photo n'est pas gardée : le contenu reste marqué comme relevé, sans renvoi.
+      const linked = source.documentId !== null && documents.has(source.documentId)
+      return { origin: 'genere', transcribed: true, documentId: linked ? source.documentId : null, page: linked ? source.page : null }
     }
     const [points, skills, exercises] = await Promise.all([
       db.knowledge.where('chapterId').equals(chapter.id).toArray(),

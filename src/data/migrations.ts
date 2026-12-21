@@ -22,3 +22,7 @@ export function upgradeErrorToV4(error: StoredRecord, attempts: StoredRecord[], 
   const skillIds = ((origin?.skillIds as unknown[] | undefined) ?? []).filter((id) => known.has(id))
   return { skillIds, stage: origin && origin.stage !== 'theorie' ? origin.stage : null, ...error }
 }
+
+/** Version 5 : un contenu généré qui renvoie à une page y a été relevé ; sans page, on ne peut pas le savoir. */
+export const upgradeSourcedToV5 = (record: StoredRecord): StoredRecord =>
+  record.origin === 'genere' && typeof record.documentId === 'string' ? { transcribed: true, ...record } : record

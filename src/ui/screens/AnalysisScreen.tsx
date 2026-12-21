@@ -1,6 +1,6 @@
 /** Choix des pages de cours et de TD à faire analyser par Claude pour un chapitre. */
 import { ImagePlus, X } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { mergeLinks } from '../../data/commands'
 import { useRelayLink } from '../../data/relay-db'
@@ -9,13 +9,15 @@ import { importDocument, type PendingPdf } from '../../documents/document-servic
 import { documentKindLabels } from '../../domain/labels'
 import { MAX_PAGES } from '../../domain/relay'
 import type { Chapter, DocumentMeta } from '../../domain/schema'
-import { pageCount, startAnalysis, type PdfPages } from '../../relay/analysis-service'
+import { byUsefulness, pageCount, startAnalysis, suggestedPages, type PdfPages } from '../../relay/analysis-service'
 import { preparePhoto } from '../../relay/photo'
 import { chapterThread, threadPath } from '../../relay/threads'
 import { Field, FieldRow, SubjectChapterFields, TextArea, TextField } from '../components/fields'
 import { PdfPicker } from '../components/pdf'
-import { Button, ButtonLink, Card, Empty, Meta, Notice, Page, Section } from '../components/primitives'
+import { Button, ButtonLink, Card, Empty, FoldedSection, Meta, Notice, Page, Section } from '../components/primitives'
 import { useWorkspace } from '../workspace'
+
+type Ranges = Map<string, Omit<PdfPages, 'document'>>
 
 export function AnalysisScreen() {
   const { ws, today, chapter } = useWorkspace()
@@ -24,7 +26,10 @@ export function AnalysisScreen() {
   const initial = chapter((useLocation().state as { chapterId?: string } | null)?.chapterId ?? null)
   const [target, setTarget] = useState({ subjectId: initial?.subjectId ?? null, chapterId: initial?.id ?? null })
   const [newTitle, setNewTitle] = useState('')
-  const [ranges, setRanges] = useState<Map<string, Omit<PdfPages, 'document'>>>(new Map())
+  /** null tant que l'étudiant n'a rien changé : le cours et le TD du chapitre sont alors proposés. */
+  const [edited, setEdited] = useState<Ranges | null>(null)
+  const suggested = useMemo<Ranges>(() => new Map(target.chapterId ? suggestedPages(ws, target.chapterId).map(({ document, from, to }) => [document.id, { from, to }]) : []), [ws, target.chapterId])
+  const ranges = edited ?? suggested
   const [photos, setPhotos] = useState<string[]>([])
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState('')
@@ -33,7 +38,9 @@ export function AnalysisScreen() {
   const inChapter = (d: DocumentMeta) => target.chapterId !== null && d.chapterIds.includes(target.chapterId)
   const listed = ws.documents
     .filter((d) => ranges.has(d.id) || inChapter(d) || (target.subjectId !== null && d.subjectId === target.subjectId))
-    .sort((a, b) => Number(inChapter(b)) - Number(inChapter(a)))
+    .sort((a, b) => Number(inChapter(b)) - Number(inChapter(a)) || byUsefulness(a, b))
+  const main = listed.filter((d) => ranges.has(d.id) || inChapter(d))
+  const others = listed.filter((d) => !main.includes(d))
   const pdfs = listed.flatMap((document) => {
     const range = ranges.get(document.id)
     return range ? [{ document, ...range }] : []
@@ -53,8 +60,8 @@ export function AnalysisScreen() {
     }
   }
   const choose = (document: DocumentMeta, range: Omit<PdfPages, 'document'> | null) =>
-    setRanges((current) => {
-      const next = new Map(current)
+    setEdited((current) => {
+      const next = new Map(current ?? suggested)
       if (range) next.set(document.id, range)
       else next.delete(document.id)
       return next
@@ -73,6 +80,14 @@ export function AnalysisScreen() {
       for (const file of files.slice(0, Math.max(0, MAX_PAGES - total))) added.push(await preparePhoto(file))
       setPhotos((current) => [...current, ...added])
     }, 'Une photo n’a pas pu être lue. Réessaie avec une autre.')
+
+  const documentRows = (documents: DocumentMeta[]) => (
+    <ul className="divide-y divide-line overflow-hidden rounded-2xl bg-surface">
+      {documents.map((d) => (
+        <DocumentRow key={d.id} document={d} range={ranges.get(d.id) ?? null} onChange={(range) => choose(d, range)} onSelect={() => choose(d, firstPages(d))} />
+      ))}
+    </ul>
+  )
 
   const send = () =>
     run('Préparation des pages…', async () => {
@@ -114,13 +129,7 @@ export function AnalysisScreen() {
       </Section>
 
       <Section title="Pages" aside={<span className={total > MAX_PAGES ? 'font-medium text-danger' : ''}>{total} sur {MAX_PAGES}</span>}>
-        {listed.length > 0 && (
-          <ul className="mb-3 divide-y divide-line overflow-hidden rounded-2xl bg-surface">
-            {listed.map((d) => (
-              <DocumentRow key={d.id} document={d} range={ranges.get(d.id) ?? null} onChange={(range) => choose(d, range)} onSelect={() => choose(d, firstPages(d))} />
-            ))}
-          </ul>
-        )}
+        {main.length > 0 && <div className="mb-3">{documentRows(main)}</div>}
         {photos.length > 0 && (
           <ul className="mb-3 flex flex-wrap gap-2">
             {photos.map((photo, i) => (
@@ -153,6 +162,7 @@ export function AnalysisScreen() {
           </label>
         </div>
       </Section>
+      {others.length > 0 && <FoldedSection title={`Autres documents de la matière (${others.length})`}>{documentRows(others)}</FoldedSection>}
 
       <div className="space-y-4">
         <TextArea label="Précision (facultatif)" value={note} onChange={setNote} rows={2} hint="Par exemple : la partie 4 n’a pas été traitée." />

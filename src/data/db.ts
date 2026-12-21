@@ -16,13 +16,13 @@ import type {
   Subject,
   Task,
 } from '../domain/schema'
-import { upgradeDocumentToV3, upgradeErrorToV4, upgradeSkillToV4 } from './migrations'
+import { upgradeDocumentToV3, upgradeErrorToV4, upgradeSkillToV4, upgradeSourcedToV5 } from './migrations'
 
 /**
  * Version du schéma de données, enregistrée dans chaque sauvegarde.
  * Toute évolution ajoute un bloc `this.version(n)` : ne jamais modifier un bloc publié.
  */
-export const SCHEMA_VERSION = 4
+export const SCHEMA_VERSION = 5
 
 export class MajorantDatabase extends Dexie {
   subjects!: Table<Subject, string>
@@ -88,6 +88,16 @@ export class MajorantDatabase extends Dexie {
         await tx.table('errors').toCollection().modify((record, ref) => {
           ref.value = upgradeErrorToV4(record, attempts, skills)
         })
+      })
+    // Contenus générés : ce qui vient d'une page se distingue de ce que Claude a écrit. Ajout seul.
+    this.version(5)
+      .stores({})
+      .upgrade(async (tx) => {
+        for (const name of ['knowledge', 'exercises']) {
+          await tx.table(name).toCollection().modify((record, ref) => {
+            ref.value = upgradeSourcedToV5(record)
+          })
+        }
       })
   }
 }

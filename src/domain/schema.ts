@@ -117,6 +117,8 @@ const sourced = entity.extend({
   origin: z.enum(origins),
   documentId: reference,
   page: z.number().int().positive().nullable(),
+  /** Présent et vrai si Claude l'a relevé dans une page de l'étudiant. Absent d'un contenu généré : Claude l'a écrit lui-même. */
+  transcribed: z.boolean().optional(),
 })
 
 /** Ce qu'il faut savoir dans un chapitre. */

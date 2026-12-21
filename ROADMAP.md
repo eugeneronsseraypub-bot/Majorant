@@ -24,7 +24,7 @@ Moteur : Claude, par l'abonnement de l'étudiant, à travers un relais gratuit. 
 - [ ] **Étape 2, programme et cours** : programme par compétences, notification du soir, une discussion par tâche, analyse de cours et de TD avec relecture. Écrit et testé sur ordinateur le 21 décembre 2026. À vérifier : notification sur l'iPhone, qualité d'une analyse sur un vrai cours.
 - [ ] **Étape 3, tests** : réponses corrigées par l'IA, contestables.
 - [ ] **Étape 4, écran d'accueil de l'iPhone** : widget du programme.
-- [ ] **Étape 5, khôlles et DS**.
+- [ ] **Étape 5, DS** : copie analysée par Claude. Pas de mode khôlle (décision du 21 décembre 2026).
 
 ## Mission 02, le cerveau pédagogique
 
@@ -37,7 +37,7 @@ Moteur : Claude, par l'abonnement de l'étudiant, à travers un relais gratuit. 
   - [x] D3 (21 décembre 2026) : recherche dans le contenu, avec extrait, document et page.
   - [ ] D4 : reconnaissance de caractères facultative, après essai sur de vrais scans.
   - [ ] D5 : passages sourcés pour l'IA. La recherche de passages est prête ; choix des passages et envoi avec le lot 5.
-- [ ] **Lot 4, khôlle et DS** : deux modes distincts, le DS étant chronométré.
+- [ ] **Lot 4, DS chronométré**. Le mode khôlle est abandonné (décision du 21 décembre 2026).
 - [ ] **Lot 5, pont vers Claude sans API payante** : export du contexte d'un chapitre, import contrôlé, contenu généré gardé à part jusqu'à validation.
 
 Limites actuelles : les résultats sont déclarés par l'étudiant, l'application ne corrige pas les copies ; les formules se saisissent en texte simple.
@@ -46,7 +46,7 @@ Limites actuelles : les résultats sont déclarés par l'étudiant, l'applicatio
 
 ### 0.2 Mise en service
 - [ ] Publier `dist/` sur un hébergeur gratuit en HTTPS et installer l'application sur l'iPhone.
-- [ ] Rappel de sauvegarde sur l'accueil.
+- [x] Rappel de sauvegarde sur l’accueil, après une semaine de travail sans copie (21 décembre 2026).
 - [ ] Saisie rapide d'un emploi du temps complet (dupliquer un créneau, un jour).
 
 ### 0.3 Résultats et progression
@@ -56,7 +56,7 @@ Limites actuelles : les résultats sont déclarés par l'étudiant, l'applicatio
 
 ### 0.4 Travail guidé
 - [x] TD : exercices d'un chapitre, état, exercices à refaire (mission 02, lot 1).
-- [ ] Khôlles : programme de la semaine, questions de cours, compte rendu (mission 02, lot 4).
+- [ ] Khôlles : programme de la semaine, comme échéance qui oriente le travail du soir.
 - [ ] Minuteur de séance et comparaison entre durée estimée et durée réelle.
 - [ ] Répartition d'un gros travail sur plusieurs jours avant une échéance.
 

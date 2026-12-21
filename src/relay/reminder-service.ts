@@ -63,6 +63,9 @@ export async function enableReminder(ws: Workspace, time: string): Promise<void>
   await upload(link, await subscribe(link), ws, time)
 }
 
+/** Soirs pour lesquels le relais a réellement quelque chose à envoyer. */
+export const eveningsReady = ({ sent }: NonNullable<RelayLink['reminder']>): number => (JSON.parse(sent) as RelayReminder).messages.length
+
 /** Met à jour le programme confié au relais, s'il a changé. */
 export async function syncReminder(ws: Workspace): Promise<void> {
   const link = await relayDb.link.get('app')

@@ -1,6 +1,6 @@
 # Modèle de données
 
-Source de vérité : `src/domain/schema.ts`. Base IndexedDB `majorant`, schéma version 4.
+Source de vérité : `src/domain/schema.ts`. Base IndexedDB `majorant`, schéma version 5.
 
 ## Champs communs
 
@@ -15,8 +15,8 @@ Les dates civiles sont au format `AAAA-MM-JJ` et les heures au format `HH:MM`, e
 | `subjects` | `name`, `color`, `weight` (importance 1 à 5), `order` |
 | `chapters` | `subjectId`, `title`, `order`, `status`, `notes`, `reviewStage`, `nextReviewOn` |
 | `skills` | `chapterId`, `label`, `level` (auto-évaluation de 0 à 4, sans valeur de preuve), `assessedAt`, `knowledgeIds` (cours nécessaire ; vide = celui du chapitre) |
-| `knowledge` | `chapterId`, `kind`, `title`, `content`, `origin`, `documentId`, `page` |
-| `exercises` | `chapterId`, `title`, `stage`, `skillIds`, `statement`, `solution`, `targetMinutes`, `origin`, `documentId`, `page` |
+| `knowledge` | `chapterId`, `kind`, `title`, `content`, `origin`, `documentId`, `page`, `transcribed` |
+| `exercises` | `chapterId`, `title`, `stage`, `skillIds`, `statement`, `solution`, `targetMinutes`, `origin`, `documentId`, `page`, `transcribed` |
 | `attempts` | `chapterId`, `targetType` (`connaissance`, `exercice`), `targetId`, `label`, `skillIds`, `stage`, `result`, `autonomy`, `writing`, `minutes`, `targetMinutes`, `cause`, `errorId`, `date` |
 | `tasks` | `title`, `kind`, `status`, `priority`, `estimatedMinutes`, `dueDate`, `plannedFor`, `completedAt`, `subjectId`, `chapterId`, `deadlineId`, `notes` |
 | `deadlines` | `title`, `kind`, `date`, `time`, `subjectId`, `chapterIds`, `notes` |
@@ -32,7 +32,7 @@ Les dates civiles sont au format `AAAA-MM-JJ` et les heures au format `HH:MM`, e
 
 Un essai recopie l'intitulé, l'étape, les compétences et la durée visée de l'exercice : la preuve reste exacte si l'exercice change ou disparaît. Le niveau de maîtrise n'est jamais stocké, il se recalcule à partir des essais. Il en va de même des étapes d'une séance et des phases d'une erreur ; seule l'échéance `nextReviewOn` est tenue à jour.
 
-Dans `knowledge` et `exercises`, `documentId` et `page` sont saisis par l'étudiant.
+Dans `knowledge` et `exercises`, `documentId` et `page` sont saisis par l'étudiant, ou viennent des pages qu'il a fait analyser. `transcribed` est présent et vrai si Claude a relevé le contenu dans une de ces pages ; un contenu `genere` sans ce champ a été écrit par Claude. Une photo n'étant pas gardée, son contenu est `transcribed` sans renvoi.
 
 `documentPages` se recalcule à partir des PDF : cette table n'est ni sauvegardée, ni modifiable à la main.
 
@@ -88,6 +88,7 @@ Après une restauration sans PDF, les renvois vers les documents absents sont co
 | 2 | Ajout de `knowledge`, `exercises`, `attempts`. Aucune donnée existante n'est modifiée. |
 | 3 | Ajout de `documentPages`. Dans `documents`, `chapterId` devient `chapterIds` (valeur conservée) ; `origin` et `sha256` sont ajoutés, vides. Les PDF ne sont pas touchés. |
 | 4 | Ajout de `knowledgeIds` (vide) dans `skills`, de `skillIds` et `stage` dans `errors`, remplis à partir de l'essai qui a créé l'erreur, sinon vides. Aucune valeur existante n'est modifiée. |
+| 5 | Ajout de `transcribed` dans `knowledge` et `exercises`, vrai pour un contenu généré qui renvoie à un document. Aucune valeur existante n'est modifiée. |
 
 ## Faire évoluer le schéma
 

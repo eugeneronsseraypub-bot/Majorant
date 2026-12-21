@@ -50,7 +50,7 @@ Rien de tout cela n'est obligatoire : le travail dû passe devant.
 
 ### Message du soir (`evening.ts`)
 
-`eveningMessages` calcule le plan des sept prochains soirs à l'heure de la notification, comme si rien n'était fait d'ici là. Un soir sans rien à faire ne produit aucun message.
+`eveningMessages` calcule le plan des sept prochains soirs à l'heure de la notification, comme si rien n'était fait d'ici là. Un soir sans rien à faire ne produit aucun message. Chaque ouverture remplace ces messages : à partir du deuxième soir, le texte précise de quand date le programme. Si les sept soirs sont vides, les réglages l'annoncent.
 
 
 `buildDayPlan` remplit la journée dans cet ordre jusqu'au temps disponible : créneaux « travail personnel » restants s'il y en a ce jour-là, sinon objectif des réglages moins le travail déjà fait. Le travail en retard, dû ou prévu aujourd'hui y figure toujours, quitte à annoncer une journée surchargée.
@@ -136,11 +136,11 @@ ZIP contenant `manifest.json`, `data.json` et `files/<id>.pdf`. Les PDF sont éc
 
 À la restauration, tout le fichier est contrôlé avant la première écriture, taille et empreinte des PDF comprises. Les nouveaux PDF sont ensuite déposés, puis une transaction unique change les données ; en cas d'échec, les PDF déposés sont retirés. Le texte des pages n'est pas sauvegardé, il se recalcule.
 
-La fusion compare `updatedAt` et garde le plus récent. Les suppressions ne sont pas propagées : il faudrait pour cela des marqueurs de suppression (voir ROADMAP.md).
+La fusion compare `updatedAt` et garde le plus récent. `merge.ts` reconnaît d'abord une matière ou un chapitre de même nom et un PDF de même empreinte : la version de l'appareil est gardée, complétée, et tous les liens de la sauvegarde y sont ramenés. Les suppressions ne sont pas propagées : il faudrait pour cela des marqueurs de suppression (voir ROADMAP.md).
 
 ## Intégration IA
 
-Aucun fournisseur n'est livré. Pour en ajouter un :
+Claude passe par le relais décrit plus bas. Ce contrat-ci, prévu pour un autre fournisseur, n'est encore utilisé par aucun écran. Pour en ajouter un :
 
 1. Implémenter `AIProvider` (`src/ai/provider.ts`) dans un nouveau fichier.
 2. L'enregistrer dans `src/ai/service.ts`.
@@ -165,7 +165,7 @@ Le relais permet à Claude d'agir dans l'application, PC éteint. Il est faculta
 - **Connecteur** (`oauth.ts`) : OAuth 2.1 avec PKCE. Le retour n'est accepté que vers les adresses de Claude (`OAUTH_REDIRECTS`), après saisie du code de connexion. Accès d'une heure, renouvelé ; seules les empreintes des jetons sont stockées.
 - **Chat** (`chat.ts`, `relay/chat-service.ts`) : l'application dépose la question et jusqu'à 10 photos réduites, le relais réveille une tâche programmée de Claude par une requête vide, Claude vient lire la question et répond. L'application demande la réponse toutes les 5 secondes, écran ouvert. La consigne donnée à Claude est dans `relais/CONSIGNE_CHAT.md`. Limite de 25 réveils en 24 heures. Un renvoi est toujours sans risque.
 - **Conversations** (`relay/threads.ts`) : une générale, et une par chose à faire. L'identifiant se déduit de l'activité (`tache:…`, `competence:…`, `chapitre:…`, `echeance:…`, `erreurs`, `recitation`). Claude ne relit que les échanges de la même conversation, avec une description de la tâche que l'étudiant peut consulter à l'écran.
-- **Analyse d'un cours ou d'un TD** (`proposals.ts`, `relay/analysis-service.ts`, `pedagogy/proposal-service.ts`) : jusqu'à 20 pages, PDF rendus en images ou photos. Claude dépose cours, compétences et exercices par lots ; le relais lui signale les compétences qui ont moins de deux exercices. L'étudiant relit et décoche avant l'ajout. Tout reste `origin: 'genere'`, relié à la page d'origine ; ce qui existe déjà sous le même nom n'est ni doublé ni modifié. Les titres sont convertis sans LaTeX.
+- **Analyse d'un cours ou d'un TD** (`proposals.ts`, `relay/analysis-service.ts`, `pedagogy/proposal-service.ts`) : jusqu'à 20 pages, PDF rendus en images ou photos. Claude dépose cours, compétences et exercices par lots ; le relais lui signale les compétences qui ont moins de deux exercices. L'étudiant relit et décoche avant l'ajout. Tout reste `origin: 'genere'`, relié à la page d'origine, et `transcribed` sépare ce qui est relevé de ce que Claude a écrit ; ce qui existe déjà sous le même nom n'est ni doublé ni modifié. Les titres sont convertis sans LaTeX.
 - **Notification du soir** (`push.ts`, `reminders.ts`, `relay/reminder-service.ts`, `public/notifications.js`) : l'application confie au relais les messages des sept prochains soirs, et les remplace quand ils changent. Toutes les cinq minutes, le relais envoie ceux dont l'heure est venue, à l'heure de Paris, une fois par soir, avec des reprises pendant 90 minutes. Le message est chiffré pour le navigateur (RFC 8291) ; le relais n'écrit qu'aux services d'Apple, Google, Mozilla et Microsoft. Claude n'est pas réveillé.
 - **Formules** : Claude les écrit en LaTeX entre `$`. `relay/math-text.ts` les repère et les traduit en mots pour la lecture à voix haute ; `ui/components/MathText.tsx` les affiche avec KaTeX, embarqué et chargé à la première formule. Une formule mal écrite reste affichée en LaTeX.
 - **Confidentialité** : ne partent que la question, la description de la tâche concernée, les photos et les pages choisies par l'étudiant et, si la notification est active, les titres de son programme. Les photos et pages sont effacées du relais dès la réponse, ou par le ménage de nuit après 24 heures sans réponse ; les textes et contenus relevés après 30 jours. La conversation reste sur l'appareil, hors sauvegarde.

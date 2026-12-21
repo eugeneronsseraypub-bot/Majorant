@@ -7,7 +7,7 @@ import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-
 import { useRelayLink } from '../../data/relay-db'
 import type { PendingPdf } from '../../documents/document-service'
 import { formatDueDate } from '../../domain/dates'
-import { chapterStatusLabels, exerciseStageLabels, knowledgeGroupLabels, originLabels, skillLevelLabels } from '../../domain/labels'
+import { chapterStatusLabels, contentOrigin, exerciseStageLabels, knowledgeGroupLabels, skillLevelLabels } from '../../domain/labels'
 import { chapterStatuses, exerciseStages, knowledgeKinds, type Chapter } from '../../domain/schema'
 import { errorCycle } from '../../pedagogy/error-cycle'
 import { chapterMastery, isRecallable, knowledgeStateLabels } from '../../pedagogy/mastery'
@@ -242,7 +242,7 @@ function CourseView({ chapter, progress, onOpen }: ViewProps & { chapter: Chapte
                 <Row
                   key={item.id}
                   title={item.title}
-                  items={[isRecallable(item) && knowledgeStateLabels[state], item.origin !== 'personnel' && originLabels[item.origin], item.page && `p. ${item.page}`]}
+                  items={[isRecallable(item) && knowledgeStateLabels[state], item.origin !== 'personnel' && contentOrigin(item), item.page && `p. ${item.page}`]}
                   alert={state === 'a_revoir'}
                   onClick={() => onOpen({ type: 'recall', id: item.id })}
                 />
@@ -297,7 +297,7 @@ function PracticeView({ chapterId, progress, onOpen }: ViewProps & { chapterId: 
               exercises
                 .filter((e) => e.stage === stage)
                 .map((e) => (
-                  <Row key={e.id} title={e.title} items={[exerciseStageLabels[stage], lastResult(e.id), e.origin === 'genere' && originLabels.genere]} onClick={() => onOpen({ type: 'practice', id: e.id })} />
+                  <Row key={e.id} title={e.title} items={[exerciseStageLabels[stage], lastResult(e.id), e.origin === 'genere' && contentOrigin(e)]} onClick={() => onOpen({ type: 'practice', id: e.id })} />
                 )),
             )}
           </List>

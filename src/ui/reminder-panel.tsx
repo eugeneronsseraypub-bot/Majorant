@@ -2,10 +2,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useRelayLink } from '../data/relay-db'
-import { changeReminderTime, declineReminder, DEFAULT_TIME, disableReminder, enableReminder, reminderSupport, syncReminder, testReminder } from '../relay/reminder-service'
+import { changeReminderTime, declineReminder, DEFAULT_TIME, disableReminder, enableReminder, eveningsReady, reminderSupport, syncReminder, testReminder } from '../relay/reminder-service'
 import { RelayError } from '../relay/relay-service'
 import { TimeField } from './components/fields'
-import { Button, Card, ConfirmButton, Notice } from './components/primitives'
+import { Button, ButtonLink, Card, ConfirmButton, Notice } from './components/primitives'
 import { useWorkspace } from './workspace'
 
 const UPLOAD_DELAY_MS = 1500
@@ -37,6 +37,7 @@ export function ReminderPanel() {
   if (link === undefined) return null
   const reminder = link?.reminder
   const support = reminderSupport()
+  const empty = reminder !== undefined && eveningsReady(reminder) === 0
 
   const run = async (action: () => Promise<void>, success: string) => {
     setBusy(true)
@@ -54,11 +55,12 @@ export function ReminderPanel() {
   return (
     <Card className="space-y-3">
       <p className="text-[15px]">
-        {reminder ? `Chaque soir à ${reminder.time}, ton programme arrive sur cet appareil.` : 'Reçois chaque soir ce que tu dois travailler, même si Majorant est fermé.'}
+        {empty ? `La notification est réglée à ${reminder.time}, mais ton programme est vide.` : reminder ? `Chaque soir à ${reminder.time}, ton programme arrive sur cet appareil.` : 'Reçois chaque soir ce que tu dois travailler, même si Majorant est fermé.'}
         <span className="block text-sm text-muted">
-          {reminder ? 'Rien n’est envoyé les soirs où tout est fait. Ouvre Majorant au moins une fois par semaine pour garder un programme à jour.' : 'Les titres de ton programme des sept prochains soirs sont confiés à ton relais.'}
+          {empty ? 'Aucune notification n’arrivera tant que Majorant ne sait pas quoi te faire travailler.' : reminder ? 'Rien n’est envoyé les soirs où tout est fait. Ouvre Majorant au moins une fois par semaine pour garder un programme à jour.' : 'Les titres de ton programme des sept prochains soirs sont confiés à ton relais.'}
         </span>
       </p>
+      {empty && <ButtonLink to="/analyse" variant="primary" className="w-full">Faire analyser un cours</ButtonLink>}
       {message && <Notice tone={message.tone}>{message.text}</Notice>}
       {!link ? (
         <Notice>Connecte d’abord ton relais, dans la rubrique Assistant IA.</Notice>

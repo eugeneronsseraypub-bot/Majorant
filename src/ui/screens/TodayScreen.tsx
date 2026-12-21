@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { addPcsiSubjects, setTaskDone } from '../../data/commands'
 import { loadDemo } from '../../data/demo'
 import { useRelayLink } from '../../data/relay-db'
+import { daysWithoutBackup } from '../../backup/reminder'
 import { tasks as taskRepository } from '../../data/repositories'
 import { daysBetween, formatLongDate, formatMinutes, minutesOfDay, toISODate } from '../../domain/dates'
 import { slotKindLabels } from '../../domain/labels'
@@ -12,7 +13,7 @@ import { buildDayPlan, type WorkItem } from '../../planning/engine'
 import { currentAndNext, slotsOn } from '../../planning/timetable'
 import { threadOf, threadPath } from '../../relay/threads'
 import { ChapterReviewSheet, CheckCircle, TaskList } from '../components/items'
-import { AddButton, Button, Dot, Empty, FoldedSection, List, Meta, Page, RowChevron, Section } from '../components/primitives'
+import { AddButton, Button, ButtonLink, Dot, Empty, FoldedSection, List, Meta, Notice, Page, RowChevron, Section } from '../components/primitives'
 import { CoverageSection } from '../coverage'
 import { TaskForm } from '../forms'
 import { RelayNotice } from '../relay-panels'
@@ -26,6 +27,7 @@ export function TodayScreen() {
   const navigate = useNavigate()
   const [panel, setPanel] = useState<Panel | null>(null)
   const connected = Boolean(useRelayLink())
+  const unsavedDays = daysWithoutBackup(ws, today)
 
   const plan = useMemo(() => buildDayPlan(ws, now), [ws, now])
   const isEmpty = ws.subjects.length === 0 && ws.tasks.length === 0 && ws.deadlines.length === 0
@@ -114,6 +116,18 @@ export function TodayScreen() {
             {connected && <ChatLink item={first} className="rounded-xl bg-sunken" />}
           </div>
         </section>
+      ) : connected && ws.skills.length === 0 ? (
+        <Empty
+          title="Ton programme attend tes cours"
+          action={
+            <>
+              <ButtonLink to="/analyse" variant="primary">Faire analyser un cours</ButtonLink>
+              <Button onClick={() => setPanel({ type: 'task' })}>Ajouter une tâche</Button>
+            </>
+          }
+        >
+          Majorant ne connaît encore aucune compétence à travailler. Un cours et son TD suffisent pour commencer.
+        </Empty>
       ) : (
         <Empty title="Rien à faire pour l’instant" action={<Button variant="primary" onClick={() => setPanel({ type: 'task' })}>Ajouter une tâche</Button>}>
           Aucune tâche, révision ou échéance proche.
@@ -159,6 +173,12 @@ export function TodayScreen() {
         <FoldedSection title={`Terminé aujourd’hui (${doneToday.length})`}>
           <TaskList tasks={doneToday} />
         </FoldedSection>
+      )}
+      {unsavedDays !== null && (
+        <Notice>
+          <p>Ton travail n’existe que sur cet appareil, sans copie depuis {unsavedDays} jours.</p>
+          <Link to="/reglages" className="-mb-1 inline-flex min-h-11 items-center font-semibold text-accent">Sauvegarder</Link>
+        </Notice>
       )}
 
       {panel?.type === 'task' && <TaskForm task={panel.task} defaults={panel.defaults} onClose={() => setPanel(null)} />}

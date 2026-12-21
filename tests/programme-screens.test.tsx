@@ -131,3 +131,28 @@ it('n’affirme jamais que la notification est possible quand elle ne l’est pa
   expect(await screen.findByText('Cet appareil n’accepte pas les notifications.')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Activer la notification du soir' })).toBeNull()
 })
+
+it('dit qu’aucune notification n’arrivera tant que le programme est vide', async () => {
+  await connect()
+  const reminder = (messages: object[]) => relayDb.link.update('app', { reminder: { time: '20:00', sent: JSON.stringify({ messages }) } })
+  await reminder([])
+  open('/reglages')
+  expect(await screen.findByText(/La notification est réglée à 20:00, mais ton programme est vide\./)).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Faire analyser un cours' })).toBeTruthy()
+  await reminder([{ date: '2027-01-05', title: 'Ce soir', text: 'x' }])
+  expect(await screen.findByText(/Chaque soir à 20:00, ton programme arrive/)).toBeTruthy()
+})
+
+it('oriente vers l’analyse d’un cours quand il n’y a aucune compétence à travailler', async () => {
+  await connect()
+  open('/')
+  expect(await screen.findByText('Ton programme attend tes cours')).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Faire analyser un cours' })).toBeTruthy()
+})
+
+it('rappelle de sauvegarder après une semaine de travail sans copie', async () => {
+  await db.knowledge.add(knowledge({ createdAt: '2026-01-01T10:00:00.000Z' }))
+  open('/')
+  expect(await screen.findByText(/n’existe que sur cet appareil, sans copie depuis \d+ jours/)).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Sauvegarder' })).toBeTruthy()
+})

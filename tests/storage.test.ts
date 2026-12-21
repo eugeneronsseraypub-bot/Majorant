@@ -2,14 +2,16 @@ import Dexie from 'dexie'
 import { strToU8, zipSync } from 'fflate'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createBackup, deleteAllData, readBackup, restoreBackup } from '../src/backup/backup-service'
+import { daysWithoutBackup } from '../src/backup/reminder'
 import { addKnowledge, addPcsiSubjects, deleteChapter, deleteDeadline, deleteDocument, deleteExercise, deleteKnowledge, deleteSkill, deleteSubject, setTaskDone } from '../src/data/commands'
 import { db, entityTables, MajorantDatabase } from '../src/data/db'
 import { clearDemo, loadDemo } from '../src/data/demo'
 import { exercises, loadWorkspace, skills, subjects, tasks, updateSettings } from '../src/data/repositories'
+import { defaultSettings } from '../src/domain/schema'
 import { guessDocumentKind, importDocument, importDocuments } from '../src/documents/document-service'
 import { recordExercise, recordRecall, type ExerciseReport } from '../src/pedagogy/practice-service'
 import { reviewError, setChapterStatus } from '../src/pedagogy/review-service'
-import { attempt, chapter, deadline, errorEntry, exercise, knowledge, skill, slot, subject, task } from './factories'
+import { attempt, chapter, deadline, errorEntry, exercise, knowledge, skill, slot, subject, task, workspace } from './factories'
 
 const today = '2026-01-05'
 const pdf = (name = 'cours.pdf', body = '%PDF-1.7 contenu') => new File([body], name, { type: 'application/pdf' })
@@ -339,6 +341,57 @@ describe('passage à la version 4', () => {
     await restoreBackup(await readBackup(file), 'remplacer')
     expect(await db.skills.toArray()).toEqual([s])
     expect(await db.errors.toArray()).toEqual(expected)
+  })
+})
+
+describe('passage à la version 5', () => {
+  const records = [
+    knowledge({ id: 'releve', origin: 'genere', documentId: 'd', page: 2 }),
+    knowledge({ id: 'ecrit', origin: 'genere' }),
+    knowledge({ id: 'perso', origin: 'personnel', documentId: 'd', page: 1 }),
+  ]
+  const expected = [records[1], records[2], { ...records[0], transcribed: true }]
+  it('sépare ce qui vient d’une page de ce que Claude a écrit', async () => {
+    const name = 'majorant-v4'
+    const old = new Dexie(name)
+    old.version(4).stores({
+      subjects: 'id', chapters: 'id, subjectId', tasks: 'id, subjectId, chapterId, deadlineId, dueDate', deadlines: 'id, subjectId, date, *chapterIds',
+      slots: 'id, subjectId, weekday', skills: 'id, chapterId', errors: 'id, subjectId, chapterId, nextReviewOn', documents: 'id, subjectId, *chapterIds',
+      documentFiles: 'id', documentPages: '[documentId+page], documentId, [documentId+status], version', reviews: 'id, targetId, date', settings: 'id',
+      knowledge: 'id, chapterId, documentId', exercises: 'id, chapterId, documentId, *skillIds', attempts: 'id, chapterId, targetId, date',
+    })
+    const done = attempt()
+    await old.table('knowledge').bulkAdd(records)
+    await old.table('attempts').add(done)
+    old.close()
+    const upgraded = new MajorantDatabase(name)
+    expect(await upgraded.knowledge.toArray()).toEqual(expected)
+    expect(await upgraded.attempts.toArray()).toEqual([done])
+    upgraded.close()
+    await Dexie.delete(name)
+  })
+  it('restaure une sauvegarde de la version 4', async () => {
+    const empty = { subjects: [], tasks: [], deadlines: [], slots: [], skills: [], errors: [], documents: [], reviews: [], exercises: [], attempts: [], settings: null }
+    const manifest = { app: 'majorant', formatVersion: 1, schemaVersion: 4, exportedAt: '2026-01-01T00:00:00.000Z', includesDocuments: false }
+    const data = { ...empty, chapters: [chapter({ id: 'c' })], knowledge: records.map((k) => ({ ...k, documentId: k.documentId })) }
+    const file = new Blob([zipSync({ 'manifest.json': strToU8(JSON.stringify(manifest)), 'data.json': strToU8(JSON.stringify(data)) }) as Uint8Array<ArrayBuffer>])
+    expect((await readBackup(file)).data.knowledge.map((k) => [k.id, k.transcribed])).toEqual([['releve', true], ['ecrit', undefined], ['perso', undefined]])
+  })
+})
+
+describe('rappel de sauvegarde', () => {
+  const on = (day: string) => `${day}T10:00:00.000Z`
+  const saved = (lastBackupAt: string | null) => ({ ...defaultSettings, lastBackupAt })
+  it('attend une semaine de travail sans copie', () => {
+    const attempts = [attempt({ createdAt: on('2026-01-10') })]
+    expect(daysWithoutBackup(workspace({ attempts }), '2026-01-16')).toBeNull()
+    expect(daysWithoutBackup(workspace({ attempts }), '2026-01-17')).toBe(7)
+    expect(daysWithoutBackup(workspace({ attempts, settings: saved(on('2026-01-11')) }), '2026-02-20')).toBeNull()
+    expect(daysWithoutBackup(workspace({ attempts: [...attempts, attempt({ createdAt: on('2026-01-12') })], settings: saved(on('2026-01-11')) }), '2026-01-20')).toBe(8)
+  })
+  it('ignore un espace vide et la démonstration', () => {
+    expect(daysWithoutBackup(workspace(), '2026-01-30')).toBeNull()
+    expect(daysWithoutBackup(workspace({ attempts: [attempt({ demo: true })] }), '2026-01-30')).toBeNull()
   })
 })
 

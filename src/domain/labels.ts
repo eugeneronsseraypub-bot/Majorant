@@ -154,6 +154,10 @@ export const originLabels: Record<Knowledge['origin'], string> = {
   genere: 'Généré, à vérifier',
 }
 
+/** Sépare ce que Claude a relevé dans une page de ce qu'il a écrit lui-même. */
+export const contentOrigin = ({ origin, transcribed }: Pick<Knowledge, 'origin' | 'transcribed'>): string =>
+  origin === 'genere' && transcribed ? 'Relevé par Claude, à vérifier' : originLabels[origin]
+
 export const attemptResultLabels: Record<Attempt['result'], string> = {
   echec: 'Échoué',
   partiel: 'Partiel',
