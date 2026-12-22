@@ -18,15 +18,22 @@ const open = async (route: string, title: string) => {
 
 const routes: [string, string][] = [
   ['/', 'Aujourd’hui'],
-  ['/travail', 'Travail'],
-  ['/travail/echeances', 'Travail'],
-  ['/semaine', 'Semaine'],
+  ['/bilan', 'Bilan'],
+  ['/travail', 'Planning'],
+  ['/travail/echeances', 'Planning'],
+  ['/semaine', 'Planning'],
   ['/jarvis', 'Jarvis'],
-  ['/matieres', 'Matières'],
-  ['/matieres/competences', 'Matières'],
-  ['/matieres/erreurs', 'Matières'],
-  ['/documents', 'Documents'],
+  ['/progression', 'Progression'],
+  ['/progression/competences', 'Progression'],
+  ['/progression/erreurs', 'Progression'],
+  ['/progression/defis', 'Progression'],
+  // Anciennes adresses.
+  ['/matieres/competences', 'Progression'],
+  ['/matieres/erreurs', 'Progression'],
+  ['/matieres', 'Cours'],
+  ['/documents', 'Cours'],
   ['/reglages', 'Réglages'],
+  ['/personnalisation', 'Personnalisation'],
 ]
 
 it.each(routes)('%s s’affiche vide', async (route, title) => {
@@ -51,4 +58,4 @@ it('ouvre un chapitre et sa matière', async () => {
   await open(`/matiere/${chapter.subjectId}`, 'Mathématiques')
 })
 
-it('renvoie à la liste si la matière n’existe pas', () => open('/matiere/inconnue', 'Matières'))
+it('renvoie à la liste si la matière n’existe pas', () => open('/matiere/inconnue', 'Cours'))

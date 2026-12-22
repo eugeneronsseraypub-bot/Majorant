@@ -7,7 +7,7 @@
  */
 import { daysBetween } from '../domain/dates'
 import { stageLabels } from '../domain/labels'
-import type { Attempt, AttemptStage, Chapter, ErrorEntry, Knowledge, Skill } from '../domain/schema'
+import type { Attempt, AttemptStage, Chapter, ErrorEntry, Knowledge, Skill, Workspace } from '../domain/schema'
 
 export const MAX_LEVEL = 4
 export const SOLID_LEVEL = 3
@@ -148,6 +148,21 @@ export function chapterMastery(chapterId: string, skills: Skill[], attempts: Att
 }
 
 /** Les chapitres pas encore commencés en classe ne pèsent pas dans la matière. */
+/** Compétences montées depuis les essais `before`. Un premier échec révèle un niveau fragile : ce n'est pas un progrès. */
+export function raisedSkills(ws: Pick<Workspace, 'skills' | 'attempts'>, before: Attempt[]): { skill: Skill; level: number }[] {
+  return ws.skills
+    .map((skill) => ({ skill, level: skillMastery(skill.id, ws.attempts).level }))
+    .filter(({ skill, level }) => level > 1 && level > skillMastery(skill.id, before).level)
+}
+
+/** Compétences travaillées mais pas encore solides : un échec à rattraper d'abord, puis la plus fragile. */
+export function skillGaps(ws: Pick<Workspace, 'skills' | 'attempts'>): { skill: Skill; mastery: ReturnType<typeof skillMastery> }[] {
+  return ws.skills
+    .map((skill) => ({ skill, mastery: skillMastery(skill.id, ws.attempts) }))
+    .filter(({ mastery }) => mastery.level > 0 && mastery.level < SOLID_LEVEL)
+    .sort((a, b) => Number(b.mastery.failedStage !== null) - Number(a.mastery.failedStage !== null) || a.mastery.level - b.mastery.level)
+}
+
 export function subjectMastery(subjectId: string, chapters: Chapter[], skills: Skill[], attempts: Attempt[]): number | null {
   const ids = new Set(chapters.filter((c) => c.subjectId === subjectId && c.status !== 'a_venir').map((c) => c.id))
   return masteryOf(skills.filter((s) => ids.has(s.chapterId)), attempts)

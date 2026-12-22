@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import { BackupError, createBackup, deleteAllData, documentsWithoutFile, markBackupDone, readBackup, restoreBackup, type Backup, type RestoreMode } from '../../backup/backup-service'
 import { clearDemo, loadDemo } from '../../data/demo'
 import { updateSettings } from '../../data/repositories'
@@ -7,9 +8,9 @@ import { processLibrary } from '../../documents/extraction-service'
 import { addDays, formatLongDate, formatMinutes, mondayOf, toISODate, weekLetter } from '../../domain/dates'
 import { clearChat } from '../../relay/chat-service'
 import { Field, FieldRow } from '../components/fields'
-import { Button, Card, ConfirmButton, Notice, Page, Section, Segmented } from '../components/primitives'
+import { Mascot } from '../components/Mascot'
+import { Button, Card, ConfirmButton, Notice, Page, RowChevron, Section, Segmented } from '../components/primitives'
 import { Sheet } from '../components/Sheet'
-import { MascotSettings } from '../jarvis'
 import { ReminderPanel } from '../reminder-panel'
 import { RelayPanel } from '../relay-panels'
 import { WidgetPanel } from '../widget-panel'
@@ -34,7 +35,15 @@ export function SettingsScreen() {
   )
 
   return (
-    <Page title="Réglages">
+    <Page back={{ to: '/', label: 'Aujourd’hui' }} title="Réglages">
+      <Link to="/personnalisation" className="mb-7 flex min-h-16 items-center gap-3 rounded-2xl bg-surface px-4 py-3">
+        <Mascot mood="content" size={44} animate={false} />
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium">Personnalisation</span>
+          <span className="text-sm text-muted">Caractère de Jarvis, thème, animations</span>
+        </span>
+        <RowChevron />
+      </Link>
       <Section title="Sauvegarde">
         <BackupPanel />
       </Section>
@@ -61,10 +70,6 @@ export function SettingsScreen() {
           />
           <p className="mt-3 text-sm text-muted">Indique la semaine en cours. À corriger au retour des vacances si l’alternance a glissé.</p>
         </Card>
-      </Section>
-
-      <Section title="Jarvis">
-        <MascotSettings />
       </Section>
 
       <Section title="Notification du soir">

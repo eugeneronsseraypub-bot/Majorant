@@ -59,8 +59,8 @@ it('envoie une réponse à un exercice, attend, puis signale et affiche la corre
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Envoyer' }).disabled).toBe(true)
   await userEvent.type(field, 'La suite est')
   // Aller vérifier son cours ne fait pas perdre la question commencée.
-  await userEvent.click(screen.getByRole('link', { name: 'Travail' }))
-  await screen.findByRole('heading', { level: 1, name: 'Travail' })
+  await userEvent.click(screen.getByRole('link', { name: 'Planning' }))
+  await screen.findByRole('heading', { level: 1, name: 'Planning' })
   window.history.back()
   await userEvent.type(await screen.findByDisplayValue('La suite est'), ' décroissante.')
   await userEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
@@ -69,7 +69,7 @@ it('envoie une réponse à un exercice, attend, puis signale et affiche la corre
   // L'exercice joint ne reste pas collé à la question suivante.
   expect(await screen.findByLabelText('Ta question')).toBeTruthy()
 
-  await userEvent.click(screen.getAllByRole('link', { name: 'Aujourd’hui' })[0]!)
+  await userEvent.click(screen.getAllByRole('link', { name: 'Accueil' })[0]!)
   await screen.findByRole('heading', { level: 1, name: 'Aujourd’hui' })
   answered = true
   window.dispatchEvent(new Event('online'))

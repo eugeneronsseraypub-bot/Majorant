@@ -26,10 +26,19 @@ const linkedTables = [
   db.attempts,
 ]
 
-export async function setTaskDone(task: Task, done: boolean): Promise<void> {
+/** `spentMinutes` : durée du minuteur, si la tâche a été faite avec lui. */
+export async function setTaskDone(task: Task, done: boolean, spentMinutes: number | null = null): Promise<void> {
   await tasks.update(task.id, {
+    spentMinutes: done ? spentMinutes : null,
     status: done ? 'termine' : 'a_faire',
     completedAt: done ? new Date().toISOString() : null,
+  })
+}
+
+/** Repousse des tâches à un autre jour, sans toucher à leur date limite. */
+export async function planTasks(ids: string[], date: string): Promise<void> {
+  await db.transaction('rw', db.tasks, async () => {
+    for (const id of ids) await tasks.update(id, { plannedFor: date })
   })
 }
 

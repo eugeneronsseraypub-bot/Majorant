@@ -19,7 +19,7 @@ import { FormSheet, Sheet } from './components/Sheet'
 import { useWorkspace } from './workspace'
 
 /** Origine et lien vers la page du PDF. Un contenu généré est toujours signalé. */
-function SourceLine({ item }: { item: Pick<Knowledge, 'origin' | 'documentId' | 'page' | 'transcribed'> }) {
+export function SourceLine({ item }: { item: Pick<Knowledge, 'origin' | 'documentId' | 'page' | 'transcribed'> }) {
   const { ws } = useWorkspace()
   const document = ws.documents.find((d) => d.id === item.documentId)
   return (
@@ -122,19 +122,27 @@ function Choice<T extends string>({ label, values, labels, value, onChange }: { 
   )
 }
 
-export function ExerciseSheet({ exercise, onEdit, onClose }: { exercise: Exercise; onEdit: () => void; onClose: () => void }) {
+export function ExerciseSheet({ exercise, minutes = null, onEdit, onSaved, onClose }: {
+  exercise: Exercise
+  /** Durée mesurée par le minuteur, à confirmer. */
+  minutes?: number | null
+  onEdit?: () => void
+  onSaved?: () => void
+  onClose: () => void
+}) {
   const { ws, today, chapter } = useWorkspace()
   const [showSolution, setShowSolution] = useState(false)
   const connected = Boolean(useRelayLink())
   const navigate = useNavigate()
   // Aucun résultat présélectionné : il faut se prononcer.
-  const { draft, set } = useDraft<ExerciseReport>({ result: null, autonomy: null, writing: null, minutes: null, cause: null, mistake: '', correction: '', errorSkillIds: exercise.skillIds })
+  const { draft, set } = useDraft<ExerciseReport>({ result: null, autonomy: null, writing: null, minutes, cause: null, mistake: '', correction: '', errorSkillIds: exercise.skillIds })
   const skills = ws.skills.filter((s) => exercise.skillIds.includes(s.id))
   const history = ws.attempts.filter((a) => a.targetId === exercise.id)
   const save = async () => {
     const owner = chapter(exercise.chapterId)
     if (!owner) throw new Error('Le chapitre de cet exercice n’existe plus.')
     await recordExercise(exercise, owner, draft, today)
+    onSaved?.()
   }
   return (
     <FormSheet title="Exercice" onClose={onClose} onSubmit={save}>
@@ -186,7 +194,7 @@ export function ExerciseSheet({ exercise, onEdit, onClose }: { exercise: Exercis
         </fieldset>
       )}
       {history.length > 0 && <AttemptHistory attempts={history} />}
-      <Button variant="ghost" className="w-full" onClick={onEdit}>Modifier l’exercice</Button>
+      {onEdit && <Button variant="ghost" className="w-full" onClick={onEdit}>Modifier l’exercice</Button>}
     </FormSheet>
   )
 }

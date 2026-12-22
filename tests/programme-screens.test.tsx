@@ -42,7 +42,7 @@ const connect = () => connectRelay('https://relais.test#bon', 'iPhone')
 it('récite les points dus l’un après l’autre, puis s’arrête', async () => {
   await db.knowledge.bulkAdd([knowledge({ id: 'n1', title: 'Suite bornée', content: 'Majorée et minorée.' }), knowledge({ id: 'n2', title: 'Suite monotone' })])
   open('/')
-  expect(await screen.findByRole('heading', { level: 2, name: 'Réciter : 2 points de cours' })).toBeTruthy()
+  expect(await screen.findByRole('heading', { level: 2, name: /^Réciter\s: 2 points de cours$/ })).toBeTruthy()
   // La méthode de travail accompagne toujours la tâche.
   expect(screen.getByText(/Cours fermé, écris chaque point de mémoire/)).toBeTruthy()
   await userEvent.click(screen.getByRole('button', { name: 'Commencer à réciter' }))
@@ -62,7 +62,7 @@ it('montre l’avancement de chaque chapitre et ce qui empêche de le couvrir', 
   await db.skills.bulkAdd([skill({ id: 'k1', label: 'Encadrer' }), skill({ id: 'k2', label: 'Majorer' })])
   await db.exercises.add(exercise({ skillIds: ['k1'] }))
   await db.chapters.add(chapter({ id: 'vide', subjectId: 's', title: 'Limites', status: 'en_cours' }))
-  open('/')
+  open('/progression')
   await userEvent.click(await screen.findByText('Avancement des chapitres (2)'))
   expect(screen.getByText('Compétences à relever dans ton cours')).toBeTruthy()
   expect(screen.getByText('Solides : 0 sur 2')).toBeTruthy()

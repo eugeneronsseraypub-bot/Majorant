@@ -18,7 +18,7 @@ Les dates civiles sont au format `AAAA-MM-JJ` et les heures au format `HH:MM`, e
 | `knowledge` | `chapterId`, `kind`, `title`, `content`, `origin`, `documentId`, `page`, `transcribed` |
 | `exercises` | `chapterId`, `title`, `stage`, `skillIds`, `statement`, `solution`, `targetMinutes`, `origin`, `documentId`, `page`, `transcribed` |
 | `attempts` | `chapterId`, `targetType` (`connaissance`, `exercice`), `targetId`, `label`, `skillIds`, `stage`, `result`, `autonomy`, `writing`, `minutes`, `targetMinutes`, `cause`, `errorId`, `date` |
-| `tasks` | `title`, `kind`, `status`, `priority`, `estimatedMinutes`, `dueDate`, `plannedFor`, `completedAt`, `subjectId`, `chapterId`, `deadlineId`, `notes` |
+| `tasks` | `title`, `kind`, `status`, `priority`, `estimatedMinutes`, `spentMinutes` (minuteur, facultatif), `dueDate`, `plannedFor`, `completedAt`, `subjectId`, `chapterId`, `deadlineId`, `notes` |
 | `deadlines` | `title`, `kind`, `date`, `time`, `subjectId`, `chapterIds`, `notes` |
 | `slots` | `title`, `kind`, `weekday` (1 lundi à 7 dimanche), `start`, `end`, `week`, `subjectId`, `location` |
 | `errors` | `subjectId`, `chapterId`, `category`, `skillIds` (compétences en cause), `stage` (niveau de l'exercice raté, vide = application directe), `source`, `description`, `correction`, `reviewStage`, `nextReviewOn` (vide si corrigée) |
@@ -89,6 +89,7 @@ Après une restauration sans PDF, les renvois vers les documents absents sont co
 | 3 | Ajout de `documentPages`. Dans `documents`, `chapterId` devient `chapterIds` (valeur conservée) ; `origin` et `sha256` sont ajoutés, vides. Les PDF ne sont pas touchés. |
 | 4 | Ajout de `knowledgeIds` (vide) dans `skills`, de `skillIds` et `stage` dans `errors`, remplis à partir de l'essai qui a créé l'erreur, sinon vides. Aucune valeur existante n'est modifiée. |
 | 5 | Ajout de `transcribed` dans `knowledge` et `exercises`, vrai pour un contenu généré qui renvoie à un document. Aucune valeur existante n'est modifiée. |
+| 6 | Ajout facultatif de `spentMinutes` dans `tasks`. Rien n'est converti : une tâche sans cette valeur garde sa durée prévue. |
 
 ## Faire évoluer le schéma
 

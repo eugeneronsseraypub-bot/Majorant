@@ -11,10 +11,15 @@ import { ChapterForm, SubjectForm } from '../forms'
 import { useWorkspace } from '../workspace'
 import { DocumentList } from './DocumentScreens'
 
-export const subjectLinks = [
+export const courseLinks = [
   { to: '/matieres', label: 'Matières' },
-  { to: '/matieres/competences', label: 'Compétences' },
-  { to: '/matieres/erreurs', label: 'Erreurs' },
+  { to: '/documents', label: 'Documents' },
+]
+export const progressLinks = [
+  { to: '/progression', label: 'Aperçu' },
+  { to: '/progression/competences', label: 'Compétences' },
+  { to: '/progression/erreurs', label: 'Erreurs' },
+  { to: '/progression/defis', label: 'Défis' },
 ]
 
 const plural = (count: number, word: string) => `${count} ${word}${count > 1 ? 's' : ''}`
@@ -23,8 +28,8 @@ export function SubjectsScreen() {
   const { ws } = useWorkspace()
   const [adding, setAdding] = useState(false)
   return (
-    <Page title="Matières" action={<AddButton label="Ajouter une matière" onClick={() => setAdding(true)} />}>
-      <SubNav links={subjectLinks} />
+    <Page title="Cours" action={<AddButton label="Ajouter une matière" onClick={() => setAdding(true)} />}>
+      <SubNav links={courseLinks} />
       {ws.subjects.length === 0 ? (
         <Empty
           title="Aucune matière"
@@ -134,8 +139,8 @@ export function SkillsScreen() {
   )
 
   return (
-    <Page title="Matières">
-      <SubNav links={subjectLinks} />
+    <Page title="Progression">
+      <SubNav links={progressLinks} />
       {ws.skills.length === 0 ? (
         <Empty title="Aucune compétence suivie">Ouvre un chapitre et liste ce que tu dois savoir faire. Les plus fragiles apparaîtront ici.</Empty>
       ) : (

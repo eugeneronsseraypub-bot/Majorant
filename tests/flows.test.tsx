@@ -31,8 +31,13 @@ it('démarre vide, propose les matières, puis fait vivre une tâche de bout en 
   const hero = await screen.findByRole('region', { name: 'En priorité' })
   expect(within(hero).getByRole('heading', { name: 'TD 4, exercice 2' })).toBeTruthy()
   await user.click(within(hero).getByRole('button', { name: 'Commencer' }))
-  await user.click(await within(hero).findByRole('button', { name: 'Terminer' }))
+  // La mission s'ouvre seule à l'écran, avec son minuteur.
+  expect(await screen.findByRole('timer')).toBeTruthy()
+  expect((await db.tasks.toArray())[0]).toMatchObject({ status: 'en_cours' })
+  await user.click(screen.getByRole('button', { name: 'Terminer' }))
+  await user.click(await screen.findByRole('link', { name: 'Retour à l’accueil' }))
 
+  expect(await screen.findByRole('heading', { name: 'C’est tout pour aujourd’hui.' })).toBeTruthy()
   expect(await screen.findByText('Terminé aujourd’hui (1)')).toBeTruthy()
   expect((await db.tasks.toArray())[0]).toMatchObject({ status: 'termine' })
 })
@@ -67,7 +72,7 @@ it('crée un chapitre, puis ne fait monter la maîtrise que par un exercice réu
   await user.click(screen.getByRole('button', { name: 'Fermer' }))
   expect(screen.getByLabelText('Maîtrise non évaluée')).toBeTruthy()
 
-  await user.click(await screen.findByRole('button', { name: 'Travailler' }))
+  await user.click(await screen.findByRole('button', { name: 'Noter le résultat' }))
   await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
   expect((await screen.findByRole('alert')).textContent).toContain('résultat')
   await user.click(screen.getByRole('button', { name: 'Réussi' }))

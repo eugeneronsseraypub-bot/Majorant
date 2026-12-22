@@ -73,7 +73,7 @@ describe('réactions', () => {
 
   it('fait de l’humour sur une étourderie, et varie ses répliques', () => {
     const ws = { ...base(), errors: [errorEntry({ category: 'etourderie', createdAt: '2027-01-05T18:00:00.000Z' })] }
-    const memory = { ...seen(), badges: earnedBadges(ws, '2027-01-05').map((b) => b.id) }
+    const memory = { ...seen(), badges: earnedBadges(ws).map((b) => b.id) }
     const once = mascotReaction(input({ ws, memory }))
     expect(once).toMatchObject({ mood: 'surpris', situation: 'etourderie' })
     const twice = mascotReaction(input({ ws, memory: { ...memory, lastLines: [once.line!] } }))
@@ -97,8 +97,8 @@ describe('progrès', () => {
   it('compte la semaine, propose un défi et débloque des accessoires', () => {
     const ws = { ...base(), attempts: [tried({ date: '2027-01-04', minutes: 20 }), tried({ stage: 'difficile', date: '2027-01-05', minutes: 30 })] }
     expect(weekRecap(ws, '2027-01-05')).toMatchObject({ activeDays: 2, attempts: 2, alone: 2, minutes: 50 })
-    expect(weeklyChallenge(ws, '2027-01-05')).toEqual({ title: 'Noter une séance 4 soirs cette semaine', done: 2, goal: 4 })
-    expect(earnedBadges(ws, '2027-01-05').flatMap((b) => b.accessory ?? [])).toEqual(['lunettes'])
+    expect(weeklyChallenge(ws, '2027-01-05')).toEqual({ id: 'soirs', title: 'Noter une séance 4 soirs cette semaine', done: 2, goal: 4 })
+    expect(earnedBadges(ws).flatMap((b) => b.accessory ?? [])).toEqual(['lunettes'])
   })
 })
 

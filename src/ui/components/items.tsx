@@ -15,7 +15,7 @@ import { Sheet } from './Sheet'
 export function CheckCircle({ checked, label, onToggle }: { checked: boolean; label: string; onToggle: () => void }) {
   return (
     <button type="button" role="checkbox" aria-checked={checked} aria-label={label} onClick={onToggle} className="grid size-11 shrink-0 place-items-center">
-      <span className={`grid size-6 place-items-center rounded-full border-2 ${checked ? 'border-accent bg-accent text-on-accent' : 'border-muted/60'}`}>
+      <span className={`grid size-6 place-items-center rounded-full border-2 ${checked ? 'fill border-transparent' : 'border-muted/60'}`}>
         {checked && <Check size={15} strokeWidth={3} aria-hidden />}
       </span>
     </button>
@@ -95,5 +95,16 @@ export function ChapterReviewSheet({ chapter, onClose }: { chapter: Chapter; onC
         }}
       />
     </Sheet>
+  )
+}
+
+export function Countdown({ days }: { days: number }) {
+  return (
+    <span
+      className={`grid h-11 w-12 shrink-0 place-items-center rounded-xl text-[15px] font-semibold tabular-nums ${days <= 2 ? 'bg-danger-soft text-danger' : 'bg-sunken'}`}
+      aria-label={days === 0 ? 'Aujourd’hui' : `Dans ${days} jour${days > 1 ? 's' : ''}`}
+    >
+      {days === 0 ? 'Auj.' : `J−${days}`}
+    </span>
   )
 }

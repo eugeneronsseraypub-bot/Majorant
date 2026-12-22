@@ -4,13 +4,15 @@ import { Link, NavLink } from 'react-router-dom'
 import type { Subject, SubjectColor } from '../../domain/schema'
 
 const variants = {
-  primary: 'bg-accent text-on-accent',
+  primary: 'fill shadow-[0_6px_20px_-6px_rgb(75_55_221/0.7)]',
   secondary: 'bg-sunken text-ink',
   ghost: 'text-accent',
   danger: 'bg-danger-soft text-danger',
 }
 
-const buttonClass = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-[15px] font-semibold active:opacity-70 disabled:opacity-40'
+const buttonClass = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-4 text-[15px] font-semibold transition-[scale,opacity] duration-100 active:scale-[0.98] active:opacity-80 disabled:opacity-40'
+/** Action principale d'un écran : pleine largeur, facile à atteindre du pouce. */
+export const bigButton = 'min-h-14 w-full text-[17px]'
 
 export function Button({
   variant = 'secondary',
@@ -36,17 +38,20 @@ export function ConfirmButton({
   label,
   confirmLabel,
   onConfirm,
+  quiet = false,
   className = '',
 }: {
   label: string
   confirmLabel: string
   onConfirm: () => void
+  /** Discret tant qu'on n'a pas appuyé une première fois. */
+  quiet?: boolean
   className?: string
 }) {
   const [armed, setArmed] = useState(false)
   return (
     <Button
-      variant="danger"
+      variant={quiet && !armed ? 'ghost' : 'danger'}
       className={className}
       onClick={() => {
         // Désarmé aussitôt : un second appui ne doit jamais relancer l'action.
@@ -67,7 +72,7 @@ export function AddButton({ label, onClick }: { label: string; onClick: () => vo
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="grid size-11 shrink-0 place-items-center rounded-full bg-accent text-on-accent active:opacity-70"
+      className="grid size-11 shrink-0 place-items-center rounded-full bg-sunken text-accent active:opacity-70"
     >
       <Plus size={22} aria-hidden />
     </button>
@@ -77,19 +82,25 @@ export function AddButton({ label, onClick }: { label: string; onClick: () => vo
 export function Page({
   title,
   eyebrow,
+  lead,
   action,
   back,
   wide = false,
+  scene,
   children,
 }: {
   title: ReactNode
   eyebrow?: ReactNode
+  /** À gauche du titre : Jarvis, le plus souvent. */
+  lead?: ReactNode
   action?: ReactNode
   back?: { to: string; label: string }
   wide?: boolean
+  /** Décor derrière le haut de l'écran. */
+  scene?: ReactNode
   children: ReactNode
 }) {
-  return (
+  const main = (
     <main
       className={`mx-auto w-full px-4 pt-[calc(var(--safe-top)+1rem)] pb-28 md:px-8 md:pt-8 md:pb-12 ${wide ? 'max-w-6xl' : 'max-w-2xl'}`}
     >
@@ -99,15 +110,25 @@ export function Page({
           {back.label}
         </Link>
       )}
-      <header className="mb-5 flex items-end justify-between gap-3">
-        <div className="min-w-0">
-          {eyebrow && <p className="text-[15px] text-muted">{eyebrow}</p>}
-          <h1 className="text-[28px] leading-tight font-bold tracking-tight break-words">{title}</h1>
+      <header className="mb-5 flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          {lead}
+          <div className="min-w-0">
+            <h1 className="text-[26px] leading-tight font-semibold tracking-[-0.02em] break-words">{title}</h1>
+            {eyebrow && <div className="mt-0.5 text-[15px] text-muted">{eyebrow}</div>}
+          </div>
         </div>
         {action}
       </header>
       {children}
     </main>
+  )
+  if (!scene) return main
+  return (
+    <div className="relative isolate">
+      <div className="scene-band absolute inset-x-0 top-0 -z-10 h-[440px] overflow-hidden">{scene}</div>
+      {main}
+    </div>
   )
 }
 
@@ -115,7 +136,7 @@ export function Section({ title, aside, children }: { title: string; aside?: Rea
   return (
     <section className="mb-7">
       <div className="mb-2 flex min-h-7 items-center justify-between gap-3 px-1">
-        <h2 className="text-[17px] font-semibold">{title}</h2>
+        <h2 className="text-[17px] font-semibold tracking-[-0.01em]">{title}</h2>
         {aside && <div className="text-sm text-muted">{aside}</div>}
       </div>
       {children}
@@ -126,9 +147,9 @@ export function Section({ title, aside, children }: { title: string; aside?: Rea
 /** Section repliée : le contenu secondaire reste accessible sans encombrer. */
 export function FoldedSection({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <details className="group mb-7">
-      <summary className="mb-2 flex min-h-11 items-center gap-1 px-1 text-[17px] font-semibold text-muted">
-        <ChevronRight size={18} aria-hidden className="group-open:rotate-90" />
+    <details className="group mb-3">
+      <summary className="flex min-h-11 items-center gap-1 px-1 text-[16px] font-medium text-muted group-open:mb-2">
+        <ChevronRight size={18} aria-hidden className="transition-transform duration-150 group-open:rotate-90" />
         {title}
       </summary>
       {children}
@@ -197,15 +218,17 @@ export function MasteryBar({ value }: { value: number | null }) {
         aria-label={value === null ? 'Maîtrise non évaluée' : `Maîtrise ${percent} %`}
         className="h-1.5 w-16 overflow-hidden rounded-full bg-sunken"
       >
-        <span className="block h-full rounded-full bg-accent" style={{ width: `${percent}%` }} />
+        <span className="block h-full rounded-full bg-gain" style={{ width: `${percent}%` }} />
       </span>
       {value === null ? '–' : `${percent} %`}
     </span>
   )
 }
 
-const segment = 'flex min-h-10 flex-1 items-center justify-center rounded-[10px] px-2 text-center text-sm font-medium'
-const segmentOn = 'bg-surface text-ink shadow-sm'
+const segment = 'flex min-h-11 flex-1 items-center justify-center rounded-full px-2 text-center text-sm font-medium'
+const segmentOn = 'fill'
+/** Rubriques d'un écran : plus discrètes qu'un choix. */
+const linkOn = 'bg-surface text-ink shadow-sm'
 const segmentOff = 'text-muted'
 
 export function Segmented<T extends string | number>({
@@ -220,7 +243,7 @@ export function Segmented<T extends string | number>({
   onChange: (value: T) => void
 }) {
   return (
-    <div role="group" aria-label={label} className="flex gap-0.5 rounded-xl bg-sunken p-0.5">
+    <div role="group" aria-label={label} className="flex gap-0.5 rounded-full bg-sunken p-0.5">
       {options.map((option) => (
         <button
           key={option.value}
@@ -238,9 +261,9 @@ export function Segmented<T extends string | number>({
 
 export function SubNav({ links }: { links: { to: string; label: string }[] }) {
   return (
-    <nav aria-label="Rubriques" className="mb-5 flex gap-0.5 rounded-xl bg-sunken p-0.5">
+    <nav aria-label="Rubriques" className="mb-5 flex gap-0.5 rounded-full bg-sunken p-0.5">
       {links.map((link) => (
-        <NavLink key={link.to} to={link.to} end className={({ isActive }) => `${segment} ${isActive ? segmentOn : segmentOff}`}>
+        <NavLink key={link.to} to={link.to} end className={({ isActive }) => `${segment} ${isActive ? linkOn : segmentOff}`}>
           {link.label}
         </NavLink>
       ))}
@@ -257,6 +280,30 @@ export function Notice({ tone = 'neutral', children }: { tone?: 'neutral' | 'dan
   return (
     <div role={tone === 'danger' ? 'alert' : 'status'} className={`rounded-xl px-4 py-3 text-[15px] ${tones[tone]}`}>
       {children}
+    </div>
+  )
+}
+
+/** Quelques chiffres sur une ligne, sans cadre : la valeur d'abord, puis ce qu'elle compte. */
+export function Measures({ items }: { items: { label: string; value: ReactNode }[] }) {
+  return (
+    <dl className="grid auto-cols-fr grid-flow-col divide-x divide-line">
+      {items.map(({ label, value }) => (
+        <div key={label} className="flex flex-col-reverse justify-end px-3 first:pl-1 last:pr-1">
+          <dt className="mt-1 text-sm leading-tight text-muted">{label}</dt>
+          <dd className="text-[26px] leading-none font-semibold tracking-[-0.02em] tabular-nums">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+/** Jauge horizontale d'un objectif chiffré. */
+export function Gauge({ done, goal, label, gold = false }: { done: number; goal: number; label: string; gold?: boolean }) {
+  const value = Math.min(done, goal)
+  return (
+    <div className={`${gold ? 'h-3' : 'h-2'} overflow-hidden rounded-full bg-sunken`} role="progressbar" aria-valuemin={0} aria-valuemax={goal} aria-valuenow={value} aria-label={label}>
+      <div className={`h-full rounded-full ${gold ? 'bg-[linear-gradient(90deg,#ffd37a,#ff9d2e)]' : 'bg-gain'}`} style={{ width: `${goal > 0 ? (value / goal) * 100 : 0}%` }} />
     </div>
   )
 }

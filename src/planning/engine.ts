@@ -3,7 +3,7 @@
  * de choses à faire. Fonctions pures et déterministes ; chaque élément porte la
  * raison de son rang, affichée telle quelle à l'étudiant.
  */
-import { clockToMinutes, daysBetween, formatDueDate, minutesOfDay, toISODate, weekdayOf, type ISODate } from '../domain/dates'
+import { addDays, clockToMinutes, daysBetween, formatDueDate, minutesOfDay, toISODate, weekdayOf, type ISODate } from '../domain/dates'
 import type { Deadline, Task, Workspace } from '../domain/schema'
 import { errorCycle } from '../pedagogy/error-cycle'
 import { isWeakChapter } from '../pedagogy/mastery'
@@ -204,27 +204,35 @@ export function buildWorkItems(ws: Workspace, today: ISODate): WorkItem[] {
 
 const byScore = (a: WorkItem, b: WorkItem) => b.score - a.score || a.minutes - b.minutes || a.key.localeCompare(b.key)
 
+/** Temps noté un jour donné : durée du minuteur si elle existe, sinon durée prévue de la tâche. */
 export function doneMinutesOn(ws: Workspace, today: ISODate): number {
   const tasks = ws.tasks.filter((t) => t.completedAt !== null && toISODate(new Date(t.completedAt)) === today)
   const reviews = ws.reviews.filter((r) => r.date === today)
   const attempts = ws.attempts.filter((a) => a.date === today)
   return (
-    tasks.reduce((s, t) => s + t.estimatedMinutes, 0) +
+    tasks.reduce((s, t) => s + (t.spentMinutes ?? t.estimatedMinutes), 0) +
     reviews.reduce((s, r) => s + r.minutes, 0) +
     attempts.reduce((s, a) => s + (a.minutes ?? 0), 0)
   )
+}
+
+export function doneMinutesBetween(ws: Workspace, from: ISODate, to: ISODate): number {
+  let total = 0
+  for (let day = from; day <= to; day = addDays(day, 1)) total += doneMinutesOn(ws, day)
+  return total
 }
 
 /**
  * Remplit la journée par ordre de priorité jusqu'au temps disponible.
  * Le travail obligatoire (retard, échéance du jour, prévu aujourd'hui) y figure
  * toujours : une journée surchargée doit se voir, pas se cacher.
+ * `skip` : activités déjà placées un autre jour, voir forecast.ts.
  */
-export function buildDayPlan(ws: Workspace, now: Date): DayPlan {
+export function buildDayPlan(ws: Workspace, now: Date, skip: ReadonlySet<string> = new Set()): DayPlan {
   const today = toISODate(now)
   // Une épreuve du jour déjà commencée ne se prépare plus. Sans heure notée, on ne sait pas : elle reste.
   const started = new Set(ws.deadlines.filter((d) => d.date === today && d.time !== null && clockToMinutes(d.time) <= minutesOfDay(now)).map((d) => d.id))
-  const items = buildWorkItems(ws, today).filter((i) => !(i.source === 'deadline-prep' && started.has(i.refId)))
+  const items = buildWorkItems(ws, today).filter((i) => !skip.has(i.key) && !(i.source === 'deadline-prep' && started.has(i.refId)))
   const doneMinutes = doneMinutesOn(ws, today)
   const study = remainingStudyMinutes(slotsOn(today, ws.slots, ws.settings.weekAReference), minutesOfDay(now))
   const target = weekdayOf(today) >= 6 ? ws.settings.weekendMinutes : ws.settings.weekdayMinutes

@@ -1,17 +1,24 @@
-import { FileText, House, Layers, ListTodo, MessageCircle, Settings, type LucideIcon } from 'lucide-react'
+import { BookOpen, CalendarDays, ChartNoAxesColumn, House, MessageCircle, Settings, type LucideIcon } from 'lucide-react'
 import { MascotIcon } from './components/Mascot'
 import { useEffect } from 'react'
-import { HashRouter, NavLink, Route, Routes, useLocation } from 'react-router-dom'
+import { HashRouter, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { clearDemo } from '../data/demo'
+import { useMascotPrefs } from '../data/jarvis-store'
 import { useRelayLink } from '../data/relay-db'
 import { processLibrary } from '../documents/extraction-service'
+import { applyAppearance } from './appearance'
 import { AnalysisScreen } from './screens/AnalysisScreen'
 import { AssistantScreen, JarvisScreen } from './screens/AssistantScreen'
+import { ChallengesScreen } from './screens/ChallengesScreen'
 import { ChapterScreen } from './screens/ChapterScreen'
 import { DocumentsScreen, DocumentViewer } from './screens/DocumentScreens'
 import { ErrorsScreen } from './screens/ErrorsScreen'
+import { FocusScreen } from './screens/FocusScreen'
+import { PersonalizeScreen } from './screens/PersonalizeScreen'
+import { ProgressScreen } from './screens/ProgressScreen'
 import { ProposalScreen } from './screens/ProposalScreen'
 import { RecallScreen } from './screens/RecallScreen'
+import { ReviewScreen } from './screens/ReviewScreen'
 import { SessionScreen } from './screens/SessionScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
 import { SkillsScreen, SubjectScreen, SubjectsScreen } from './screens/SubjectScreens'
@@ -27,16 +34,16 @@ interface Tab {
   to: string
   label: string
   icon: LucideIcon | typeof MascotIcon
-  /** Autres préfixes d'URL rattachés à cet onglet. */
-  also?: string
+  /** Débuts d'adresse rattachés à cet onglet, en plus du sien. */
+  also?: string[]
 }
 
 const tabs: Tab[] = [
-  { to: '/', label: 'Aujourd’hui', icon: House },
-  { to: '/travail', label: 'Travail', icon: ListTodo, also: '/semaine' },
+  { to: '/', label: 'Accueil', icon: House, also: ['/bilan', '/recitation'] },
+  { to: '/semaine', label: 'Planning', icon: CalendarDays, also: ['/travail'] },
   { to: '/jarvis', label: 'Jarvis', icon: MascotIcon },
-  { to: '/matieres', label: 'Matières', icon: Layers, also: '/matiere/ /chapitre/ /seance/' },
-  { to: '/documents', label: 'Documents', icon: FileText, also: '/document/' },
+  { to: '/progression', label: 'Progression', icon: ChartNoAxesColumn, also: ['/seance/'] },
+  { to: '/matieres', label: 'Cours', icon: BookOpen, also: ['/matiere/', '/chapitre/', '/documents', '/document/', '/analyse'] },
 ]
 
 // HashRouter : aucune règle de réécriture à configurer chez l'hébergeur.
@@ -59,24 +66,36 @@ function Shell() {
   useRelaySync()
   useReminderSync()
   useDossierSync()
+  const { animations } = useMascotPrefs()
+  useEffect(() => applyAppearance(animations), [animations])
   // Lecture des PDF en arrière-plan : au démarrage, puis à chaque document ajouté.
   const { ws } = useWorkspace()
   const library = ws.documents.map((d) => d.id).sort().join()
   useEffect(() => {
     if (library) void processLibrary().catch(() => undefined)
   }, [library])
+  // Rien autour de la mission en cours : ni onglets, ni menu.
+  const focused = pathname === '/focus'
   return (
-    <div className="min-h-dvh md:pl-56">
-      <Navigation />
+    <div className={focused ? 'flex min-h-dvh flex-col' : 'min-h-dvh md:pl-56'}>
+      <div className="status-bar" aria-hidden />
+      {!focused && <Navigation />}
       <DemoBanner />
       <Routes>
         <Route path="/" element={<TodayScreen />} />
+        <Route path="/focus" element={<FocusScreen />} />
+        <Route path="/bilan" element={<ReviewScreen />} />
         <Route path="/travail" element={<TasksScreen />} />
         <Route path="/travail/echeances" element={<DeadlinesScreen />} />
         <Route path="/semaine" element={<WeekScreen />} />
         <Route path="/matieres" element={<SubjectsScreen />} />
-        <Route path="/matieres/competences" element={<SkillsScreen />} />
-        <Route path="/matieres/erreurs" element={<ErrorsScreen />} />
+        <Route path="/progression" element={<ProgressScreen />} />
+        <Route path="/progression/competences" element={<SkillsScreen />} />
+        <Route path="/progression/erreurs" element={<ErrorsScreen />} />
+        <Route path="/progression/defis" element={<ChallengesScreen />} />
+        {/* Anciennes adresses. */}
+        <Route path="/matieres/competences" element={<Navigate to="/progression/competences" replace />} />
+        <Route path="/matieres/erreurs" element={<Navigate to="/progression/erreurs" replace />} />
         <Route path="/matiere/:id" element={<SubjectScreen />} />
         <Route path="/chapitre/:id" element={<ChapterScreen />} />
         <Route path="/seance/:id" element={<SessionScreen />} />
@@ -89,6 +108,7 @@ function Shell() {
         <Route path="/analyse" element={<AnalysisScreen />} />
         <Route path="/proposition/:id" element={<ProposalScreen />} />
         <Route path="/reglages" element={<SettingsScreen />} />
+        <Route path="/personnalisation" element={<PersonalizeScreen />} />
         <Route path="*" element={<TodayScreen />} />
       </Routes>
     </div>
@@ -99,12 +119,12 @@ function Navigation() {
   const connected = Boolean(useRelayLink())
   const { pathname } = useLocation()
   const isActive = (tab: Tab) =>
-    tab.to === '/' ? pathname === '/' : pathname.startsWith(tab.to) || (tab.also?.split(' ').some((prefix) => pathname.startsWith(prefix)) ?? false)
+    (tab.to === '/' ? pathname === '/' : pathname.startsWith(tab.to)) || (tab.also?.some((prefix) => pathname.startsWith(prefix)) ?? false)
 
   return (
     <nav
       aria-label="Navigation principale"
-      className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:inset-y-0 md:right-auto md:w-56 md:border-t-0 md:border-r md:px-3 md:py-6"
+      className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-bg pb-[env(safe-area-inset-bottom)] md:inset-y-0 md:right-auto md:w-56 md:border-t-0 md:border-r md:px-3 md:py-6"
     >
       <p className="mb-5 hidden px-3 text-xl font-bold tracking-tight md:block">Majorant</p>
       <div className="mx-auto grid max-w-lg grid-cols-5 md:grid-cols-1 md:gap-1">
@@ -112,7 +132,7 @@ function Navigation() {
           <TabLink key={tab.to} tab={tab} active={isActive(tab)} />
         ))}
         {connected && <TabLink tab={{ to: '/assistant', label: 'Claude', icon: MessageCircle }} active={pathname.startsWith('/assistant')} desktopOnly />}
-        <TabLink tab={{ to: '/reglages', label: 'Réglages', icon: Settings }} active={pathname === '/reglages'} desktopOnly />
+        <TabLink tab={{ to: '/reglages', label: 'Réglages', icon: Settings }} active={pathname === '/reglages' || pathname === '/personnalisation'} desktopOnly />
       </div>
     </nav>
   )
@@ -124,9 +144,11 @@ function TabLink({ tab, active, desktopOnly }: { tab: Tab; active: boolean; desk
     <NavLink
       to={tab.to}
       aria-current={active ? 'page' : undefined}
-      className={`min-h-[52px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium md:min-h-11 md:flex-row md:justify-start md:gap-3 md:rounded-xl md:px-3 md:text-[15px] ${desktopOnly ? 'hidden md:flex' : 'flex'} ${active ? 'text-accent md:bg-accent-soft' : 'text-muted'}`}
+      className={`min-h-[54px] flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors duration-150 md:min-h-11 md:flex-row md:justify-start md:gap-3 md:rounded-xl md:px-3 md:text-[15px] ${desktopOnly ? 'hidden md:flex' : 'flex'} ${active ? 'text-accent md:bg-accent-soft' : 'text-muted'}`}
     >
-      <Icon size={22} strokeWidth={active ? 2.3 : 1.8} aria-hidden />
+      <span className="grid h-6 place-items-center">
+        <Icon size={tab.to === '/jarvis' ? 26 : 22} strokeWidth={active ? 2.3 : 1.8} aria-hidden />
+      </span>
       {tab.label}
     </NavLink>
   )

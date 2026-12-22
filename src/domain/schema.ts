@@ -68,6 +68,8 @@ export const taskSchema = entity.extend({
   status: z.enum(taskStatuses),
   priority: z.enum(priorities),
   estimatedMinutes: z.number().int().positive(),
+  /** Durée mesurée par le minuteur ; absente si la tâche a été cochée sans lui. */
+  spentMinutes: z.number().int().positive().nullable().optional(),
   dueDate: isoDate.nullable(),
   /** Jour où l'on a choisi de faire la tâche (distinct de la date limite). */
   plannedFor: isoDate.nullable(),

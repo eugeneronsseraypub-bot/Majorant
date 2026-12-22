@@ -1,8 +1,12 @@
 /** Prochaine activité et panneaux de travail, communs au chapitre, à la séance et au carnet d'erreurs. */
+import { Play } from 'lucide-react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { startFocus } from '../data/focus-store'
 import { stageLabels } from '../domain/labels'
 import type { Exercise, Knowledge, NewEntity, Skill } from '../domain/schema'
 import type { Recommendation } from '../pedagogy/choice'
-import { Button, ButtonLink } from './components/primitives'
+import { practiceMethod } from '../pedagogy/method'
+import { bigButton, Button, ButtonLink } from './components/primitives'
 import { ExerciseForm, KnowledgeForm, SkillForm } from './forms'
 import { ExerciseSheet, RecallSheet, SkillSheet } from './practice-sheets'
 import { useWorkspace } from './workspace'
@@ -70,19 +74,35 @@ export function describe(next: Recommendation): { title: string; action: string;
 export function NextStep({ label, next, showSession = false, onOpen }: { label: string; next: Recommendation; showSession?: boolean; onOpen: (panel: PracticePanel) => void }) {
   const { title, action, panel } = describe(next)
   const skill = next.type === 'connaissance' ? null : next.skill
+  const navigate = useNavigate()
+  const { pathname, search } = useLocation()
+  const start = (exercise: Exercise) => {
+    startFocus({ key: `exercise:${exercise.id}`, title: exercise.title, method: practiceMethod(exercise.stage), minutes: exercise.targetMinutes, back: pathname + search })
+    navigate('/focus')
+  }
   return (
-    <section aria-label={label} className="mb-7 rounded-2xl bg-surface p-5">
-      <p className="text-sm font-semibold text-accent">{label}</p>
-      <h2 className="mt-1 text-xl leading-snug font-bold tracking-tight break-words">{title}</h2>
+    <section aria-label={label} className="paper mb-7 rounded-2xl p-5">
+      <p className="text-[15px] font-semibold text-accent">{label}</p>
+      <h2 className="mt-1 text-[22px] leading-[1.2] font-semibold tracking-[-0.02em] break-words">{title}</h2>
       {showSession && next.type === 'exercice' && skill && <p className="mt-0.5 text-[15px] break-words">{skill.label}</p>}
       <p className="mt-1 text-[15px] text-muted">{next.reason}</p>
       {next.error && (
-        <p className="mt-2 line-clamp-3 rounded-xl bg-bg px-3 py-2 text-[15px] break-words">Erreur en cause : {next.error.description}</p>
+        <p className="mt-2 line-clamp-3 rounded-xl bg-sunken px-3 py-2 text-[15px] break-words">Erreur en cause : {next.error.description}</p>
       )}
-      <div className="mt-4 flex flex-wrap gap-2">
-        <Button variant="primary" className="flex-1" onClick={() => onOpen(panel)}>{action}</Button>
-        {showSession && skill && <ButtonLink to={`/seance/${skill.id}`}>Séance guidée</ButtonLink>}
-      </div>
+      {next.type === 'exercice' ? (
+        <>
+          <Button variant="primary" className={`mt-4 ${bigButton}`} onClick={() => start(next.exercise)}>Commencer<Play size={17} fill="currentColor" aria-hidden /></Button>
+          <div className="mt-2 flex gap-2">
+            <Button className="flex-1" onClick={() => onOpen(panel)}>Noter le résultat</Button>
+            {showSession && skill && <ButtonLink to={`/seance/${skill.id}`} className="flex-1">Séance guidée</ButtonLink>}
+          </div>
+        </>
+      ) : (
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Button variant="primary" className="flex-1" onClick={() => onOpen(panel)}>{action}</Button>
+          {showSession && skill && <ButtonLink to={`/seance/${skill.id}`}>Séance guidée</ButtonLink>}
+        </div>
+      )}
     </section>
   )
 }

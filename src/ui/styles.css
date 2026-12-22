@@ -1,39 +1,145 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/instrument-sans/index.css';
 
+/* Un sens par couleur : violet pour agir, menthe pour ce qui est acquis, or pour les défis, corail pour l'urgent. */
 :root {
-  color-scheme: light dark;
   --safe-top: env(safe-area-inset-top, 0px);
-  --bg: #f4f4f2;
-  --surface: #ffffff;
-  --sunken: #eaebe7;
-  --ink: #161816;
-  --muted: #5f645f;
-  --line: #e2e3de;
-  --accent: #1f5c4a;
-  --on-accent: #ffffff;
-  --accent-soft: #e3eeea;
-  --danger: #b23a2b;
-  --danger-soft: #f9e9e6;
+  /* Boutons et sélections : violet plein et texte blanc, dans les deux thèmes. */
+  --fill: #5b46ec;
+  --fill-haut: #6350ec;
+  --fill-bas: #4a37dd;
+  --on-fill: #ffffff;
+  color-scheme: dark;
+  --bg: #0a0a24;
+  --surface: #17173f;
+  --sunken: #252458;
+  --ink: #f1efff;
+  --muted: #aeabd8;
+  --line: #2d2c66;
+  --accent: #ab9dff;
+  --accent-soft: #2c2570;
+  --gain: #4be0b6;
+  --gain-soft: #0f3a37;
+  --gold: #ffc35a;
+  --gold-soft: #3c2c1e;
+  --danger: #ff9d9d;
+  --danger-soft: #431c38;
+  --ciel-1: #0a0a24;
+  --ciel-2: #1f1763;
+  --ciel-3: #4a33b8;
+  --lueur: #7f6bff;
+  --crete-1: #33289a;
+  --crete-2: #211a6b;
+  --crete-3: #141147;
 }
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0e100f;
-    --surface: #1a1d1b;
-    --sunken: #262a27;
-    --ink: #eff1ee;
-    --muted: #a0a6a1;
-    --line: #2c312e;
-    --accent: #83c9ac;
-    --on-accent: #0b1f17;
-    --accent-soft: #1d3129;
-    --danger: #f09082;
-    --danger-soft: #3a1f1b;
+:root[data-theme='clair'] {
+  color-scheme: light;
+  --bg: #f4f2fd;
+  --surface: #ffffff;
+  --sunken: #e6e2f7;
+  --ink: #17143a;
+  --muted: #5c5884;
+  --line: #dcd7f0;
+  --accent: #4f3bdc;
+  --accent-soft: #e6e0ff;
+  --gain: #0b7358;
+  --gain-soft: #d6f3e9;
+  --gold: #8a5a00;
+  --gold-soft: #ffefcc;
+  --danger: #b3303a;
+  --danger-soft: #fbe5e7;
+  --ciel-1: #f4f2fd;
+  --ciel-2: #ded6ff;
+  --ciel-3: #bfb2ff;
+  --lueur: #ffffff;
+  --crete-1: #a99bf0;
+  --crete-2: #c3b9f7;
+  --crete-3: #dcd5fb;
+}
+@media (prefers-color-scheme: light) {
+  :root[data-theme='auto'] {
+    color-scheme: light;
+    --bg: #f4f2fd;
+    --surface: #ffffff;
+    --sunken: #e6e2f7;
+    --ink: #17143a;
+    --muted: #5c5884;
+    --line: #dcd7f0;
+    --accent: #4f3bdc;
+    --accent-soft: #e6e0ff;
+    --gain: #0b7358;
+    --gain-soft: #d6f3e9;
+    --gold: #8a5a00;
+    --gold-soft: #ffefcc;
+    --danger: #b3303a;
+    --danger-soft: #fbe5e7;
+    --ciel-1: #f4f2fd;
+    --ciel-2: #ded6ff;
+    --ciel-3: #bfb2ff;
+    --lueur: #ffffff;
+    --crete-1: #a99bf0;
+    --crete-2: #c3b9f7;
+    --crete-3: #dcd5fb;
   }
+}
+/* Écrans toujours nocturnes (minuteur, repos), quel que soit le thème. */
+.nuit {
+  color-scheme: dark;
+  --bg: #0a0a24;
+  --surface: #17173f;
+  --sunken: #252458;
+  --ink: #f1efff;
+  --muted: #aeabd8;
+  --line: #2d2c66;
+  --accent: #ab9dff;
+  --accent-soft: #2c2570;
+  --gain: #4be0b6;
+  --gain-soft: #0f3a37;
+  --gold: #ffc35a;
+  --gold-soft: #3c2c1e;
+  --danger: #ff9d9d;
+  --danger-soft: #431c38;
+  --ciel-1: #0a0a24;
+  --ciel-2: #1f1763;
+  --ciel-3: #4a33b8;
+  --lueur: #7f6bff;
+  --crete-1: #33289a;
+  --crete-2: #211a6b;
+  --crete-3: #141147;
+  background-color: var(--bg);
+  color: var(--ink);
+}
+.scene-bivouac {
+  --lueur: #ff9a5c;
+}
+.scene-crepuscule {
+  --ciel-1: #0a0a24;
+  --ciel-2: #43298f;
+  --ciel-3: #d0679f;
+  --lueur: #ffb07c;
+  --crete-1: #5a3a9c;
+  --crete-2: #34257a;
+  --crete-3: #1a1450;
+}
+/* Papier clair posé sur la nuit : bulles de Jarvis et carte de la mission. */
+.paper {
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --sunken: #e2dbff;
+  --ink: #17143a;
+  --muted: #57537f;
+  --line: #d5cdf6;
+  --accent: #4a37d6;
+  --accent-soft: #e3dcff;
+  --gain: #0b7358;
+  --danger: #ad2b36;
+  background: linear-gradient(165deg, #ffffff, #e7e1ff);
+  box-shadow: 0 6px 20px -8px rgb(30 22 90 / 0.45);
+  color: var(--ink);
 }
 
 @theme inline {
-  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-sans: 'Instrument Sans Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-sunken: var(--sunken);
@@ -41,10 +147,17 @@
   --color-muted: var(--muted);
   --color-line: var(--line);
   --color-accent: var(--accent);
-  --color-on-accent: var(--on-accent);
+  --color-fill: var(--fill);
+  --color-on-fill: var(--on-fill);
+  --color-gold: var(--gold);
+  --color-gold-soft: var(--gold-soft);
   --color-accent-soft: var(--accent-soft);
+  --color-gain: var(--gain);
+  --color-gain-soft: var(--gain-soft);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
+  --radius-xl: 14px;
+  --radius-2xl: 20px;
 }
 
 @layer base {
@@ -80,8 +193,66 @@
 }
 
 @layer components {
+  .fill {
+    background: linear-gradient(180deg, var(--fill-haut), var(--fill-bas));
+    color: var(--on-fill);
+  }
+  /* Tout un bloc violet : ses textes et ses cases suivent. */
+  .fill-block {
+    --ink: #ffffff;
+    --muted: #eceaff;
+    --accent: #ffffff;
+    --bg: #2c1ea0;
+  }
+  /* Sur grand écran, le décor se fond sur les côtés. */
+  @media (min-width: 48rem) {
+    .scene-band {
+      max-width: 40rem;
+      margin-inline: auto;
+      mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent), linear-gradient(#000 75%, transparent);
+      mask-composite: intersect;
+    }
+  }
+  /* Curseurs du caractère de Jarvis. */
+  .slider {
+    --part: 0%;
+    appearance: none;
+    height: 2.75rem;
+    width: 100%;
+    background: linear-gradient(90deg, var(--fill-haut) var(--part), var(--sunken) var(--part)) center / 100% 6px no-repeat;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+  .slider::-webkit-slider-thumb {
+    appearance: none;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 999px;
+    border: 4px solid var(--fill-haut);
+    background: #fff;
+  }
+  .slider::-moz-range-thumb {
+    width: 1rem;
+    height: 1rem;
+    border-radius: 999px;
+    border: 4px solid var(--fill-haut);
+    background: #fff;
+  }
+  /* Interrupteur : une case à cocher, dessinée comme sur l'iPhone. */
+  .switch {
+    appearance: none;
+    flex-shrink: 0;
+    width: 3.25rem;
+    height: 2rem;
+    border-radius: 999px;
+    background: radial-gradient(circle at 1rem 50%, #fff 0.75rem, transparent 0.8rem), var(--muted);
+    transition: background-position 0.15s;
+  }
+  .switch:checked {
+    background: radial-gradient(circle at calc(100% - 1rem) 50%, #fff 0.75rem, transparent 0.8rem), #1f9d7c;
+  }
   /* Le bandeau occupe déjà la zone de l'encoche. */
-  .demo-banner ~ main {
+  .demo-banner ~ * {
     --safe-top: 0px;
   }
   /* 16 px minimum : en dessous, iOS zoome sur le champ actif. */
@@ -104,12 +275,39 @@
     display: flex;
   }
   .sheet::backdrop {
-    background: rgb(0 0 0 / 0.4);
+    background: rgb(4 6 16 / 0.6);
   }
   @media (min-width: 48rem) {
     .sheet {
       @apply m-auto max-w-lg rounded-2xl;
     }
+  }
+}
+
+/* Barre d'état de l'iPhone : son texte est blanc, elle reste donc sombre dans les deux thèmes. */
+.status-bar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 20;
+  height: env(safe-area-inset-top, 0px);
+  background: linear-gradient(#0a0a24 72%, rgb(10 10 36 / 0));
+}
+
+/* Mouvements courts, transformation et opacité seulement. Coupés par le réglage ou par l'iPhone. */
+.rise { animation: rise 0.28s cubic-bezier(0.2, 0.8, 0.3, 1) both; }
+.sheet[open] { animation: rise 0.24s cubic-bezier(0.2, 0.8, 0.3, 1) both; }
+.sheet[open]::backdrop { animation: fade 0.2s ease-out both; }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+@keyframes fade { from { opacity: 0; } }
+:root[data-animations='non'] :is(.rise, .sheet),
+:root[data-animations='non'] .sheet::backdrop {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rise,
+  .sheet[open],
+  .sheet[open]::backdrop {
+    animation: none;
   }
 }
 
@@ -137,6 +335,7 @@
   transform-origin: 50% 0;
 }
 .mascot-bob { animation: mascot-bob 3.4s ease-in-out infinite; }
+.mascot-souffle { animation: mascot-souffle 5s ease-in-out infinite; }
 .mascot-eyes { animation: mascot-blink 5s infinite; }
 .mascot-pas-g { animation: mascot-pas-g 2.4s ease-in-out infinite; }
 .mascot-pas-d { animation: mascot-pas-d 2.4s ease-in-out infinite; }
@@ -157,6 +356,7 @@
 .mascot-sparkle { opacity: 0; animation: mascot-etincelle 1.4s ease-out 2; }
 .mascot-zzz { animation: mascot-zzz 3s ease-in-out infinite; }
 @keyframes mascot-bob { 50% { transform: translateY(-2px); } }
+@keyframes mascot-souffle { 50% { transform: translateY(-3px); } }
 @keyframes mascot-blink { 0%, 93%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
 @keyframes mascot-pas-g { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-5deg); } }
 @keyframes mascot-pas-d { 0%, 100% { transform: rotate(0); } 75% { transform: rotate(5deg); } }

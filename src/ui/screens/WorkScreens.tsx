@@ -2,16 +2,15 @@ import { useState } from 'react'
 import { addDays, daysBetween, formatLongDate, formatShortDate, toISODate } from '../../domain/dates'
 import { deadlineKindLabels } from '../../domain/labels'
 import type { Deadline, Task } from '../../domain/schema'
-import { TaskList } from '../components/items'
+import { Countdown, TaskList } from '../components/items'
 import { AddButton, Button, Empty, FoldedSection, List, Meta, Page, Section, SubNav } from '../components/primitives'
 import { DeadlineForm, TaskForm } from '../forms'
 import { useWorkspace } from '../workspace'
-import { Countdown } from './TodayScreen'
 
-const links = [
+export const planningLinks = [
+  { to: '/semaine', label: 'Semaine' },
   { to: '/travail', label: 'Tâches' },
   { to: '/travail/echeances', label: 'Échéances' },
-  { to: '/semaine', label: 'Semaine' },
 ]
 
 export function TasksScreen() {
@@ -33,8 +32,8 @@ export function TasksScreen() {
   ].filter((group) => group.tasks.length > 0)
 
   return (
-    <Page title="Travail" action={<AddButton label="Ajouter une tâche" onClick={() => setAdding(true)} />}>
-      <SubNav links={links} />
+    <Page title="Planning" action={<AddButton label="Ajouter une tâche" onClick={() => setAdding(true)} />}>
+      <SubNav links={planningLinks} />
       {groups.map((group) => (
         <Section key={group.title} title={group.title} aside={group.tasks.length}>
           <TaskList tasks={group.tasks} />
@@ -63,8 +62,8 @@ export function DeadlinesScreen() {
   const upcoming = ws.deadlines.filter((d) => d.date >= today)
   const past = ws.deadlines.filter((d) => d.date < today).reverse()
   return (
-    <Page title="Travail" action={<AddButton label="Ajouter une échéance" onClick={() => setEditing('new')} />}>
-      <SubNav links={links} />
+    <Page title="Planning" action={<AddButton label="Ajouter une échéance" onClick={() => setEditing('new')} />}>
+      <SubNav links={planningLinks} />
       {upcoming.length > 0 ? (
         <DeadlineList deadlines={upcoming} onOpen={setEditing} />
       ) : (

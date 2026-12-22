@@ -13,10 +13,11 @@ import { documentKindLabels, documentOriginLabels } from '../../domain/labels'
 import type { DocumentMeta } from '../../domain/schema'
 import { DocumentLinkFields, SubjectChapterFields, useDraft } from '../components/fields'
 import { checkImport, PdfPicker, PendingPdfList, ReusedSheet } from '../components/pdf'
-import { Button, Card, ConfirmButton, Empty, List, Meta, Notice, Page, Section } from '../components/primitives'
+import { Button, Card, ConfirmButton, Empty, List, Meta, Notice, Page, Section, SubNav } from '../components/primitives'
 import { FormSheet } from '../components/Sheet'
 import { DocumentForm } from '../forms'
 import { useWorkspace } from '../workspace'
+import { courseLinks } from './SubjectScreens'
 
 export function DocumentsScreen() {
   const { ws, subject } = useWorkspace()
@@ -45,18 +46,19 @@ export function DocumentsScreen() {
 
   return (
     <Page
-      title="Documents"
+      title="Cours"
       action={
-        <PdfPicker label="Importer des PDF" className="grid size-11 shrink-0 place-items-center rounded-full bg-accent text-on-accent" onPick={setFiles}>
+        <PdfPicker label="Importer des PDF" className="grid size-11 shrink-0 place-items-center rounded-full bg-sunken text-accent" onPick={setFiles}>
           <Plus size={22} aria-hidden />
         </PdfPicker>
       }
     >
+      <SubNav links={courseLinks} />
       {ws.documents.length === 0 ? (
         <Empty
           title="Aucun document"
           action={
-            <PdfPicker label="Choisir des PDF" className="inline-flex min-h-11 items-center rounded-xl bg-accent px-4 text-[15px] font-semibold text-on-accent" onPick={setFiles}>
+            <PdfPicker label="Choisir des PDF" className="inline-flex min-h-11 items-center fill rounded-full px-4 text-[15px] font-semibold" onPick={setFiles}>
               Choisir des PDF
             </PdfPicker>
           }

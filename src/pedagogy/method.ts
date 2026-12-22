@@ -2,7 +2,7 @@
  * Comment travailler : une consigne courte par activité, fondée sur les méthodes les
  * mieux établies (rappel actif, espacement, alternance, correction de ses erreurs).
  */
-import type { AttemptStage, Task } from '../domain/schema'
+import type { AttemptStage, ErrorEntry, Task } from '../domain/schema'
 
 export const RECALL_METHOD = 'Cours fermé, écris chaque point de mémoire, puis compare mot à mot.'
 export const CHAPTER_METHOD = 'Feuille blanche : écris le plan et les énoncés du chapitre, puis complète avec le cours.'
@@ -26,4 +26,15 @@ export const taskMethods: Record<Task['kind'], string> = {
   colle: 'Récite les démonstrations au tableau ou à voix haute.',
   ds: 'Fais un sujet en temps limité, puis corrige-le le lendemain.',
   autre: 'Une seule chose à la fois, téléphone hors de portée.',
+}
+
+/** Que changer quand une même cause d'erreur revient. */
+export const causeAdvice: Record<ErrorEntry['category'], string> = {
+  cours: 'récite les énoncés utiles avant de commencer l’exercice.',
+  methode: 'avant d’écrire, nomme la méthode et ce qui la rend possible ici.',
+  calcul: 'une ligne, une opération, et vérifie sur un cas simple à la fin.',
+  comprehension: 'reformule l’énoncé avec tes mots avant de chercher.',
+  redaction: 'cite chaque théorème avec ses hypothèses, puis relis comme un correcteur.',
+  etourderie: 'garde trois minutes pour relire signes, unités et recopies.',
+  temps: 'fixe une durée par question et passe à la suivante quand elle est écoulée.',
 }

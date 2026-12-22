@@ -1,4 +1,4 @@
-import { ImagePlus, X } from 'lucide-react'
+import { ArrowUp, ImagePlus, SlidersHorizontal, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useChat, useRelayLink, useThreads, useUnreadThreads, type ChatMessage, type ChatThread } from '../../data/relay-db'
@@ -8,12 +8,11 @@ import { clearChat, deliver, isWaiting, markChatRead, needsRetry, receiveAnswers
 import { speakable } from '../../relay/math-text'
 import { preparePhoto } from '../../relay/photo'
 import { describeThread, GENERAL, JARVIS, threadPath } from '../../relay/threads'
-import { TextArea } from '../components/fields'
 import { MathText } from '../components/MathText'
-import { Button, ButtonLink, ConfirmButton, Empty, FoldedSection, List, Meta, Notice, Page, RowChevron } from '../components/primitives'
+import { ButtonLink, ConfirmButton, Empty, FoldedSection, List, Meta, Notice, Page, RowChevron } from '../components/primitives'
 import { splitMood } from '../../pedagogy/mascot'
 import { Mascot } from '../components/Mascot'
-import { JarvisHeader, JarvisProgress, MemoryList } from '../jarvis'
+import { JarvisHeader, MemoryList, QuickQuestions } from '../jarvis'
 import { useWorkspace } from '../workspace'
 
 const POLL_MS = 5_000
@@ -60,12 +59,12 @@ function Conversation({ thread, jarvis = false }: { thread: string; jarvis?: boo
 
   if (link === undefined || !messages) return null
   return (
-    <Page title={jarvis ? 'Jarvis' : thread ? title : 'Demander à Claude'} eyebrow={jarvis ? 'Ton coach, avec Claude' : thread && 'Discussion avec Claude'} back={jarvis ? undefined : { to: '/', label: 'Aujourd’hui' }}>
+    <Page title={jarvis ? 'Jarvis' : thread ? title : 'Demander à Claude'} eyebrow={jarvis ? 'Ton coach de prépa' : thread && 'Discussion avec Claude'} action={jarvis && <Link to="/personnalisation" aria-label="Personnaliser Jarvis" className="grid size-11 shrink-0 place-items-center rounded-full bg-sunken"><SlidersHorizontal size={20} aria-hidden /></Link>} back={jarvis ? undefined : { to: '/', label: 'Aujourd’hui' }}>
       {jarvis && <JarvisHeader />}
       {!thread && <ThreadList threads={threads} />}
       {messages.length === 0 && link && (
         <p className="mb-5 text-[15px] text-muted">
-          {jarvis ? 'Parle-lui de ton organisation, de ta motivation ou de ce qui te bloque. Tes questions d’exercice vont dans « Demander à Claude ».' : thread ? 'Cette discussion ne concerne que ce travail.' : 'Pose une question ou photographie ta réponse à un exercice.'} Claude répond ici, en une minute environ. Il peut se tromper, surtout sur une photo : vérifie avec ton cours.
+          {jarvis ? 'Organisation, motivation, ce qui te bloque : écris-lui.' : thread ? 'Cette discussion ne concerne que ce travail.' : 'Pose une question ou photographie ta réponse à un exercice.'} Claude répond ici, en une minute environ. Il peut se tromper{jarvis ? '.' : ', surtout sur une photo : vérifie avec ton cours.'}
         </p>
       )}
       {topic && link && !jarvis && (
@@ -74,11 +73,12 @@ function Conversation({ thread, jarvis = false }: { thread: string; jarvis?: boo
           <MathText text={topic.context} className="rounded-xl bg-surface px-3 py-2.5 text-[15px]" />
         </details>
       )}
-      <ol className="mb-5 space-y-3" aria-label="Conversation">
+      <ol className="mb-5 space-y-3 empty:hidden" aria-label="Conversation">
         {messages.map((m) => (
           <Bubble key={m.id} message={m} />
         ))}
       </ol>
+      {jarvis && link && <QuickQuestions />}
       {link ? (
         <Composer thread={thread ? { id: thread, title, context: topic?.context ?? '' } : undefined} />
       ) : (
@@ -87,9 +87,15 @@ function Conversation({ thread, jarvis = false }: { thread: string; jarvis?: boo
         </Empty>
       )}
       <div ref={end} />
-      {jarvis && <div className="mt-8"><JarvisProgress /></div>}
-      {jarvis && link && <MemoryList />}
-      {messages.length > 0 && <ConfirmButton className="mt-8 w-full" label="Effacer la conversation" confirmLabel="Effacer de cet appareil ?" onConfirm={() => void clearChat(thread)} />}
+      {jarvis && link && (
+        <div className="mt-6">
+          <Link to="/assistant" className="mb-1 inline-flex min-h-11 items-center px-1 text-[16px] font-medium text-accent">
+            Poser une question sur un exercice
+          </Link>
+          <MemoryList />
+        </div>
+      )}
+      {messages.length > 0 && <ConfirmButton quiet className="mt-4" label="Effacer la conversation" confirmLabel="Effacer de cet appareil ?" onConfirm={() => void clearChat(thread)} />}
     </Page>
   )
 }
@@ -128,7 +134,7 @@ function Bubble({ message }: { message: ChatMessage }) {
   return (
     <li className={mine ? 'pl-8' : avatar ? 'flex items-end gap-2 pr-2' : 'pr-4'}>
       {avatar && <Mascot mood={mood ?? 'neutre'} size={36} animate={false} className="mb-1" />}
-      <div className={`min-w-0 flex-1 rounded-2xl px-4 py-3 ${mine ? 'bg-accent-soft' : 'bg-surface'}`}>
+      <div className={`min-w-0 flex-1 rounded-3xl px-4 py-3 ${mine ? 'fill fill-block rounded-br-md' : 'rounded-bl-md bg-surface'}`}>
         <p className="sr-only">{mine ? 'Toi' : 'Claude'}</p>
         {message.subject && <p className="mb-1 text-sm font-semibold text-accent">{message.subject.title}</p>}
         {message.photos.length > 0 && !message.analysis && (
@@ -210,7 +216,7 @@ function Composer({ thread }: { thread?: NewQuestion['thread'] }) {
 
   return (
     <form
-      className="space-y-3 rounded-2xl bg-surface p-4"
+      className="space-y-2"
       onSubmit={(event) => {
         event.preventDefault()
         // L'envoi continue seul : son état s'affiche sous la question.
@@ -227,7 +233,6 @@ function Composer({ thread }: { thread?: NewQuestion['thread'] }) {
           <button type="button" aria-label="Retirer l’exercice" className="grid size-11 shrink-0 place-items-center" onClick={removeSubject}><X size={18} aria-hidden /></button>
         </div>
       )}
-      <TextArea label={subject ? 'Ta réponse ou ta question' : 'Ta question'} value={text} onChange={setText} rows={3} />
       {photos.length > 0 && (
         <ul className="flex flex-wrap gap-2">
           {photos.map((photo, i) => (
@@ -241,9 +246,9 @@ function Composer({ thread }: { thread?: NewQuestion['thread'] }) {
         </ul>
       )}
       {error && <Notice tone="danger">{error}</Notice>}
-      <div className="flex gap-2">
+      <div className="flex items-end gap-1 rounded-[26px] border border-line bg-surface p-1.5 focus-within:outline-2 focus-within:outline-accent">
         {photos.length < MAX_PHOTOS && (
-          <label className="relative flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-sunken px-4 text-[15px] font-semibold focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent">
+          <label className="relative grid size-11 shrink-0 place-items-center rounded-full text-muted focus-within:outline-2 focus-within:outline-accent">
             <input
               type="file"
               // Sans HEIC : l'iPhone convertit alors lui-même ses photos en JPEG.
@@ -258,12 +263,22 @@ function Composer({ thread }: { thread?: NewQuestion['thread'] }) {
                 if (files.length > 0) void addPhotos(files)
               }}
             />
-            <ImagePlus size={18} aria-hidden /> {busy ? 'Un instant…' : 'Photo'}
+            <ImagePlus size={22} aria-hidden className={busy ? 'opacity-40' : ''} />
           </label>
         )}
-        <Button type="submit" variant="primary" className="flex-1" disabled={busy || (!text.trim() && photos.length === 0)}>Envoyer</Button>
+        <textarea
+          aria-label={subject ? 'Ta réponse ou ta question' : 'Ta question'}
+          placeholder={busy ? 'Photo en préparation…' : thread?.id === JARVIS ? 'Écris à Jarvis' : 'Écris ta question'}
+          rows={1}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          className="field-sizing-content max-h-40 min-h-11 min-w-0 flex-1 resize-none bg-transparent px-2 py-2.5 text-base leading-6 outline-none placeholder:text-muted"
+        />
+        <button type="submit" aria-label="Envoyer" disabled={busy || (!text.trim() && photos.length === 0)} className="grid size-11 shrink-0 place-items-center rounded-full fill active:opacity-80 disabled:bg-sunken disabled:text-muted">
+          <ArrowUp size={22} strokeWidth={2.4} aria-hidden />
+        </button>
       </div>
-      <p className="text-sm text-muted">Ta question et tes photos passent par ton relais, puis par Claude. Évite d’y montrer ton nom.</p>
+      <p className="px-1 text-sm text-muted">Ta question et tes photos passent par ton relais, puis par Claude. Évite d’y montrer ton nom.</p>
     </form>
   )
 }

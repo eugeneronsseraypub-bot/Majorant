@@ -1,0 +1,90 @@
+/**
+ * Minuteur de la mission en cours, propre à cet appareil. Il garde l'heure de départ et non un
+ * décompte : iOS suspend l'application, le temps écoulé reste juste au retour.
+ */
+import { useSyncExternalStore } from 'react'
+
+export interface FocusTimer {
+  /** « task:<id> » ou « exercise:<id> ». */
+  key: string
+  title: string
+  method: string
+  /** Durée visée, si elle est connue. */
+  minutes: number | null
+  /** Millisecondes comptées avant la dernière reprise. */
+  elapsed: number
+  /** Heure de la dernière reprise ; null en pause. */
+  startedAt: number | null
+  /** Écran où revenir ensuite. */
+  back: string
+}
+
+const KEY = 'majorant-focus'
+const CHANGE = 'majorant-focus'
+/** Au-delà, le minuteur a sans doute été oublié : sa durée ne veut plus rien dire. */
+const FORGOTTEN_MS = 3 * 60 * 60_000
+
+export const elapsedMs = (timer: FocusTimer, now: number) => timer.elapsed + (timer.startedAt === null ? 0 : Math.max(0, now - timer.startedAt))
+export const isForgotten = (timer: FocusTimer, now: number) => elapsedMs(timer, now) > FORGOTTEN_MS
+/** Durée à noter, en minutes entières ; null si elle n'est pas fiable. */
+export const workedMinutes = (timer: FocusTimer, now: number) => (isForgotten(timer, now) ? null : Math.max(1, Math.round(elapsedMs(timer, now) / 60_000)))
+
+/** 125 000 ms → « 2:05 ». Au-delà d'une heure : « 1:02:05 ». */
+export function clockOf(ms: number): string {
+  const total = Math.floor(ms / 1000)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const minutes = Math.floor(total / 60)
+  return minutes >= 60 ? `${Math.floor(minutes / 60)}:${pad(minutes % 60)}:${pad(total % 60)}` : `${minutes}:${pad(total % 60)}`
+}
+
+let cached: { raw: string | null; value: FocusTimer | null } = { raw: null, value: null }
+export function loadFocus(): FocusTimer | null {
+  const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(KEY)
+  if (raw !== cached.raw) {
+    let value: FocusTimer | null = null
+    try {
+      const saved = raw ? (JSON.parse(raw) as FocusTimer) : null
+      if (saved && typeof saved.key === 'string' && typeof saved.elapsed === 'number') value = saved
+    } catch {
+      // Valeur illisible : pas de minuteur, rien d'autre n'en dépend.
+    }
+    cached = { raw, value }
+  }
+  return cached.value
+}
+
+function save(timer: FocusTimer | null) {
+  try {
+    if (timer) localStorage.setItem(KEY, JSON.stringify(timer))
+    else localStorage.removeItem(KEY)
+  } catch {
+    // Stockage interdit : la mission se fait sans minuteur.
+  }
+  window.dispatchEvent(new Event(CHANGE))
+}
+
+/** Reprend le minuteur de la même activité, sinon en démarre un nouveau. */
+export function startFocus(target: Pick<FocusTimer, 'key' | 'title' | 'method' | 'minutes' | 'back'>, now = Date.now()) {
+  const current = loadFocus()
+  const same = current?.key === target.key && !isForgotten(current, now) ? current : null
+  save({ ...target, elapsed: same ? elapsedMs(same, now) : 0, startedAt: now })
+}
+export function pauseFocus(now = Date.now()) {
+  const timer = loadFocus()
+  if (timer) save({ ...timer, elapsed: elapsedMs(timer, now), startedAt: null })
+}
+export function resumeFocus(now = Date.now()) {
+  const timer = loadFocus()
+  if (timer && timer.startedAt === null) save({ ...timer, startedAt: now })
+}
+export const clearFocus = () => save(null)
+
+const subscribe = (callback: () => void) => {
+  window.addEventListener(CHANGE, callback)
+  window.addEventListener('storage', callback)
+  return () => {
+    window.removeEventListener(CHANGE, callback)
+    window.removeEventListener('storage', callback)
+  }
+}
+export const useFocus = () => useSyncExternalStore(subscribe, loadFocus, () => null)

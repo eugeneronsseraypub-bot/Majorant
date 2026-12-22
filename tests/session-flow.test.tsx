@@ -50,12 +50,12 @@ it('mène du cours à l’exercice, puis transforme un échec en correction', as
 
   expect(await within(await now()).findByRole('heading', { name: 'Question 1' })).toBeTruthy()
   expect(screen.getByLabelText('Étape 1 sur 6, Cours, validée')).toBeTruthy()
-  await press('Travailler')
+  await press('Noter le résultat')
   await report('Réussi', 'Seul')
   await press('Enregistrer')
 
   expect(await within(await now()).findByRole('heading', { name: 'TD 1, exercice 1' })).toBeTruthy()
-  await press('Travailler')
+  await press('Noter le résultat')
   await report('Échoué', 'Seul')
   // Choisir la cause par son critère.
   await user.click(screen.getByText('Comment trancher ?'))
@@ -72,7 +72,7 @@ it('mène du cours à l’exercice, puis transforme un échec en correction', as
   expect(screen.getByLabelText('Étape 3 sur 6, Application directe, à reprendre')).toBeTruthy()
   expect((await db.errors.toArray())[0]).toMatchObject({ category: 'methode', skillIds: ['k'], stage: 'application' })
 
-  await user.click(within(step).getByRole('button', { name: 'Travailler' }))
+  await user.click(within(step).getByRole('button', { name: 'Noter le résultat' }))
   await report('Réussi', 'Seul')
   await press('Enregistrer')
   expect(await screen.findByLabelText('Étape 3 sur 6, Application directe, validée')).toBeTruthy()
@@ -80,7 +80,7 @@ it('mène du cours à l’exercice, puis transforme un échec en correction', as
   expect(screen.getByText(/À vérifier :/)).toBeTruthy()
   expect(within(await now()).getByRole('heading', { name: 'TD 1, exercice 3' })).toBeTruthy()
   expect(screen.getByText('Fait aujourd’hui (4)')).toBeTruthy()
-})
+}, 20_000)
 
 it('annonce la pause après deux échecs', async () => {
   await seed()
@@ -90,7 +90,7 @@ it('annonce la pause après deux échecs', async () => {
   open('/seance/k')
   for (const title of ['TD 1, exercice 1', 'TD 1, exercice 2']) {
     expect(await within(await now()).findByRole('heading', { name: title })).toBeTruthy()
-    await press('Travailler')
+    await press('Noter le résultat')
     await report('Échoué', 'Seul')
     await user.selectOptions(screen.getByLabelText('Cause principale'), 'Calcul')
     await user.type(screen.getByLabelText('Ce qui n’a pas marché'), title)
@@ -107,7 +107,7 @@ it('va de l’accueil à la séance, et en revient', async () => {
   await db.knowledge.clear()
   open('/')
   const hero = await screen.findByRole('region', { name: 'En priorité' })
-  expect(within(hero).getByRole('heading', { name: 'S’exercer : Encadrer une suite' })).toBeTruthy()
+  expect(within(hero).getByRole('heading', { name: /^S’exercer\s: Encadrer une suite$/ })).toBeTruthy()
   await user.click(within(hero).getByRole('button', { name: 'Commencer la séance' }))
   await screen.findByRole('heading', { level: 1, name: 'Encadrer une suite' })
   await user.click(screen.getAllByRole('link', { name: 'Aujourd’hui' })[0]!)

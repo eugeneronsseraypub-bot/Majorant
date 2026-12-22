@@ -6,7 +6,7 @@ import { AddButton, Button, Empty, FoldedSection, Page, Section, SubNav } from '
 import { ErrorList } from '../error-list'
 import { ErrorForm } from '../forms'
 import { useWorkspace } from '../workspace'
-import { subjectLinks } from './SubjectScreens'
+import { progressLinks } from './SubjectScreens'
 
 export function ErrorsScreen() {
   const { ws, today } = useWorkspace()
@@ -19,8 +19,8 @@ export function ErrorsScreen() {
   const resolved = shown.filter((e) => e.nextReviewOn === null)
 
   return (
-    <Page title="Matières" action={<AddButton label="Ajouter une erreur" onClick={() => setAdding(true)} />}>
-      <SubNav links={subjectLinks} />
+    <Page title="Progression" action={<AddButton label="Ajouter une erreur" onClick={() => setAdding(true)} />}>
+      <SubNav links={progressLinks} />
       {ws.errors.length === 0 ? (
         <Empty title="Carnet vide" action={<Button variant="primary" onClick={() => setAdding(true)}>Noter une erreur</Button>}>
           Après chaque DS ou TD, note tes erreurs : elles reviendront jusqu’à être corrigées.
@@ -35,7 +35,7 @@ export function ErrorsScreen() {
                   type="button"
                   aria-pressed={category === b.category}
                   onClick={() => setCategory(category === b.category ? null : b.category)}
-                  className={`min-h-10 shrink-0 rounded-full px-4 text-sm font-medium ${category === b.category ? 'bg-accent text-on-accent' : 'bg-surface'}`}
+                  className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-medium ${category === b.category ? 'fill' : 'bg-surface'}`}
                 >
                   {errorCategoryLabels[b.category]} <span className="tabular-nums opacity-70">{b.count}</span>
                 </button>

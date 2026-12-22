@@ -7,7 +7,7 @@ import type { Attempt, Workspace } from '../domain/schema'
 import { buildDayPlan } from '../planning/engine'
 import { slotsOn } from '../planning/timetable'
 import { errorState } from './error-cycle'
-import { isProof, MAX_LEVEL, skillMastery } from './mastery'
+import { isProof, MAX_LEVEL, raisedSkills, skillMastery } from './mastery'
 
 export const moods = ['neutre', 'content', 'fier', 'concentre', 'intrigue', 'surpris', 'decu', 'determine', 'fatigue', 'fete'] as const
 export type Mood = (typeof moods)[number]
@@ -19,6 +19,8 @@ export const moodLabels: Record<Mood, string> = {
 }
 
 export interface MascotPrefs {
+  /** Le robot de la planche de l'étudiant, ou Pi, le π vivant choisi auparavant. */
+  look: 'robot' | 'pi'
   /** Ampleur des réactions : 1 sobre, 3 expansif. */
   intensity: 1 | 2 | 3
   humor: 0 | 1 | 2
@@ -28,7 +30,7 @@ export interface MascotPrefs {
   animations: boolean
   discreetInClass: boolean
 }
-export const defaultPrefs: MascotPrefs = { intensity: 2, humor: 1, demand: 2, frequency: 'souvent', animations: true, discreetInClass: true }
+export const defaultPrefs: MascotPrefs = { look: 'robot', intensity: 2, humor: 1, demand: 2, frequency: 'souvent', animations: true, discreetInClass: true }
 
 /** Ce que la mascotte a déjà montré, sur cet appareil. */
 export interface MascotMemory {
@@ -112,22 +114,40 @@ export function streak(ws: Workspace, today: ISODate): number {
   return count
 }
 
-export function earnedBadges(ws: Workspace, today: ISODate): Badge[] {
-  const badges: Badge[] = []
-  if (ws.attempts.length > 0) badges.push({ id: 'premier-essai', title: 'Premier essai noté', detail: 'Tout commence par une trace.' })
+export interface BadgeProgress extends Badge {
+  /** Comment l'obtenir. */
+  how: string
+  done: number
+  goal: number
+  earned: boolean
+}
+
+/** Toutes les récompenses, avec l'avancement réel vers chacune. */
+export function badgeBoard(ws: Workspace): BadgeProgress[] {
   const longest = longestStreak(ws)
-  if (longest >= 5) badges.push({ id: 'regulier-5', title: 'Cinq jours d’affilée', detail: 'La régularité bat le talent qui se repose. Je mets mon écharpe.', accessory: 'echarpe' })
-  if (longest >= 14) badges.push({ id: 'regulier-14', title: 'Deux semaines d’affilée', detail: 'Là, ce n’est plus de la motivation, c’est une habitude.' })
-  if (ws.attempts.some((a) => isProof(a) && (a.stage === 'difficile' || a.stage === 'transversal'))) badges.push({ id: 'difficile-seul', title: 'Exercice difficile réussi seul', detail: 'Niveau devoir surveillé, sans aide. J’ai sorti mes lunettes pour vérifier.', accessory: 'lunettes' })
-  if (ws.skills.some((s) => skillMastery(s.id, ws.attempts).level === MAX_LEVEL)) badges.push({ id: 'premiere-maitrisee', title: 'Première compétence maîtrisée', detail: 'Une étoile au-dessus de ma tête. Elle est à toi.', accessory: 'etoile' })
-  if (ws.errors.some((e) => errorState(e, ws).phase === 'corrigee')) badges.push({ id: 'erreur-vaincue', title: 'Erreur vaincue', detail: 'Une erreur du carnet corrigée pour de bon.' })
-  const solidChapter = ws.chapters.find((c) => {
-    const skills = ws.skills.filter((s) => s.chapterId === c.id)
-    return skills.length >= 3 && skills.every((s) => skillMastery(s.id, ws.attempts).level >= 3)
-  })
-  if (solidChapter) badges.push({ id: 'chapitre-solide', title: 'Chapitre solide', detail: `« ${solidChapter.title} » : toutes les compétences au moins solides.` })
-  void today
-  return badges
+  const levels = ws.skills.map((s) => ({ chapterId: s.chapterId, level: skillMastery(s.id, ws.attempts).level }))
+  // Le chapitre le plus proche d'être solide : la plus grande part de compétences au moins solides.
+  const chapter = ws.chapters
+    .map((c) => {
+      const own = levels.filter((l) => l.chapterId === c.id)
+      return { title: c.title, goal: own.length, done: own.filter((l) => l.level >= 3).length }
+    })
+    .filter((c) => c.goal >= 3)
+    .sort((a, b) => b.done / b.goal - a.done / a.goal)[0]
+  const board: Omit<BadgeProgress, 'earned'>[] = [
+    { id: 'premier-essai', title: 'Premier essai noté', detail: 'Tout commence par une trace.', how: 'Note le résultat d’un exercice ou d’un point de cours.', done: ws.attempts.length, goal: 1 },
+    { id: 'regulier-5', title: 'Cinq jours d’affilée', detail: 'La régularité bat le talent qui se repose. Je mets mon écharpe.', how: 'Note au moins un essai cinq jours de suite.', done: longest, goal: 5, accessory: 'echarpe' },
+    { id: 'regulier-14', title: 'Deux semaines d’affilée', detail: 'Là, ce n’est plus de la motivation, c’est une habitude.', how: 'Note au moins un essai quatorze jours de suite.', done: longest, goal: 14 },
+    { id: 'difficile-seul', title: 'Exercice difficile réussi seul', detail: 'Niveau devoir surveillé, sans aide. J’ai sorti mes lunettes pour vérifier.', how: 'Réussis seul un exercice difficile ou transversal.', done: ws.attempts.filter((a) => isProof(a) && (a.stage === 'difficile' || a.stage === 'transversal')).length, goal: 1, accessory: 'lunettes' },
+    { id: 'premiere-maitrisee', title: 'Première compétence maîtrisée', detail: 'Une étoile au-dessus de ma tête. Elle est à toi.', how: 'Mène une compétence jusqu’au dernier niveau.', done: Math.max(0, ...levels.map((l) => l.level)), goal: MAX_LEVEL, accessory: 'etoile' },
+    { id: 'erreur-vaincue', title: 'Erreur vaincue', detail: 'Une erreur du carnet corrigée pour de bon.', how: 'Corrige une erreur par deux exercices réussis seul, à trois jours d’écart.', done: ws.errors.filter((e) => errorState(e, ws).phase === 'corrigee').length, goal: 1 },
+    { id: 'chapitre-solide', title: 'Chapitre solide', detail: chapter ? `« ${chapter.title} » : toutes les compétences au moins solides.` : '', how: chapter ? `Rends solides toutes les compétences de « ${chapter.title} ».` : 'Rends solides toutes les compétences d’un chapitre qui en compte au moins trois.', done: chapter?.done ?? 0, goal: chapter?.goal ?? 3 },
+  ]
+  return board.map((b) => ({ ...b, done: Math.min(b.done, b.goal), earned: b.done >= b.goal }))
+}
+
+export function earnedBadges(ws: Workspace): Badge[] {
+  return badgeBoard(ws).filter((b) => b.earned).map(({ id, title, detail, accessory }) => ({ id, title, detail, ...(accessory && { accessory }) }))
 }
 
 const longestStreak = (ws: Workspace) => longestRun(ws.attempts.map((a) => a.date))
@@ -204,7 +224,7 @@ function events(input: MascotInput, today: ISODate): Situation | null {
     }
   }
 
-  const newBadge = memory.badges === null ? undefined : earnedBadges(ws, today).find((b) => !memory.badges!.includes(b.id))
+  const newBadge = memory.badges === null ? undefined : earnedBadges(ws).find((b) => !memory.badges!.includes(b.id))
   if (newBadge) return { id: `badge-${newBadge.id}`, mood: 'fete', big: true, important: true, lines: [{ text: `${newBadge.title}. ${newBadge.detail}`, tone: 'info' }] }
 
   for (const a of fresh.filter(isProof)) {
@@ -417,7 +437,7 @@ export function acknowledge(memory: MascotMemory, ws: Workspace, reaction: React
     ...memory,
     lastAttemptAt: latest(ws.attempts.map((a) => a.createdAt)) ?? memory.lastAttemptAt ?? new Date(0).toISOString(),
     lastErrorAt: latest(ws.errors.map((e) => e.createdAt)) ?? memory.lastErrorAt ?? new Date(0).toISOString(),
-    badges: earnedBadges(ws, toISODate(now)).map((b) => b.id),
+    badges: earnedBadges(ws).map((b) => b.id),
     lastLines: reaction?.line ? [...memory.lastLines.filter((l) => l !== reaction.line), reaction.line].slice(-12) : memory.lastLines,
     lastOpenDay: toISODate(now),
   }
@@ -445,7 +465,7 @@ export function weekRecap(ws: Workspace, today: ISODate): WeekRecap {
     attempts: week.length,
     alone: week.filter(isProof).length,
     minutes: week.reduce((sum, a) => sum + (a.minutes ?? 0), 0),
-    skillsUp: ws.skills.filter((s) => skillMastery(s.id, ws.attempts).level > skillMastery(s.id, before).level).length,
+    skillsUp: raisedSkills(ws, before).length,
     errorsFixed: ws.errors.filter((e) => errorState(e, ws).phase === 'corrigee' && ws.attempts.some((a) => inWeek(a.date) && e.skillIds.some((k) => a.skillIds.includes(k)))).length,
   }
 }
@@ -457,22 +477,39 @@ export function recapLine(recap: WeekRecap): { mood: Mood; text: string } {
   return { mood: 'determine', text: `${recap.activeDays} jour${recap.activeDays > 1 ? 's' : ''} de travail sur 7. Visons un soir de plus la semaine prochaine.` }
 }
 
+export const challengeIds = ['soirs', 'difficiles', 'cours', 'progres'] as const
+export type ChallengeId = (typeof challengeIds)[number]
 export interface Challenge {
+  id: ChallengeId
   title: string
   done: number
   goal: number
 }
 
-/** Défi de la semaine en cours, du lundi au dimanche, choisi d'après la semaine passée. */
-export function weeklyChallenge(ws: Workspace, today: ISODate): Challenge {
+/** Défis possibles cette semaine, du lundi au dimanche. Tous se mesurent sur des essais notés. */
+export function challengeOptions(ws: Workspace, today: ISODate): Challenge[] {
   const monday = mondayOf(today)
   const thisWeek = ws.attempts.filter((a) => a.date >= monday && a.date <= today)
-  const lastWeek = ws.attempts.filter((a) => a.date >= addDays(monday, -7) && a.date < monday)
+  const before = ws.attempts.filter((a) => a.date < monday)
+  const lastWeek = before.filter((a) => a.date >= addDays(monday, -7))
   const days = (list: Attempt[]) => new Set(list.map((a) => a.date)).size
-  if (days(lastWeek) < 4) return { title: 'Noter une séance 4 soirs cette semaine', done: days(thisWeek), goal: 4 }
   const hardAlone = (list: Attempt[]) => list.filter((a) => isProof(a) && HARD_STAGES.includes(a.stage)).length
-  if (hardAlone(lastWeek) < 3) return { title: 'Réussir seul 3 exercices intermédiaires ou difficiles', done: hardAlone(thisWeek), goal: 3 }
-  return { title: 'Réussir seul 5 exercices intermédiaires ou difficiles', done: hardAlone(thisWeek), goal: 5 }
+  const evenings = days(lastWeek) >= 4 ? 5 : 4
+  const hard = hardAlone(lastWeek) >= 3 ? 5 : 3
+  return [
+    { id: 'soirs', title: `Noter une séance ${evenings} soirs cette semaine`, done: days(thisWeek), goal: evenings },
+    { id: 'difficiles', title: `Réussir seul ${hard} exercices intermédiaires ou difficiles`, done: hardAlone(thisWeek), goal: hard },
+    { id: 'cours', title: 'Restituer 10 points de cours sans rien oublier', done: thisWeek.filter((a) => a.targetType === 'connaissance' && a.result === 'reussi').length, goal: 10 },
+    { id: 'progres', title: 'Faire monter 2 compétences d’un niveau', done: raisedSkills(ws, before).length, goal: 2 },
+  ]
+}
+
+/** Défi de la semaine : celui que l'étudiant a choisi, sinon le plus utile d'après la semaine passée. */
+export function weeklyChallenge(ws: Workspace, today: ISODate, choice: ChallengeId | null = null): Challenge {
+  const options = challengeOptions(ws, today)
+  const monday = mondayOf(today)
+  const active = new Set(ws.attempts.filter((a) => a.date >= addDays(monday, -7) && a.date < monday).map((a) => a.date)).size
+  return options.find((o) => o.id === (choice ?? (active < 4 ? 'soirs' : 'difficiles')))!
 }
 
 /** Humeur que Claude met en tête de réponse dans la conversation Jarvis : « [humeur:fier] ». */

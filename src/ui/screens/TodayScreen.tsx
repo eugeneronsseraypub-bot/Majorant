@@ -1,96 +1,73 @@
-import { MessageCircle, Settings } from 'lucide-react'
-import { MascotLine } from '../jarvis'
+/** Accueil : une seule réponse à « que dois-je faire maintenant ? », puis le repos quand la journée est finie. */
+import { ChevronRight, Play, Settings, Target } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { addPcsiSubjects, setTaskDone } from '../../data/commands'
-import { loadDemo } from '../../data/demo'
-import { useRelayLink } from '../../data/relay-db'
+import { Link } from 'react-router-dom'
 import { daysWithoutBackup } from '../../backup/reminder'
-import { tasks as taskRepository } from '../../data/repositories'
-import { daysBetween, formatLongDate, formatMinutes, minutesOfDay, toISODate } from '../../domain/dates'
+import { addPcsiSubjects } from '../../data/commands'
+import { loadDemo } from '../../data/demo'
+import { useFocus } from '../../data/focus-store'
+import { useRelayLink } from '../../data/relay-db'
+import { bindPunctuation, daysBetween, formatLongDate, formatMinutes, minutesOfDay, toISODate } from '../../domain/dates'
 import { slotKindLabels } from '../../domain/labels'
-import type { Chapter, Deadline, NewEntity, Slot, Task } from '../../domain/schema'
-import { buildDayPlan, type WorkItem } from '../../planning/engine'
+import type { Slot } from '../../domain/schema'
+import { masteryHistory } from '../../pedagogy/history'
+import { isLate, tomorrowOf } from '../../planning/day-review'
+import { buildDayPlan, type DayPlan, type WorkItem } from '../../planning/engine'
 import { currentAndNext, slotsOn } from '../../planning/timetable'
-import { threadOf, threadPath } from '../../relay/threads'
-import { ChapterReviewSheet, CheckCircle, TaskList } from '../components/items'
-import { AddButton, Button, ButtonLink, Dot, Empty, FoldedSection, List, Meta, Notice, Page, RowChevron, Section } from '../components/primitives'
-import { CoverageSection } from '../coverage'
-import { TaskForm } from '../forms'
+import { TaskList } from '../components/items'
+import { Mascot } from '../components/Mascot'
+import { AddButton, bigButton, Button, ButtonLink, Empty, FoldedSection, Gauge, Meta, Notice, Page, Section } from '../components/primitives'
+import { Sparkline } from '../components/progress-charts'
+import { Scene } from '../components/Scene'
+import { Speech } from '../components/Speech'
+import { useMascot } from '../jarvis'
+import { ChatLink, startLabel, useMission, WorkList } from '../mission'
 import { RelayNotice } from '../relay-panels'
 import { ReminderInvite } from '../reminder-panel'
 import { useWorkspace } from '../workspace'
 
-type Panel = { type: 'task'; task?: Task; defaults?: Partial<NewEntity<Task>> } | { type: 'review'; chapter: Chapter }
+const SHOWN_NEXT = 3
 
 export function TodayScreen() {
-  const { ws, now, today, subject, chapter } = useWorkspace()
-  const navigate = useNavigate()
-  const [panel, setPanel] = useState<Panel | null>(null)
+  const { ws, now, today } = useWorkspace()
   const connected = Boolean(useRelayLink())
+  const running = useFocus()
+  const mission = useMission()
+  const jarvis = useMascot('accueil')
   const unsavedDays = daysWithoutBackup(ws, today)
+  /** « Autre chose » : la suite du programme, sans rien changer au programme lui-même. */
+  const [skipped, setSkipped] = useState<string[]>([])
+  const [awake, setAwake] = useState(false)
 
   const plan = useMemo(() => buildDayPlan(ws, now), [ws, now])
   const isEmpty = ws.subjects.length === 0 && ws.tasks.length === 0 && ws.deadlines.length === 0
-  const first = plan.today[0] ?? plan.later[0]
-  const rest = plan.today.slice(1)
-  const later = plan.today.length > 0 ? plan.later : plan.later.slice(1)
+  const queue = [...plan.today, ...plan.later]
+  const waiting = queue.filter((i) => !skipped.includes(i.key))
+  const first = waiting[0] ?? queue[0]
+  const next = plan.today.filter((i) => i !== first)
+  const later = plan.later.filter((i) => i !== first)
   const overloaded = plan.plannedMinutes > plan.capacityMinutes
-  const { current, next } = currentAndNext(slotsOn(today, ws.slots, ws.settings.weekAReference), minutesOfDay(now))
-  const upcoming = ws.deadlines.filter((d) => d.date >= today).slice(0, 3)
+  const { current, next: coming } = currentAndNext(slotsOn(today, ws.slots, ws.settings.weekAReference), minutesOfDay(now))
   const doneToday = ws.tasks.filter((t) => t.completedAt && toISODate(new Date(t.completedAt)) === today)
-
-  const open = (item: WorkItem) => {
-    if (item.source === 'task') {
-      const task = ws.tasks.find((t) => t.id === item.refId)
-      if (task) setPanel({ type: 'task', task })
-    } else if (item.source === 'chapter-review') {
-      const target = chapter(item.refId)
-      if (target) setPanel({ type: 'review', chapter: target })
-    } else if (item.source === 'error-review') {
-      navigate('/matieres/erreurs')
-    } else if (item.source === 'recall') {
-      navigate('/recitation')
-    } else if (item.source === 'practice') {
-      navigate(item.skillId ? `/seance/${item.skillId}` : `/chapitre/${item.refId}`, { state: { from: 'accueil' } })
-    } else {
-      const deadline = ws.deadlines.find((d) => d.id === item.refId)
-      if (deadline) setPanel({ type: 'task', defaults: preparationTask(deadline, item) })
-    }
-  }
-  const complete = (item: WorkItem) => {
-    const task = ws.tasks.find((t) => t.id === item.refId)
-    if (task) void setTaskDone(task, true)
-  }
+  const resting = !isEmpty && !awake && !running && (isLate(now) || (plan.today.length === 0 && plan.doneMinutes > 0))
 
   return (
     <Page
-      eyebrow={formatLongDate(today)}
+      scene={<Scene kind={resting && isLate(now) ? 'lune' : 'nuit'} />}
       title="Aujourd’hui"
+      eyebrow={formatLongDate(today)}
       action={
         <div className="flex gap-2">
-          {connected && (
-            <Link to="/assistant" aria-label="Demander à Claude" className="grid size-11 place-items-center rounded-full bg-sunken md:hidden">
-              <MessageCircle size={20} aria-hidden />
-            </Link>
-          )}
-          <Link to="/reglages" aria-label="Réglages" className="grid size-11 place-items-center rounded-full bg-sunken md:hidden">
+          <Link to="/reglages" aria-label="Réglages" className="grid size-11 place-items-center rounded-full bg-sunken/80 md:hidden">
             <Settings size={20} aria-hidden />
           </Link>
-          <AddButton label="Ajouter une tâche" onClick={() => setPanel({ type: 'task' })} />
+          <AddButton label="Ajouter une tâche" onClick={mission.addTask} />
         </div>
       }
     >
-      {(current ?? next) && (
-        <p className="-mt-2 mb-4 text-[15px] text-muted">
-          {current ? <SlotSentence prefix="En ce moment" slot={current} until /> : next && <SlotSentence prefix="Prochain créneau" slot={next} />}
-        </p>
-      )}
-
-      <MascotLine place="accueil" />
+      {!resting && <Welcome jarvis={jarvis} slot={current ?? coming ?? null} current={Boolean(current)} />}
       <div className="mb-4 space-y-3 empty:hidden">
         <RelayNotice />
-        <ReminderInvite />
       </div>
 
       {isEmpty ? (
@@ -98,77 +75,63 @@ export function TodayScreen() {
           title="Commence par tes matières"
           action={
             <>
-              <Button variant="primary" onClick={() => void addPcsiSubjects()}>
-                Ajouter les matières de PCSI
-              </Button>
+              <Button variant="primary" onClick={() => void addPcsiSubjects()}>Ajouter les matières de PCSI</Button>
               <Button onClick={() => void loadDemo(today)}>Voir avec des données de démonstration</Button>
             </>
           }
         >
           Ajoute ensuite tes échéances et tes tâches : Majorant te dira chaque jour par quoi commencer.
         </Empty>
+      ) : resting ? (
+        <Resting plan={plan} jarvis={jarvis} onContinue={first && (() => setAwake(true))} />
       ) : first ? (
-        <section aria-label="En priorité" className="mb-7 rounded-2xl bg-surface p-5">
-          <p className="text-sm font-semibold text-accent">{plan.today.length > 0 ? 'En priorité' : 'Si tu veux avancer'}</p>
-          <h2 className="mt-1 text-[22px] leading-snug font-bold tracking-tight break-words">{first.title}</h2>
-          <Meta danger={first.mandatory && first.reason.startsWith('En retard')} subject={undefined} items={[first.reason, formatMinutes(first.minutes), subject(first.subjectId)?.name]} />
-          <p className="mt-2 text-[15px]">{first.method}</p>
-          <div className="mt-4 flex gap-2">
-            <HeroActions item={first} onOpen={() => open(first)} onComplete={() => complete(first)} />
-            {connected && <ChatLink item={first} className="rounded-xl bg-sunken" />}
-          </div>
-        </section>
+        <MissionHero
+          key={first.key}
+          item={first}
+          label={first === plan.today[0] ? 'En priorité' : plan.today.length === 0 && first === plan.later[0] ? 'Si tu veux avancer' : 'Une autre mission'}
+          onOpen={() => mission.open(first)}
+          onStart={() => mission.start(first)}
+          onComplete={first.source === 'task' ? () => mission.complete(first) : undefined}
+          onSkip={queue.length > 1 ? () => setSkipped(waiting.length > 1 ? [...skipped, first.key] : []) : undefined}
+          connected={connected}
+        />
       ) : connected && ws.skills.length === 0 ? (
         <Empty
           title="Ton programme attend tes cours"
           action={
             <>
               <ButtonLink to="/analyse" variant="primary">Faire analyser un cours</ButtonLink>
-              <Button onClick={() => setPanel({ type: 'task' })}>Ajouter une tâche</Button>
+              <Button onClick={mission.addTask}>Ajouter une tâche</Button>
             </>
           }
         >
           Majorant ne connaît encore aucune compétence à travailler. Un cours et son TD suffisent pour commencer.
         </Empty>
       ) : (
-        <Empty title="Rien à faire pour l’instant" action={<Button variant="primary" onClick={() => setPanel({ type: 'task' })}>Ajouter une tâche</Button>}>
+        <Empty title="Rien à faire pour l’instant" action={<Button variant="primary" onClick={mission.addTask}>Ajouter une tâche</Button>}>
           Aucune tâche, révision ou échéance proche.
         </Empty>
       )}
 
-      {rest.length > 0 && (
-        <Section title="Ensuite" aside={!overloaded && `${formatMinutes(plan.plannedMinutes)} prévues sur ${formatMinutes(plan.capacityMinutes)}`}>
-          {overloaded && (
-            <p className="mb-2 px-1 text-[15px] text-danger">
-              {plan.capacityMinutes > 0
-                ? `Journée surchargée : ${formatMinutes(plan.plannedMinutes)} à faire pour ${formatMinutes(plan.capacityMinutes)} disponibles.`
-                : `Il reste ${formatMinutes(plan.plannedMinutes)} à faire, au-delà du temps prévu aujourd’hui.`}
-            </p>
+      {!isEmpty && !resting && <ProgressCard />}
+      {!isEmpty && <Glance plan={plan} overloaded={overloaded} resting={resting} />}
+      <div className="mb-7 empty:hidden"><ReminderInvite /></div>
+
+      {!resting && next.length > 0 && (
+        <Section title="Ensuite">
+          <WorkList items={next.slice(0, SHOWN_NEXT)} connected={connected} onOpen={mission.open} onComplete={mission.complete} />
+          {next.length > SHOWN_NEXT && (
+            <div className="mt-2 -mb-4">
+              <FoldedSection title={`Encore ${next.length - SHOWN_NEXT} aujourd’hui`}>
+                <WorkList items={next.slice(SHOWN_NEXT)} connected={connected} onOpen={mission.open} onComplete={mission.complete} />
+              </FoldedSection>
+            </div>
           )}
-          <WorkList items={rest} connected={connected} onOpen={open} onComplete={complete} />
         </Section>
       )}
-
-      {upcoming.length > 0 && (
-        <Section title="Prochaines échéances" aside={<Link to="/travail/echeances" className="-my-2 inline-flex min-h-11 items-center font-medium text-accent">Tout voir</Link>}>
-          <List>
-            {upcoming.map((d) => (
-              <li key={d.id} className="flex items-center gap-3 px-4 py-3">
-                <Countdown days={daysBetween(today, d.date)} />
-                <div className="min-w-0">
-                  <p className="leading-snug break-words">{d.title}</p>
-                  <Meta subject={subject(d.subjectId)} items={[formatLongDate(d.date) + (d.time ? `, ${d.time}` : '')]} />
-                </div>
-              </li>
-            ))}
-          </List>
-        </Section>
-      )}
-
-      <CoverageSection />
-      {later.length > 0 && (
+      {!resting && later.length > 0 && (
         <FoldedSection title={`Peut attendre (${later.length})`}>
-          <WorkList items={later} connected={connected} onOpen={open} onComplete={complete} />
+          <WorkList items={later} connected={connected} onOpen={mission.open} onComplete={mission.complete} />
         </FoldedSection>
       )}
       {doneToday.length > 0 && (
@@ -177,91 +140,177 @@ export function TodayScreen() {
         </FoldedSection>
       )}
       {unsavedDays !== null && (
-        <Notice>
-          <p>Ton travail n’existe que sur cet appareil, sans copie depuis {unsavedDays} jours.</p>
-          <Link to="/reglages" className="-mb-1 inline-flex min-h-11 items-center font-semibold text-accent">Sauvegarder</Link>
-        </Notice>
+        <div className="mt-4">
+          <Notice>
+            <p>Ton travail n’existe que sur cet appareil, sans copie depuis {unsavedDays} jours.</p>
+            <Link to="/reglages" className="-mb-1 inline-flex min-h-11 items-center font-semibold text-accent">Sauvegarder</Link>
+          </Notice>
+        </div>
       )}
-
-      {panel?.type === 'task' && <TaskForm task={panel.task} defaults={panel.defaults} onClose={() => setPanel(null)} />}
-      {panel?.type === 'review' && <ChapterReviewSheet chapter={panel.chapter} onClose={() => setPanel(null)} />}
+      {mission.sheets}
     </Page>
   )
 }
 
-function preparationTask(deadline: Deadline, item: WorkItem): Partial<NewEntity<Task>> {
-  return {
-    title: item.title,
-    kind: deadline.kind === 'concours' ? 'revision' : deadline.kind,
-    deadlineId: deadline.id,
-    subjectId: deadline.subjectId,
-    estimatedMinutes: item.minutes,
-  }
-}
-
-function HeroActions({ item, onOpen, onComplete }: { item: WorkItem; onOpen: () => void; onComplete: () => void }) {
-  if (item.source === 'chapter-review') return <Button variant="primary" className="flex-1" onClick={onOpen}>Réviser</Button>
-  if (item.source === 'error-review') return <Button variant="primary" className="flex-1" onClick={onOpen}>Ouvrir le carnet</Button>
-  if (item.source === 'recall') return <Button variant="primary" className="flex-1" onClick={onOpen}>Commencer à réciter</Button>
-  if (item.source === 'practice') return <Button variant="primary" className="flex-1" onClick={onOpen}>{item.skillId ? 'Commencer la séance' : 'Ouvrir le chapitre'}</Button>
-  if (item.source === 'deadline-prep') return <Button variant="primary" className="flex-1" onClick={onOpen}>Prévoir une tâche</Button>
-  return item.inProgress ? (
-    <>
-      <Button variant="primary" className="flex-1" onClick={onComplete}>Terminer</Button>
-      <Button onClick={onOpen}>Détails</Button>
-    </>
-  ) : (
-    <>
-      <Button variant="primary" className="flex-1" onClick={() => void taskRepository.update(item.refId, { status: 'en_cours' })}>Commencer</Button>
-      <Button onClick={onComplete}>C’est fait</Button>
-    </>
+/** Jarvis et sa bulle. Quand il ne ferait que répéter la mission, il salue ; réglé sur le silence, il se tait. */
+function Welcome({ jarvis: { reaction, accessories, prefs }, slot, current }: { jarvis: ReturnType<typeof useMascot>; slot: Slot | null; current: boolean }) {
+  const { now } = useWorkspace()
+  const greeting = prefs.frequency === 'souvent' ? `${now.getHours() >= 18 || now.getHours() < 5 ? 'Bonsoir' : 'Bonjour'}. Une chose à la fois.` : null
+  const line = reaction.line && reaction.situation !== 'mission' ? reaction.line : greeting
+  return (
+    <div className="-mt-1 mb-3 flex items-center gap-3">
+      <Link to="/jarvis" aria-label="Ouvrir Jarvis" className="shrink-0 rounded-3xl">
+        <Mascot mood={reaction.mood} posture={reaction.big || reaction.situation === 'matin' ? 'debout' : 'lecture'} size={146} big={reaction.big} greeting={reaction.situation === 'matin'} accessories={accessories} animate={prefs.animations} />
+      </Link>
+      {(line || slot) && (
+        <Speech className="min-w-0 flex-1">
+          {line && <p aria-live="polite">{line}</p>}
+          {slot && <p className={`text-sm font-normal text-muted ${line ? 'mt-1.5' : ''}`}><SlotSentence prefix={current ? 'En ce moment' : 'Prochain créneau'} slot={slot} until={current} /></p>}
+        </Speech>
+      )}
+    </div>
   )
 }
 
-/** Ouvre la conversation propre à cette chose à faire. */
-function ChatLink({ item, className = '' }: { item: WorkItem; className?: string }) {
+/** La mission du jour : une carte claire à lire, un bouton pour la lancer. */
+function MissionHero({ item, label, connected, onOpen, onStart, onComplete, onSkip }: {
+  item: WorkItem
+  label: string
+  connected: boolean
+  onOpen: () => void
+  onStart: () => void
+  onComplete?: () => void
+  onSkip?: () => void
+}) {
+  const { subject } = useWorkspace()
+  const running = useFocus()?.key === `task:${item.refId}`
+  const late = item.mandatory && item.reason.startsWith('En retard')
   return (
-    <Link to={threadPath(threadOf(item))} aria-label={`Demander à Claude : ${item.title}`} className={`grid size-11 shrink-0 place-items-center ${className}`}>
-      <MessageCircle size={20} aria-hidden />
+    <section aria-label={label} className="rise mb-5">
+      <div className="paper relative flex items-start gap-3.5 rounded-2xl p-4">
+        <span aria-hidden className="fill mt-0.5 grid size-11 shrink-0 place-items-center rounded-xl"><Target size={24} /></span>
+        <div className="min-w-0 flex-1">
+          <p className={`text-sm font-semibold ${late ? 'text-danger' : 'text-accent'}`}>{item.reason}</p>
+          <h2 className={`mt-0.5 font-semibold tracking-[-0.015em] break-words ${item.title.length > 60 ? 'text-[18px] leading-snug' : 'text-[21px] leading-[1.2]'}`}>{bindPunctuation(item.title)}</h2>
+          <Meta subject={subject(item.subjectId)} items={[formatMinutes(item.minutes), label !== 'En priorité' && label]} />
+          <p className="mt-1.5 text-[15px] leading-snug text-muted">{item.method}</p>
+        </div>
+        <ChevronRight size={22} aria-hidden className="mt-3 -mr-1 shrink-0 text-muted" />
+        <button type="button" aria-label={`Détails : ${item.title}`} onClick={onOpen} className="absolute inset-0 rounded-2xl" />
+      </div>
+      <Button variant="primary" className={`mt-3 ${bigButton}`} onClick={onStart}>
+        {running ? 'Reprendre' : startLabel(item)}
+        <Play size={17} fill="currentColor" aria-hidden />
+      </Button>
+      <div className="mt-2 flex gap-2">
+        {onComplete && <Button className="flex-1" onClick={onComplete}>C’est fait</Button>}
+        {onSkip && <Button className="flex-1" onClick={onSkip}>Autre chose</Button>}
+        {connected && <ChatLink item={item} className="rounded-full bg-sunken" />}
+      </div>
+    </section>
+  )
+}
+
+const signed = (delta: number) => `${delta > 0 ? '+' : '−'}${Math.abs(delta)} point${Math.abs(delta) > 1 ? 's' : ''}`
+
+/** Maîtrise prouvée par les essais, et ce qu'elle a gagné en une semaine. */
+function ProgressCard() {
+  const { ws, today } = useWorkspace()
+  const { points, value, delta } = useMemo(() => masteryHistory(ws, today, 'semaine'), [ws, today])
+  const change = delta === null ? 0 : Math.round(delta * 100)
+  const percent = value === null ? null : Math.round(value * 100)
+  return (
+    <Link to="/progression" className="mb-2.5 block rounded-2xl bg-surface p-4">
+      <span className="flex items-center justify-between gap-3">
+        <span className="min-w-0">
+          <span className="block text-[15px] font-medium">Ma progression</span>
+          <span className="mt-1 flex flex-wrap items-baseline gap-x-2.5">
+            <span className="text-[28px] leading-none font-semibold tracking-[-0.02em] tabular-nums">{percent === null ? '–' : `${percent} %`}</span>
+            <span className={`text-sm ${change > 0 ? 'font-semibold text-gain' : 'text-muted'}`}>
+              {percent === null ? 'Commence par un premier essai' : change === 0 ? 'de maîtrise' : `${signed(change)} en 7 jours`}
+            </span>
+          </span>
+        </span>
+        <Sparkline points={points} className="w-28 shrink-0" />
+      </span>
+      {percent !== null && <span className="mt-3 block"><Gauge done={percent} goal={100} label={`Maîtrise : ${percent} %`} /></span>}
     </Link>
   )
 }
 
-function WorkList({ items, connected, onOpen, onComplete }: { items: WorkItem[]; connected: boolean; onOpen: (item: WorkItem) => void; onComplete: (item: WorkItem) => void }) {
-  const { subject } = useWorkspace()
+/** Deux repères seulement : la prochaine épreuve et la journée. */
+function Glance({ plan, overloaded, resting }: { plan: DayPlan; overloaded: boolean; resting: boolean }) {
+  const { ws, today } = useWorkspace()
+  const [exam, following] = ws.deadlines.filter((d) => d.date >= today)
+  const days = exam ? daysBetween(today, exam.date) : 0
+  const total = plan.doneMinutes + plan.plannedMinutes
+  const tile = 'flex min-h-28 flex-col justify-between rounded-2xl bg-surface p-4'
   return (
-    <List>
-      {items.map((item) => (
-        <li key={item.key} className={`flex items-center pl-1.5 ${connected ? 'pr-1.5' : 'pr-4'}`}>
-          {item.source === 'task' ? (
-            <CheckCircle checked={false} label={`Terminer : ${item.title}`} onToggle={() => onComplete(item)} />
+    <div className="mb-7">
+      <div className="grid grid-cols-2 gap-2.5">
+        <Link to="/travail/echeances" className={tile}>
+          {exam ? (
+            <>
+              <span className={`text-[24px] leading-none font-semibold tracking-[-0.02em] tabular-nums ${days <= 2 ? 'text-danger' : ''}`}>{days === 0 ? 'Aujourd’hui' : `J−${days}`}</span>
+              <span className="mt-3">
+                <span className="block text-[15px] leading-snug font-medium break-words">{exam.title}</span>
+                <span className="text-sm text-muted">{following ? `puis ${following.title}` : formatLongDate(exam.date)}</span>
+              </span>
+            </>
           ) : (
-            <span className="grid size-11 shrink-0 place-items-center">
-              <Dot color={subject(item.subjectId)?.color ?? 'gris'} />
-            </span>
+            <>
+              <span className="text-[15px] font-medium">Aucune échéance</span>
+              <span className="text-sm text-muted">Ajoute tes DS et tes khôlles</span>
+            </>
           )}
-          <button type="button" onClick={() => onOpen(item)} className="flex min-w-0 flex-1 items-center gap-2 py-3 pl-1 text-left">
-            <span className="min-w-0 flex-1">
-              <span className="block text-base leading-snug break-words">{item.title}</span>
-              <Meta danger={item.reason.startsWith('En retard')} items={[item.reason, formatMinutes(item.minutes)]} />
-            </span>
-            {item.source !== 'task' && !connected && <RowChevron />}
-          </button>
-          {connected && <ChatLink item={item} className="text-muted" />}
-        </li>
-      ))}
-    </List>
+        </Link>
+        <Link to="/bilan" className={tile}>
+          <span>
+            <span className="block text-[24px] leading-none font-semibold tracking-[-0.02em] tabular-nums">{plan.doneMinutes > 0 ? formatMinutes(plan.doneMinutes) : 'Rien'}</span>
+            <span className="mt-1 block text-sm text-muted">{plan.doneMinutes > 0 ? 'notées aujourd’hui' : 'de noté aujourd’hui'}</span>
+          </span>
+          <span className="mt-3 block">
+            {total > 0 && <Gauge done={plan.doneMinutes} goal={total} label="Avancement de la journée" />}
+            <span className="mt-1.5 block text-sm text-muted">{plan.plannedMinutes > 0 && !resting ? `Reste ${formatMinutes(plan.plannedMinutes)}` : 'Voir le bilan'}</span>
+          </span>
+        </Link>
+      </div>
+      {overloaded && !resting && (
+        <p className="mt-2.5 px-1 text-[15px] text-danger">
+          {plan.capacityMinutes > 0 ? `Journée surchargée : ${formatMinutes(plan.capacityMinutes)} disponibles.` : 'Au-delà du temps prévu aujourd’hui.'}
+        </p>
+      )}
+    </div>
   )
 }
 
-export function Countdown({ days }: { days: number }) {
+/** Repos : la journée est finie, l'accueil ne pousse plus au travail. La nuit venue, Jarvis dort. */
+function Resting({ plan, jarvis: { accessories, prefs }, onContinue }: { plan: DayPlan; jarvis: ReturnType<typeof useMascot>; onContinue?: () => void }) {
+  const { ws, now } = useWorkspace()
+  const tomorrow = useMemo(() => tomorrowOf(ws, now), [ws, now])
+  const night = isLate(now)
+  const finished = plan.today.length === 0
+  const facts = [
+    tomorrow.classes && `cours de ${tomorrow.classes.start} à ${tomorrow.classes.end}`,
+    ...tomorrow.exams.map((d) => `${d.title}${d.time ? ` à ${d.time}` : ''}`),
+  ].filter(Boolean)
   return (
-    <span
-      className={`grid h-11 w-12 shrink-0 place-items-center rounded-lg text-[15px] font-semibold tabular-nums ${days <= 2 ? 'bg-danger-soft text-danger' : 'bg-sunken'}`}
-      aria-label={days === 0 ? 'Aujourd’hui' : `Dans ${days} jour${days > 1 ? 's' : ''}`}
-    >
-      {days === 0 ? 'Auj.' : `J−${days}`}
-    </span>
+    <section aria-label="Repos" className={`rise mb-6 text-center ${night ? 'pt-16' : 'pt-1'}`}>
+      <Mascot mood={night ? 'fatigue' : 'fier'} posture={night ? 'sommeil' : 'debout'} size={night ? 250 : 168} accessories={accessories} animate={prefs.animations} className="mx-auto" />
+      <h2 className="mt-5 text-[28px] leading-[1.15] font-semibold tracking-[-0.02em]">{night ? 'Bonne nuit.' : 'C’est tout pour aujourd’hui.'}</h2>
+      <p className="mx-auto mt-2 max-w-sm text-[16px] leading-snug text-pretty text-muted">
+        {night && !finished && 'Le reste attendra demain. '}
+        {plan.doneMinutes > 0 && `${formatMinutes(plan.doneMinutes)} notées. `}
+        {facts.length > 0 ? `Demain\u00a0: ${facts.join(', ')}.` : 'Rien d’imposé demain.'}
+      </p>
+      <Link to="/semaine" state={{ day: tomorrow.date }} className={`mt-5 inline-flex items-center justify-center gap-2 rounded-full fill px-4 font-semibold ${bigButton}`}>
+        Voir mon planning de demain
+      </Link>
+      <div className="mt-2 flex gap-2">
+        <ButtonLink to="/bilan" className="flex-auto px-3">Faire le bilan</ButtonLink>
+        {onContinue && <Button className="flex-auto px-3" onClick={onContinue}>Continuer quand même</Button>}
+      </div>
+    </section>
   )
 }
 
@@ -271,7 +320,7 @@ function SlotSentence({ prefix, slot, until }: { prefix: string; slot: Slot; unt
   return (
     <>
       {prefix} : <span className="font-medium text-ink">{slot.subjectId && !slot.title ? `${subject(slot.subjectId)?.name ?? ''} (${slotKindLabels[slot.kind]})` : name}</span>
-      {until ? `, jusqu’à ${slot.end}` : ` à ${slot.start}`}
+      {until ? `, jusqu’à ${slot.end}` : ` à\u00a0${slot.start}`}
       {slot.location && `, ${slot.location}`}
     </>
   )

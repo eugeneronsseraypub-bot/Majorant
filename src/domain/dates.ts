@@ -70,6 +70,9 @@ export function formatDueDate(iso: ISODate, today: ISODate): string {
   return formatShortDate(iso)
 }
 
+/** Typographie française : le deux-points et ses semblables restent attachés au mot qui précède. */
+export const bindPunctuation = (text: string) => text.replace(/ ([:;?!»])/g, '\u00a0$1').replace(/« /g, '«\u00a0')
+
 export function formatMinutes(total: number): string {
   const minutes = Math.round(total)
   if (minutes < 60) return `${minutes} min`

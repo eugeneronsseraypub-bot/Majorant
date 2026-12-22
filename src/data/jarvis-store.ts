@@ -3,10 +3,12 @@
  * bavard sur l'ordinateur si on veut. Rien de tout cela n'entre dans une sauvegarde.
  */
 import { useSyncExternalStore } from 'react'
-import { defaultPrefs, emptyMemory, type MascotMemory, type MascotPrefs, type Tone } from '../pedagogy/mascot'
+import { mondayOf, type ISODate } from '../domain/dates'
+import { challengeIds, defaultPrefs, emptyMemory, type ChallengeId, type MascotMemory, type MascotPrefs, type Tone } from '../pedagogy/mascot'
 
 const PREFS = 'majorant-jarvis-reglages'
 const MEMORY = 'majorant-jarvis-memoire'
+const CHALLENGE = 'majorant-defi'
 const CHANGE = 'majorant-jarvis'
 
 function read<T extends object>(key: string, fallback: T): T {
@@ -46,6 +48,12 @@ export const saveMemory = (memory: MascotMemory) => {
   }
 }
 
+/** Caractère et tons appris reviennent au départ. L'allure choisie et les récompenses restent. */
+export function resetJarvis() {
+  saveMemory({ ...loadMemory(), feedback: { ...emptyMemory.feedback } })
+  savePrefs({ ...defaultPrefs, look: loadPrefs().look })
+}
+
 /** « Ça m'aide » ou « Pas pour moi » : la mascotte privilégie ensuite les tons appréciés. */
 export function rateTone(tone: Tone, delta: 1 | -1) {
   const memory = loadMemory()
@@ -62,3 +70,11 @@ const subscribe = (callback: () => void) => {
   }
 }
 export const useMascotPrefs = () => useSyncExternalStore(subscribe, loadPrefs, () => defaultPrefs)
+
+/** Défi choisi pour la semaine en cours ; le lundi suivant, Majorant en propose un autre. */
+export function loadChallenge(today: ISODate): ChallengeId | null {
+  const { week, id } = read<{ week: string; id: string }>(CHALLENGE, { week: '', id: '' })
+  return week === mondayOf(today) ? (challengeIds.find((c) => c === id) ?? null) : null
+}
+export const chooseChallenge = (id: ChallengeId, today: ISODate) => write(CHALLENGE, { week: mondayOf(today), id })
+export const useChallenge = (today: ISODate) => useSyncExternalStore(subscribe, () => loadChallenge(today), () => null)

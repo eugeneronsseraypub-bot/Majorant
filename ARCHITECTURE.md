@@ -18,6 +18,16 @@ PWA statique sans serveur : React, TypeScript, Vite, Tailwind CSS, Dexie (Indexe
 
 Aucun module n'importe `ui`.
 
+## Interface
+
+Cinq onglets : **Accueil** `/` (et `/bilan`, `/recitation`), **Planning** `/semaine`, `/travail`, `/travail/echeances`, **Jarvis** `/jarvis`, **Progression** `/progression`, `/progression/competences`, `/progression/erreurs`, `/progression/defis` (et `/seance/:id`), **Cours** `/matieres`, `/documents`. `/matieres/competences` et `/matieres/erreurs` redirigent. `/focus` s'affiche sans barre.
+
+- **Accueil** : une mission, lancée par `useMission` (`ui/mission.tsx`), partagée avec Jarvis et Focus. « Autre chose » passe à la suivante sans changer le programme. Journée finie ou après 22 h 30 : l'écran passe au repos, sans enfermer.
+- **Focus** (`data/focus-store.ts`) : garde l'heure de départ et non un décompte, le temps reste donc juste si iOS suspend l'application. Au-delà de trois heures, le minuteur est tenu pour oublié et sa durée n'est pas notée. Il ne sonne pas.
+- **Couleurs** (`ui/styles.css`) : violet pour agir, menthe pour ce qui est acquis, corail pour l'urgent. Sombre d'office ; `data-theme` sur `<html>` vaut `sombre`, `clair` ou `auto` (`ui/appearance.ts`, par appareil).
+- **Progression** (`pedagogy/history.ts`) : la courbe rejoue la maîtrise à partir des essais datés, sur les compétences d'aujourd'hui. Rien n'est estimé : avant le premier essai, il n'y a ni point ni écart affiché.
+- **Habillage** : ciel de nuit (`components/Scene.tsx`), bulle de Jarvis (`Speech.tsx`), anneau, courbe et médaille (`progress-charts.tsx`). Tout est dessiné en SVG, sans image à charger. Le décor passe par `Page scene`. `.paper` est la carte claire posée sur la nuit, `.fill` le violet plein, `.nuit` un écran nocturne dans les deux thèmes. Police Instrument Sans embarquée (licence OFL).
+
 ## Circulation des données
 
 ```
@@ -47,6 +57,12 @@ But : que chaque compétence des chapitres commencés devienne solide, sans en o
 - `chapterPaces` alimente « Avancement des chapitres » : compétences solides, rythme à tenir, compétences sans exercice adapté. Sans exercice enregistré, une compétence ne peut pas être couverte : l'écran le dit.
 
 Rien de tout cela n'est obligatoire : le travail dû passe devant.
+
+### Prévision et bilan (`forecast.ts`, `day-review.ts`)
+
+- **Prévision** : `forecast(ws, now)` relance le programme du jour sur sept jours. Une activité n'est placée qu'une fois, le premier jour où elle tient ; `placeInSlots` la range dans un créneau de travail. Rien n'est enregistré : c'est un calcul, l'écran le dit.
+- **Bilan** : `dayReview` ne compte que des faits notés et en tire trois conseils au plus. Une journée sans trace n'est pas dite « sans travail ». « À demain » change `plannedFor`, jamais la date limite ; une tâche due le jour même ne se repousse pas.
+- **Temps noté** : durée du minuteur (`spentMinutes`) si elle existe, sinon durée prévue de la tâche.
 
 ### Message du soir (`evening.ts`)
 
@@ -212,13 +228,13 @@ Coach de l'étudiant, avec Claude par l'abonnement. Aucun modèle local : ni l'i
 - **Personnalité** : dans `relais/CONSIGNE_CHAT.md`. « Que dois-je faire maintenant ? » renvoie au premier élément du programme calculé par l'application ; Claude explique, il ne recalcule pas.
 - **Messages à heure fixe** (`planning/coach.ts`) : matin, relance 30 min après le début de séance si rien n'est noté ce jour-là, bilan. Calculés par l'application et confiés au relais avec le programme du soir ; le relais envoie le plus récent qui est dû, 90 minutes de retard au plus (`envoye_jusqu`). Application fermée, rien n'est recalculé : une relance part si le travail n'a pas été noté, et elle le dit.
 - **Bonne humeur** (`planning/cheer.ts`) : emoji, titre qui change chaque jour, phrase de fin. Les faits ne changent pas. Humour selon le réglage de Jarvis (sobre, léger, taquin) ; aucune blague la veille et le jour d'un DS ou d'un concours, ni quand les essais échouent (`difficultPeriod`). « Bien joué » seulement pour ce qui est noté le jour même.
-- **Onglet** : `/jarvis` remplace l'onglet Semaine, qui reste dans Travail.
+- **Onglet** : `/jarvis`, au centre de la barre. « Tout de suite » lance des actions de l'application, sans IA ; les questions rapides partent à Claude.
 - **Conversation** : fil `jarvis`, à part des discussions de travail (`relay/threads.ts`). Claude n'y est Jarvis qu'à cet endroit ; ailleurs, il reste un tuteur.
 
 ### Mascotte
 
-- **Dessin** (`ui/components/Mascot.tsx`) : Jarvis Pi, un π vivant choisi par l’étudiant parmi dix propositions. Grande tête qui porte le visage, deux bras, deux pattes. Dix humeurs (`moods`) lisibles au visage, aux bras et aux pattes ; trois accessoires gagnés (étoile, lunettes, écharpe). Animations CSS de transformation et d'opacité seulement, coupées par « Animations » ou par la préférence système de mouvement réduit.
+- **Dessin** : deux allures au choix dans Personnalisation, un robot (`ui/components/Robot.tsx`, par défaut, d'après la planche de l'étudiant) et Pi (`Mascot.tsx`), un π vivant choisi auparavant. Elles partagent visage et humeurs (`face.tsx`). Le robot sait aussi lire et dormir (`posture`). Pi : Grande tête qui porte le visage, deux bras, deux pattes. Dix humeurs (`moods`) lisibles au visage, aux bras et aux pattes ; trois accessoires gagnés (étoile, lunettes, écharpe). Animations CSS de transformation et d'opacité seulement, coupées par « Animations » ou par la préférence système de mouvement réduit.
 - **Humeur** (`pedagogy/mascot.ts`, fonctions pures, testées) : calculée sur l'appareil à partir des essais, erreurs, échéances, emploi du temps et de l'heure, sans appel à l'IA. Événements depuis la dernière visite (compétence maîtrisée, récompense, retour sur une compétence qui résistait, exercice difficile réussi seul, échec après effort, étourderie), puis contexte (tout est fait, soirée tardive, période difficile sans humour, DS proche, rien de noté depuis trois jours, séance pas commencée, série, matin). Les répliques varient et ne se répètent pas ; les tons notés « Ça m'aide » passent devant.
 - **Claude** choisit l'humeur de ses réponses par `[humeur:X]` en tête ; l'application l'affiche sur la mascotte et le retire du texte (`splitMood`).
 - **Réglages et mémoire** (`data/jarvis-store.ts`) : propres à l'appareil, dans `localStorage`, hors sauvegarde. Le ton voulu et les retours partent dans le dossier.
-- **Semaine** : récapitulatif des sept derniers jours, défi du lundi au dimanche choisi d'après la semaine passée, récompenses qui valorisent régularité et effort autant que réussite.
+- **Semaine** : récapitulatif des sept derniers jours, défi du lundi au dimanche choisi par l'étudiant ou, à défaut, d'après la semaine passée, récompenses qui valorisent régularité et effort autant que réussite.
