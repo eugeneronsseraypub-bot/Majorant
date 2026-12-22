@@ -34,9 +34,9 @@ export default defineConfig({
         background_color: '#1a0f0c',
         theme_color: '#1a0f0c',
         icons: [
-          { src: 'icons/jarvis-192.png', sizes: '192x192', type: 'image/png' },
-          { src: 'icons/jarvis-512.png', sizes: '512x512', type: 'image/png' },
-          { src: 'icons/jarvis-plein-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: 'icons/courbe-192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'icons/courbe-512.png', sizes: '512x512', type: 'image/png' },
+          { src: 'icons/courbe-pleine-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
       workbox: {

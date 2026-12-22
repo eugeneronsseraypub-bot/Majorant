@@ -1,5 +1,6 @@
 // Génère les icônes PNG à partir du dessin ci-dessous, avec Chrome installé sur l'ordinateur.
-// Motif : Jarvis devant ses montagnes au soleil couchant, palette « Terre cuite ».
+// Icône de l'application : une courbe sous sa borne supérieure — un majorant —, version sombre de la palette « Terre cuite ».
+// Notifications : Jarvis devant ses montagnes au soleil couchant.
 // Changer les noms de fichiers à chaque nouveau dessin : une application installée ne relit pas une icône de même nom.
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -47,12 +48,25 @@ const drawing = (head, corner) => {
   </g></svg>`
 }
 
+/** Courbe croissante sous sa borne. Le motif tient dans les 80 % centraux, seule partie qu'Android garantit de montrer. */
+const curve = Array.from({ length: 41 }, (_, i) => {
+  const t = i / 40
+  return [0.24 + 0.52 * t, 0.74 - 0.31 * (1 - Math.exp(-3.4 * t)) * 1.035].map((v) => (v * 512).toFixed(1)).join(' ')
+}).join(' L')
+const curveIcon = (corner) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%" style="display:block">
+  <defs><linearGradient id="fond" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4d1f1b"/><stop offset="1" stop-color="#1f0f0b"/></linearGradient></defs>
+  <rect width="512" height="512" rx="${corner}" fill="url(#fond)"/>
+  <path d="M122.9 158.7 H389.1" stroke="#ffc873" stroke-width="24.6" stroke-linecap="round"/>
+  <path d="M${curve}" fill="none" stroke="#ff9d70" stroke-width="34.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`
+
 const icons = [
-  // iOS et Android découpent eux-mêmes les coins : dessin plein. Pour Android, tout tient dans les 80 % centraux.
-  ['apple-touch-icon', 180, drawing(0.8, 0)],
-  ['jarvis-plein-512', 512, drawing(0.62, 0)],
+  // iOS et Android découpent eux-mêmes les coins : dessin plein.
+  ['courbe-iphone-180', 180, curveIcon(0)],
+  ['courbe-pleine-512', 512, curveIcon(0)],
+  ['courbe-192', 192, curveIcon(112)],
+  ['courbe-512', 512, curveIcon(112)],
   ['jarvis-192', 192, drawing(0.8, 112)],
-  ['jarvis-512', 512, drawing(0.8, 112)],
 ]
 mkdirSync('public/icons', { recursive: true })
 const work = mkdtempSync(join(tmpdir(), 'majorant-icones-'))
