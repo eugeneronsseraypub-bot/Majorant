@@ -108,24 +108,32 @@ export function closing(kind: Kind, date: ISODate, humor: Humor, mood: Mood): st
   return mood === 'normal' ? rotate(closingLines(kind, humor), date, kind) : serious[mood][kind]
 }
 
-const mornings = ['☀️ Bonjour !', '🌤️ Bien dormi ?', '☀️ Voici ta journée', '☕ Un café, puis on y va', '☀️ Nouvelle journée, nouvelles limites']
-const nudges = ['🚀 On s’y met ?', '⏱️ Cinq minutes, juste cinq', '✏️ Première ligne ?', '🎯 C’est l’heure', '🔔 Petit coup de pouce']
+// « {nom} » : le prénom choisi par l'étudiant, précédé d'une espace, ou rien.
+const mornings = ['☀️ Bonjour{nom} !', '🌤️ Bien dormi{nom} ?', '☀️ Voici ta journée{nom}', '☕ Un café{nom}, puis on y va', '☀️ Nouvelle journée{nom}']
+const nudges = ['🚀 On s’y met{nom} ?', '⏱️ Cinq minutes{nom}, juste cinq', '✏️ Première ligne{nom} ?', '🎯 C’est l’heure{nom}', '🔔 Petit coup de pouce{nom}']
 
-export function morningTitle(date: ISODate, mood: Mood): string {
-  if (mood === 'examen') return '💪 C’est le jour J'
-  if (mood === 'veille') return '🎯 Dernière ligne droite'
+/** Un prénom isolé par une virgule sonne juste partout, sauf après « Bonjour ». */
+export const named = (title: string, name: string) => title.replace('{nom}', name ? (title.includes('Bonjour') ? ` ${name}` : `, ${name}`) : '')
+
+export function morningTitle(date: ISODate, mood: Mood, name = ''): string {
+  if (mood === 'examen') return named('💪 C’est le jour J{nom}', name)
+  if (mood === 'veille') return named('🎯 Dernière ligne droite{nom}', name)
   const day = weekdayOf(date)
-  if (day === 1) return '☀️ Bonne semaine !'
-  if (day === 5) return '🎉 Vendredi !'
-  if (day >= 6) return '☕ Bon week-end'
-  return rotate(mornings, date, 'matin')
+  if (day === 1) return named('☀️ Bonne semaine{nom} !', name)
+  if (day === 5) return named('🎉 Vendredi{nom} !', name)
+  if (day >= 6) return named('☕ Bon week-end{nom}', name)
+  return named(rotate(mornings, date, 'matin'), name)
 }
 
+const visits = ['👋 Je viens aux nouvelles{nom}', '☕ Cinq minutes ensemble{nom} ?', '🌤️ Comment ça va{nom} ?']
+/** Passage dans la journée. `rank` : premier ou second du jour. */
+export const visitTitle = (date: ISODate, rank: number, started: boolean, name = '') => named(started ? '👏 Je vois que ça avance{nom}' : visits[(Math.abs(daysBetween(REFERENCE, date)) + rank) % visits.length]!, name)
+
 /** `rank` : première, deuxième ou dernière relance du soir. */
-export const nudgeTitle = (date: ISODate, rank = 0) => (rank === 0 ? rotate(nudges, date, 'relance') : rank === 1 ? '✋ On pose tout, cinq minutes' : '🔥 Dernière relance ce soir')
+export const nudgeTitle = (date: ISODate, rank = 0, name = '') => named(rank === 0 ? rotate(nudges, date, 'relance') : rank === 1 ? '✋ On pose tout{nom}, cinq minutes' : '🔥 Dernière relance ce soir{nom}', name)
 
 /** `done` et `alone` ne valent que pour la journée en cours : un jour à venir, rien n'est encore connu. */
-export function reviewTitle(done: boolean, alone: boolean): string {
-  if (alone) return '⭐ Belle journée !'
-  return done ? '🌙 Bien joué aujourd’hui' : '🌙 Fin de journée'
+export function reviewTitle(done: boolean, alone: boolean, name = ''): string {
+  if (alone) return named('⭐ Belle journée{nom} !', name)
+  return named(done ? '🌙 Bien joué aujourd’hui{nom}' : '🌙 Fin de journée{nom}', name)
 }

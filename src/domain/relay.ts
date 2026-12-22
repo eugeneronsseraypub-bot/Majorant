@@ -78,9 +78,18 @@ const key = z.string().trim().min(1).max(40)
 /** Numéro de la page envoyée, de 1 à `photos` ; null si le contenu ne vient d'aucune page. */
 const sentPage = z.number().int().min(1).max(MAX_PAGES).nullable()
 
+/** Lecture d'une page manuscrite. Absents si le relais est plus ancien ou la page imprimée. */
+const reading = {
+  handwritten: z.boolean().optional(),
+  /** Passages dont la lecture est incertaine, à comparer avec la page. */
+  doubts: z.array(z.string().trim().min(1).max(300)).max(20).optional(),
+  /** Schémas : page envoyée et bande de cette page, en pourcentage de sa hauteur. */
+  figures: z.array(z.object({ page: z.number().int().min(1).max(MAX_PAGES), top: z.number().int().min(0).max(99), bottom: z.number().int().min(1).max(100) }).refine((f) => f.bottom > f.top)).max(6).optional(),
+}
+
 /** Ce que Claude a relevé dans des pages. Rien n'entre dans Majorant sans l'accord de l'étudiant. */
 export const relayProposalSchema = z.object({
-  knowledge: z.array(z.object({ key, kind: z.enum(knowledgeKinds), title: z.string().trim().min(1).max(200), content: z.string().trim().max(4000), page: sentPage })).max(80),
+  knowledge: z.array(z.object({ key, kind: z.enum(knowledgeKinds), title: z.string().trim().min(1).max(200), content: z.string().trim().max(4000), page: sentPage, ...reading })).max(80),
   skills: z.array(z.object({ key, label: z.string().trim().min(1).max(200), knowledge: z.array(key).max(20) })).max(40),
   exercises: z
     .array(
@@ -92,6 +101,7 @@ export const relayProposalSchema = z.object({
         solution: z.string().trim().max(6000),
         minutes: z.number().int().min(2).max(180),
         page: sentPage,
+        ...reading,
       }),
     )
     .max(100),
@@ -120,6 +130,8 @@ export interface CoachSettings {
   morning: string | null
   nudge: boolean
   strong?: boolean
+  /** Des nouvelles dans la journée, avant la séance du soir. Absent = oui, l'étudiant l'a demandé. */
+  visits?: boolean
   review: string | null
 }
 export const defaultCoach: CoachSettings = { morning: '07:00', nudge: true, review: '22:30' }

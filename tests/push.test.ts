@@ -136,7 +136,7 @@ describe('notification du soir', () => {
     await Promise.all([tick(), tick()])
     at('18:35')
     await tick()
-    expect(messages()).toEqual([{ title: '📚 Ce soir : 20 min de travail', text: expect.stringMatching(/^• S’exercer : Étudier une suite récurrente \(20 min\)\n.+$/) as string }])
+    expect(messages()).toEqual([{ title: '📚 Ce soir : 20 min de travail', text: expect.stringMatching(/^• S’exercer : Étudier une suite récurrente \(20 min\)\n[^]+$/) as string }])
   })
   it('est signée pour le service de notification, sans adresse personnelle', async () => {
     await enableReminder(ws, '18:30')
@@ -182,11 +182,11 @@ describe('notification du soir', () => {
     expect(received).toHaveLength(0)
     at('22:30')
     await tick()
-    expect(messages()[0]).toMatchObject({ title: '⭐ Belle journée !', text: expect.stringContaining('Noté aujourd’hui : 1 essai, dont 1 réussi seul') as string })
-    await changeCoach(ws, { morning: null, nudge: false, review: null })
+    expect(messages()[0]).toMatchObject({ title: '⭐ Belle journée !', text: expect.stringContaining('Aujourd’hui : 1 exercice réussi sans aide (« Exercice »)') as string })
+    await changeCoach(ws, { morning: null, nudge: false, visits: false, review: null })
     const sent = JSON.parse((await relayDb.link.get('app'))!.reminder!.sent) as { messages: { time?: string }[] }
     expect(sent.messages.filter((m) => m.time)).toEqual([])
-    expect((await relayDb.link.get('app'))!.reminder!.coach).toEqual({ morning: null, nudge: false, review: null })
+    expect((await relayDb.link.get('app'))!.reminder!.coach).toEqual({ morning: null, nudge: false, visits: false, review: null })
   })
   it('retente après une panne, mais pas toute la nuit', async () => {
     await enableReminder(ws, '18:30')

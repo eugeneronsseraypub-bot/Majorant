@@ -59,8 +59,10 @@ export async function renderPage(
   return { done: task.promise, cancel: () => task.cancel() }
 }
 
-/** Côté le plus long d'une page envoyée : assez net pour des indices et des exposants. */
+/** Côté le plus long d'une page imprimée envoyée : assez net pour des indices et des exposants. */
 const JPEG_SIDE = 1600
+/** Page sans texte, donc scannée ou manuscrite : à peu près la plus grande A4 que Claude regarde sans la réduire. */
+const HANDWRITTEN_SIDE = 2300
 
 /** Pages en JPEG base64, l'une après l'autre pour ménager la mémoire de l'iPhone. L'original n'est pas modifié. */
 export async function renderPagesToJpeg(data: ArrayBuffer, pages: number[], onPage: (jpeg: string, page: number) => void): Promise<void> {
@@ -70,13 +72,15 @@ export async function renderPagesToJpeg(data: ArrayBuffer, pages: number[], onPa
     for (const number of pages) {
       const page = await pdf.getPage(number)
       const natural = page.getViewport({ scale: 1 })
-      const viewport = page.getViewport({ scale: JPEG_SIDE / Math.max(natural.width, natural.height) })
+      const { items } = await page.getTextContent()
+      const printed = items.reduce((sum, item) => sum + ('str' in item ? item.str.trim().length : 0), 0) > FEW_CHARACTERS
+      const viewport = page.getViewport({ scale: (printed ? JPEG_SIDE : HANDWRITTEN_SIDE) / Math.max(natural.width, natural.height) })
       canvas.width = Math.round(viewport.width)
       canvas.height = Math.round(viewport.height)
       await page.render({ canvas, viewport }).promise
       page.cleanup()
       let jpeg = ''
-      for (const quality of [0.8, 0.6, 0.4]) {
+      for (const quality of [0.8, 0.7, 0.6, 0.4]) {
         jpeg = canvas.toDataURL('image/jpeg', quality).split(',')[1] ?? ''
         if (jpeg.length <= MAX_PHOTO_LENGTH) break
       }

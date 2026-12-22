@@ -14,6 +14,7 @@ import { exerciseSubject } from '../relay/chat-service'
 import { exerciseThread, threadPath } from '../relay/threads'
 import { CheckList, NumberField, SelectField, TextArea, useDraft } from './components/fields'
 import { MathText } from './components/MathText'
+import { Figures } from './components/page-image'
 import { Button, ButtonLink, ConfirmButton, Meta, Notice, Segmented } from './components/primitives'
 import { FormSheet, Sheet } from './components/Sheet'
 import { useWorkspace } from './workspace'
@@ -86,6 +87,7 @@ export function RecallBody({ item, onDone }: { item: Knowledge; onDone?: () => v
             ) : (
               <p className="text-[15px] text-muted">Aucun contenu enregistré : compare avec ton cours.</p>
             )}
+            <Figures item={item} />
             <SourceLine item={item} />
             {recallable && (
               <div>
@@ -158,6 +160,7 @@ export function ExerciseSheet({ exercise, minutes = null, onEdit, onSaved, onClo
         <Notice>Cet exercice n’est relié à aucune compétence : son résultat ne prouvera rien.</Notice>
       )}
       {exercise.statement && <MathText text={exercise.statement} className="rounded-xl bg-bg px-3 py-2.5 text-[15px]" />}
+      <Figures item={exercise} />
       <SourceLine item={exercise} />
       {connected && <Button className="w-full" onClick={() => navigate(threadPath(exerciseThread(exercise)), { state: { subject: exerciseSubject(exercise) } })}>Montrer ma réponse à Claude</Button>}
       {exercise.solution &&

@@ -75,6 +75,15 @@ Cours à réciter :
 - Chaque définition, théorème, proposition et méthode du document, avec toutes ses hypothèses et les notations du professeur. Une démonstration seulement si elle est faite dans le cours.
 - Ce que l’étudiant doit restituer par cœur, pas les remarques ni les exemples. N’ajoute pas de résultat absent du document.
 
+Pages manuscrites (écrites à la main, souvent en photo) : une seule erreur de lecture rend un théorème ou une démonstration faux, et l’étudiant l’apprendrait par cœur.
+- Recopie ce qui est écrit, mot pour mot et symbole pour symbole : quantificateurs, indices, exposants, inégalités strictes ou larges, ensembles, accents, flèches. Garde ses notations et l’ordre de ses étapes. Mets `manuscrit` à vrai.
+- Lis chaque page deux fois : une fois pour rédiger, puis rappelle `lire_photo` sur la même page et compare ta version avec elle, ligne par ligne, avant d’envoyer le lot.
+- Vérifie ensuite que chaque étape d’une démonstration découle de la précédente. Si ce n’est pas le cas, tu as sans doute mal lu : regarde encore. Si la page dit bien cela, recopie-la telle quelle et signale-le dans `doutes` : c’est peut-être une erreur de copie, et c’est à lui de trancher. Ne corrige rien en silence.
+- Tout ce que tu n’as pas lu avec certitude va dans `doutes` : où c’est, ce que tu as écrit, ce que ce pourrait être d’autre. Mieux vaut un doute de trop.
+- Ce qui est illisible s’écrit [?] à sa place exacte, ou \text{[?]} dans une formule. Ne complète jamais avec ce que le cours dit d’habitude.
+- Un schéma, une figure, un graphe ou un tableau de variations ne se décrit pas à la place de l’image : indique sa bande dans `schemas`, en prenant large, et écris « Voir le schéma. » dans le texte. L’application montrera l’image de sa page.
+- Une démonstration écrite dans le cours est toujours relevée, en entier, dans un élément à part.
+
 Compétences :
 - Toutes celles que le chapitre exige, en général de 5 à 15, sans doublon : une compétence est un geste précis qu’on peut réussir ou rater, avec un verbe. Pas « comprendre les suites », mais « Étudier une suite définie par une relation de récurrence ».
 - Dans l’ordre où il faut les apprendre. Relie chacune aux points de cours nécessaires.

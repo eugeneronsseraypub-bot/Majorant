@@ -11,10 +11,12 @@ import { useRelayLink } from '../../data/relay-db'
 import { bindPunctuation, daysBetween, formatLongDate, formatMinutes, minutesOfDay, toISODate } from '../../domain/dates'
 import { slotKindLabels } from '../../domain/labels'
 import type { Slot } from '../../domain/schema'
+import { aboutOf, classesOn } from '../../pedagogy/acquaintance'
 import { masteryHistory } from '../../pedagogy/history'
 import { isLate, tomorrowOf } from '../../planning/day-review'
 import { buildDayPlan, type DayPlan, type WorkItem } from '../../planning/engine'
-import { currentAndNext, slotsOn } from '../../planning/timetable'
+import { currentAndNext } from '../../planning/timetable'
+import { dailyWord, type DailyWord } from '../../planning/word'
 import { TaskList } from '../components/items'
 import { Mascot } from '../components/Mascot'
 import { AddButton, bigButton, Button, ButtonLink, Empty, FoldedSection, Gauge, Meta, Notice, Page, Section } from '../components/primitives'
@@ -22,6 +24,7 @@ import { Sparkline } from '../components/progress-charts'
 import { Scene } from '../components/Scene'
 import { Speech } from '../components/Speech'
 import { useMascot } from '../jarvis'
+import { DailyPoint, QuestionCard } from '../jarvis-word'
 import { ChatLink, startLabel, useMission, WorkList } from '../mission'
 import { RelayNotice } from '../relay-panels'
 import { ReminderInvite } from '../reminder-panel'
@@ -48,10 +51,12 @@ export function TodayScreen() {
   const next = plan.today.filter((i) => i !== first)
   const later = plan.later.filter((i) => i !== first)
   const overloaded = plan.plannedMinutes > plan.capacityMinutes
-  const { current, next: coming } = currentAndNext(slotsOn(today, ws.slots, ws.settings.weekAReference), minutesOfDay(now))
+  const { current, next: coming } = currentAndNext(classesOn(ws, today), minutesOfDay(now))
   const doneToday = ws.tasks.filter((t) => t.completedAt && toISODate(new Date(t.completedAt)) === today)
   // Tant que rien n'est commencé, le premier bouton lance cinq minutes : c'est le pas le plus dur.
-  const cold = !launchedOn(today, useLaunches()) && plan.doneMinutes === 0
+  const launched = launchedOn(today, useLaunches())
+  const cold = !launched && plan.doneMinutes === 0
+  const word = useMemo(() => dailyWord(ws, now, first, launched), [ws, now, first, launched])
   const resting = !isEmpty && !awake && !running && (isLate(now) || (plan.today.length === 0 && plan.doneMinutes > 0))
 
   return (
@@ -68,7 +73,9 @@ export function TodayScreen() {
         </div>
       }
     >
-      {!resting && <Welcome jarvis={jarvis} slot={current ?? coming ?? null} current={Boolean(current)} />}
+      {!resting && <Welcome jarvis={jarvis} word={word} slot={current ?? coming ?? null} current={Boolean(current)} />}
+      {/* Premier contact : Jarvis se présente avant de faire le point. */}
+      {!resting && !isEmpty && (aboutOf(ws).name === '' && aboutOf(ws).skipped.length === 0 ? <QuestionCard /> : <DailyPoint word={word} />)}
       <div className="mb-4 space-y-3 empty:hidden">
         <RelayNotice />
       </div>
@@ -112,11 +119,20 @@ export function TodayScreen() {
           Majorant ne connaît encore aucune compétence à travailler. Un cours et son TD suffisent pour commencer.
         </Empty>
       ) : (
-        <Empty title="Rien à faire pour l’instant" action={<Button variant="primary" onClick={mission.addTask}>Ajouter une tâche</Button>}>
-          Aucune tâche, révision ou échéance proche.
-        </Empty>
+        <div className="mb-4">
+          {ws.skills.length > 0 && ws.chapters.every((c) => c.status === 'a_venir') ? (
+            <Empty title="Quel chapitre étudies-tu ?" action={<><ButtonLink to="/matieres" variant="primary">Choisir mon chapitre</ButtonLink><Button onClick={mission.addTask}>Ajouter une tâche</Button></>}>
+              Tes chapitres sont tous « à venir ». Passe le tien en cours et je prépare ta première séance.
+            </Empty>
+          ) : (
+            <Empty title="Rien à faire pour l’instant" action={<Button variant="primary" onClick={mission.addTask}>Ajouter une tâche</Button>}>
+              Aucune tâche, révision ou échéance proche.
+            </Empty>
+          )}
+        </div>
       )}
 
+      {!isEmpty && !resting && (aboutOf(ws).name !== '' || aboutOf(ws).skipped.length > 0) && <QuestionCard />}
       {!isEmpty && !resting && <ProgressCard />}
       {!isEmpty && <Glance plan={plan} overloaded={overloaded} resting={resting} />}
       <div className="mb-7 empty:hidden"><ReminderInvite /></div>
@@ -156,20 +172,24 @@ export function TodayScreen() {
   )
 }
 
-/** Jarvis et sa bulle. Quand il ne ferait que répéter la mission, il salue ; réglé sur le silence, il se tait. */
-function Welcome({ jarvis: { reaction, accessories, prefs }, slot, current }: { jarvis: ReturnType<typeof useMascot>; slot: Slot | null; current: boolean }) {
-  const { now } = useWorkspace()
-  const greeting = prefs.frequency === 'souvent' ? `${now.getHours() >= 18 || now.getHours() < 5 ? 'Bonsoir' : 'Bonjour'}. Une chose à la fois.` : null
-  const line = reaction.line && reaction.situation !== 'mission' ? reaction.line : greeting
+/** Situations sans événement : Jarvis dit alors un mot tiré de la vie de l'étudiant, pas une formule. */
+const ORDINARY = ['mission', 'matin', 'libre']
+
+/** Jarvis et sa bulle : il salue par le prénom, puis réagit à ce qui s'est passé ou encourage. Réglé sur le silence, il se tait. */
+function Welcome({ jarvis: { reaction, accessories, prefs }, word, slot, current }: { jarvis: ReturnType<typeof useMascot>; word: DailyWord; slot: Slot | null; current: boolean }) {
+  const quiet = prefs.frequency === 'silencieux' || (current && prefs.discreetInClass)
+  const event = reaction.line && !ORDINARY.includes(reaction.situation) ? reaction.line : null
+  const line = event ?? (quiet || prefs.frequency !== 'souvent' ? null : word.cheer)
   return (
     <div className="-mt-1 mb-3 flex items-center gap-3">
       <Link to="/jarvis" aria-label="Ouvrir Jarvis" className="shrink-0 rounded-3xl">
         <Mascot mood={reaction.mood} posture={reaction.big || reaction.situation === 'matin' ? 'debout' : 'lecture'} size={146} big={reaction.big} greeting={reaction.situation === 'matin'} accessories={accessories} animate={prefs.animations} />
       </Link>
-      {(line || slot) && (
+      {(line || slot || !quiet) && (
         <Speech className="min-w-0 flex-1">
+          {!quiet && <p className="font-semibold">{word.greeting}</p>}
           {line && <p aria-live="polite">{line}</p>}
-          {slot && <p className={`text-sm font-normal text-muted ${line ? 'mt-1.5' : ''}`}><SlotSentence prefix={current ? 'En ce moment' : 'Prochain créneau'} slot={slot} until={current} /></p>}
+          {slot && <p className={`text-sm font-normal text-muted ${line || !quiet ? 'mt-1.5' : ''}`}><SlotSentence prefix={current ? 'En ce moment' : 'Prochain créneau'} slot={slot} until={current} /></p>}
         </Speech>
       )}
     </div>

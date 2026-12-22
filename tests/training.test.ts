@@ -147,7 +147,7 @@ describe('message du soir', () => {
     const message = eveningMessage(ws, buildDayPlan(ws, evening(today)), today)!
     expect(message.title).toMatch(/^📚 Ce soir : .+ de travail$/)
     expect(message.text).toMatch(/^• S’exercer : Compétence c0 \(\d+ min\)\n/)
-    expect(message.text).toMatch(/DS de maths dans 3 jours\.\n.+$/)
+    expect(message.text).toMatch(/DS de maths dans 3 jours\.\n.+\n.+$/)
     expect(message.text.length).toBeLessThan(600)
   })
   it('propose deux activités quand aucun temps de travail n’est prévu', () => {

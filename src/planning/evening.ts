@@ -2,7 +2,9 @@
 import { addDays, daysBetween, formatMinutes, toISODate, type ISODate } from '../domain/dates'
 import type { Workspace } from '../domain/schema'
 import { closing, moodOf, type Humor } from './cheer'
+import { aboutOf } from '../pedagogy/acquaintance'
 import { buildDayPlan, type DayPlan } from './engine'
+import { cheerFor, whySentence } from './word'
 
 export interface EveningMessage {
   date: ISODate
@@ -36,9 +38,14 @@ export function eveningMessage(ws: Workspace, plan: DayPlan, date: ISODate, humo
   const hidden = items.length - SHOWN
   if (hidden > 0) lines.push(hidden === 1 ? 'et 1 autre' : `et ${hidden} autres`)
   const exam = nextExam(ws, date)
-  if (exam) lines.push(exam)
-  lines.push(closing('soir', date, humor, moodOf(ws, date)))
-  return { date, title: planned ? `📚 Ce soir : ${formatMinutes(plan.plannedMinutes)} de travail` : '🌿 Ce soir, si tu veux avancer', text: lines.join('\n') }
+  const mood = moodOf(ws, date)
+  const why = exam ?? whySentence(ws, items[0])
+  if (why) lines.push(why)
+  if (planned && mood === 'normal') lines.push(cheerFor(ws, date, 2, true))
+  lines.push(closing('soir', date, humor, mood))
+  const { name } = aboutOf(ws)
+  const title = planned ? `e soir : ${formatMinutes(plan.plannedMinutes)} de travail` : 'e soir, si tu veux avancer'
+  return { date, title: `${planned ? '📚' : '🌿'} ${name ? `${name}, c` : 'C'}${title}`, text: lines.join('\n') }
 }
 
 /** Le soir même, l'application vient d'être ouverte. Ensuite, elle ignore ce qui a été fait. */

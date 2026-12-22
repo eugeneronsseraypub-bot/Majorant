@@ -19,9 +19,10 @@ import { PdfPicker } from '../components/pdf'
 import { Button, Card, Empty, List, MasteryBar, Meta, Page, RowChevron, Section, Segmented } from '../components/primitives'
 import { errorStatus } from '../error-list'
 import { ChapterForm, ErrorForm, TaskForm } from '../forms'
+import { PhotoCourseSheet } from '../photo-course'
 import { NextStep, PracticePanels, type PracticePanel } from '../practice-panels'
 import { useWorkspace } from '../workspace'
-import { DocumentList, ImportForm } from './DocumentScreens'
+import { DocumentList, ImportForm, useAnalysisOf } from './DocumentScreens'
 
 const views = [
   { value: 'bilan', label: 'Bilan' },
@@ -31,7 +32,7 @@ const views = [
 ] as const
 type View = (typeof views)[number]['value']
 
-type Panel = PracticePanel | { type: 'edit' | 'review' | 'task' | 'error' } | { type: 'import'; files: PendingPdf[] }
+type Panel = PracticePanel | { type: 'edit' | 'review' | 'task' | 'error' | 'photos' } | { type: 'import'; files: PendingPdf[] }
 
 const Add = ({ label, onClick }: { label: string; onClick: () => void }) => (
   <Button variant="ghost" className="-mr-3" aria-label={label} onClick={onClick}>Ajouter</Button>
@@ -43,6 +44,7 @@ export function ChapterScreen() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const [panel, setPanel] = useState<Panel | null>(null)
+  const openAnalysis = useAnalysisOf()
   const current = chapter(id)
   if (!current) return <Navigate to="/matieres" replace />
 
@@ -70,6 +72,7 @@ export function ChapterScreen() {
 
       <PracticePanels panel={panel} chapterId={id} onOpen={setPanel} onClose={close} />
       {panel?.type === 'edit' && <ChapterForm chapter={current} subjectId={current.subjectId} onClose={close} onDeleted={() => navigate(`/matiere/${current.subjectId}`, { replace: true })} />}
+      {panel?.type === 'photos' && <PhotoCourseSheet links={{ subjectId: current.subjectId, chapterIds: [id], origin: null }} onSaved={openAnalysis} onClose={close} />}
       {panel?.type === 'review' && <ChapterReviewSheet chapter={current} onClose={close} />}
       {panel?.type === 'task' && <TaskForm defaults={links} onClose={close} />}
       {panel?.type === 'error' && <ErrorForm defaults={links} onClose={close} />}
@@ -255,12 +258,15 @@ function CourseView({ chapter, progress, onOpen }: ViewProps & { chapter: Chapte
       <Section
         title="Documents"
         aside={
-          <PdfPicker label="Ajouter des PDF au chapitre" className="-mr-3 inline-flex min-h-11 items-center px-4 text-[15px] font-semibold text-accent" onPick={(files) => onOpen({ type: 'import', files })}>
-            Ajouter
-          </PdfPicker>
+          <span className="-mr-3 flex">
+            <Button variant="ghost" onClick={() => onOpen({ type: 'photos' })}>Photos</Button>
+            <PdfPicker label="Ajouter des PDF au chapitre" className="inline-flex min-h-11 items-center px-4 text-[15px] font-semibold text-accent" onPick={(files) => onOpen({ type: 'import', files })}>
+              PDF
+            </PdfPicker>
+          </span>
         }
       >
-        {documents.length > 0 ? <DocumentList documents={documents} /> : <p className="px-1 text-[15px] text-muted">Aucun PDF.</p>}
+        {documents.length > 0 ? <DocumentList documents={documents} /> : <p className="px-1 text-[15px] text-muted">Aucun document. Un cours sur papier s’ajoute en photos.</p>}
       </Section>
       {chapter.notes && <Section title="Notes"><Card><p className="text-[15px] whitespace-pre-wrap break-words">{chapter.notes}</p></Card></Section>}
     </>

@@ -114,6 +114,9 @@ export const skillSchema = entity.extend({
   knowledgeIds: z.array(z.string()),
 })
 
+/** Bande d'une page du document, en pourcentage de sa hauteur : un schéma se garde en image, jamais redessiné. */
+export const figureSchema = z.object({ page: z.number().int().positive(), top: z.number().int().min(0).max(99), bottom: z.number().int().min(1).max(100) })
+
 /** Origine d'un contenu et page du PDF où le retrouver. */
 const sourced = entity.extend({
   chapterId: z.string().min(1),
@@ -123,6 +126,8 @@ const sourced = entity.extend({
   page: z.number().int().positive().nullable(),
   /** Présent et vrai si Claude l'a relevé dans une page de l'étudiant. Absent d'un contenu généré : Claude l'a écrit lui-même. */
   transcribed: z.boolean().optional(),
+  /** Schémas du document d'origine à montrer avec le texte. */
+  figures: z.array(figureSchema).optional(),
 })
 
 /** Ce qu'il faut savoir dans un chapitre. */
@@ -203,6 +208,22 @@ export const reviewSchema = entity.extend({
   date: isoDate,
 })
 
+export const dayForms = ['en_forme', 'ca_va', 'a_plat', 'stress'] as const
+
+/** Ce que l'étudiant a raconté de lui à Jarvis, avec ses mots. Rien n'y est déduit ni deviné. */
+export const aboutSchema = z.object({
+  /** Prénom ou surnom choisi. */
+  name: z.string().max(40).default(''),
+  /** Réponses aux questions de Jarvis : une par question, la dernière donnée. */
+  facts: z.array(z.object({ id: z.string().max(40), text: z.string().max(300), date: isoDate })).max(60).default([]),
+  /** Questions passées : Jarvis attend avant d'y revenir. */
+  skipped: z.array(z.object({ id: z.string().max(40), date: isoDate })).max(60).default([]),
+  /** Forme du jour, dite d'un geste. */
+  days: z.array(z.object({ date: isoDate, form: z.enum(dayForms) })).max(60).default([]),
+  /** Dernier jour des vacances en cours. */
+  holidayUntil: isoDate.nullable().default(null),
+})
+
 export const settingsSchema = z.object({
   id: z.literal('app'),
   /** Temps de travail personnel visé, sans créneau d'étude dans l'emploi du temps. */
@@ -213,6 +234,8 @@ export const settingsSchema = z.object({
   lastBackupAt: z.string().nullable(),
   /** Fournisseur d'IA choisi. Jamais de clé ici. */
   aiProviderId: z.string().nullable(),
+  /** Absent tant que l'étudiant n'a rien raconté. */
+  about: aboutSchema.optional(),
 })
 
 export type Entity = z.infer<typeof entity>
@@ -227,9 +250,12 @@ export type DocumentMeta = z.infer<typeof documentSchema>
 export type Review = z.infer<typeof reviewSchema>
 export type Knowledge = z.infer<typeof knowledgeSchema>
 export type Exercise = z.infer<typeof exerciseSchema>
+export type Figure = z.infer<typeof figureSchema>
 export type Attempt = z.infer<typeof attemptSchema>
 export type AttemptStage = Attempt['stage']
 export type Settings = z.infer<typeof settingsSchema>
+export type About = z.infer<typeof aboutSchema>
+export type DayForm = (typeof dayForms)[number]
 export type ReviewOutcome = (typeof reviewOutcomes)[number]
 export type SubjectColor = (typeof subjectColors)[number]
 

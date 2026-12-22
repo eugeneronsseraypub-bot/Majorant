@@ -15,6 +15,7 @@ import { LAUNCH_MS, launchLine } from '../../planning/launch'
 import { exerciseThread, threadPath } from '../../relay/threads'
 import { Mascot } from '../components/Mascot'
 import { MathText } from '../components/MathText'
+import { Figures } from '../components/page-image'
 import { bigButton, Button, ButtonLink, ConfirmButton, Meta, Notice } from '../components/primitives'
 import { Ring } from '../components/progress-charts'
 import { Scene } from '../components/Scene'
@@ -265,6 +266,7 @@ function Statement({ exercise }: { exercise: Exercise }) {
   return (
     <div className="mt-5 w-full space-y-2 text-left">
       {exercise.statement && <MathText text={exercise.statement} className="rounded-2xl bg-surface px-4 py-3 text-[16px]" />}
+      <Figures item={exercise} />
       <SourceLine item={exercise} />
     </div>
   )

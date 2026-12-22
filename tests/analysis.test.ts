@@ -53,6 +53,23 @@ describe('analyse d’un cours', () => {
     sendQuestion({ text: 'Relève', photos: [PHOTO, PHOTO], subject: null, thread: { id: chapterThread(chapterId), title: 'Suites', context: 'Chapitre : Suites' }, analysis: { chapterId, sources } })
   const course = { cle: 'c1', nature: 'theoreme', titre: 'Limite monotone', contenu: 'Toute suite réelle croissante majorée converge.', page: 1 }
   const skillInput = { cle: 'k1', intitule: 'Montrer qu’une suite converge', cours: ['c1', 'inconnu'] }
+
+  it('transmet ce que Claude n’a pas su lire et la place des schémas', async () => {
+    const owner = await newChapter()
+    await db.documents.add(document({ id: 'doc' }))
+    await ask(owner.id)
+    const c = await agent()
+    const { id } = await next(c)
+    await c.call('proposer_contenu', { id, lot: 1, cours: [
+      { ...course, manuscrit: true, doutes: ['Ligne 2 : lu $n+1$, peut-être $n-1$'], schemas: [{ page: 1, haut: 30, bas: 55 }, { page: 1, haut: 80, bas: 20 }] },
+      { ...course, cle: 'c2', titre: 'Page imprimée' },
+    ] })
+    await c.call('repondre', { id, texte: 'Un doute à lever.' })
+    await receiveAnswers()
+    const [first, second] = (await relayDb.messages.toArray()).find((m) => m.proposal)!.proposal!.knowledge
+    expect(first).toMatchObject({ handwritten: true, doubts: ['Ligne 2 : lu $n+1$, peut-être $n-1$'], figures: [{ page: 1, top: 25, bottom: 60 }, { page: 1, top: 0, bottom: 100 }] })
+    expect(second).not.toHaveProperty('doubts')
+  })
   const work = (titre: string, etape: string, page: number | null) => ({ titre, etape, competences: ['k1'], enonce: `Étudier $u_n$ (${titre}).`, corrige: 'Croissante et majorée.', minutes: 15, page })
 
   it('va des pages au programme du soir', async () => {

@@ -86,6 +86,10 @@ export function ReminderPanel() {
             <p className="text-[15px] font-semibold">Messages de Jarvis</p>
             <TimeField label="Ta journée, le matin" value={coach.morning} onChange={(morning) => morning !== coach.morning && setCoach({ ...coach, morning })} />
             <label className="flex min-h-11 items-center gap-3 text-[15px]">
+              <input type="checkbox" className="size-5 shrink-0 accent-accent" checked={coach.visits !== false} onChange={() => setCoach({ ...coach, visits: coach.visits === false })} />
+              <span>Des nouvelles dans la journée<span className="block text-sm text-muted">Après les cours, ou à 10:30 et 15:00 les jours sans cours</span></span>
+            </label>
+            <label className="flex min-h-11 items-center gap-3 text-[15px]">
               <input type="checkbox" className="size-5 shrink-0 accent-accent" checked={coach.nudge} onChange={() => setCoach({ ...coach, nudge: !coach.nudge })} />
               Relance si rien n’est commencé
             </label>

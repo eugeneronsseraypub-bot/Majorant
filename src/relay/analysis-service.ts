@@ -14,12 +14,10 @@ export interface PdfPages {
 export interface AnalysisInput {
   chapter: Chapter
   pdfs: PdfPages[]
-  /** JPEG en base64, déjà réduits. */
-  photos: string[]
   note: string
 }
 
-export const pageCount = ({ pdfs, photos }: Pick<AnalysisInput, 'pdfs' | 'photos'>) => photos.length + pdfs.reduce((sum, { from, to }) => sum + Math.max(0, to - from + 1), 0)
+export const pageCount = (pdfs: PdfPages[]) => pdfs.reduce((sum, { from, to }) => sum + Math.max(0, to - from + 1), 0)
 
 const usefulness = (d: DocumentMeta) => (d.kind === 'cours' ? 0 : d.kind === 'td' ? 1 : 2)
 /** Le cours, puis le TD, puis le reste. */
@@ -65,7 +63,7 @@ function describePages(sources: PageSource[]): string {
 
 /** Rend les pages en images, puis envoie la demande. La réponse arrive dans la conversation du chapitre. */
 export async function startAnalysis(ws: Workspace, today: string, input: AnalysisInput, onProgress: (done: number) => void): Promise<void> {
-  const total = pageCount(input)
+  const total = pageCount(input.pdfs)
   if (total === 0) throw new Error('Choisis au moins une page.')
   if (total > MAX_PAGES) throw new Error(`${MAX_PAGES} pages au maximum par analyse. Envoie la suite ensuite.`)
   const [{ renderPagesToJpeg }, { readDocumentFile }] = await Promise.all([import('../documents/pdf'), import('../documents/document-service')])
@@ -81,10 +79,6 @@ export async function startAnalysis(ws: Workspace, today: string, input: Analysi
       onProgress(images.length)
     })
   }
-  input.photos.forEach((jpeg, i) => {
-    images.push(jpeg)
-    sources.push({ documentId: null, name: `Photo ${i + 1}`, page: null })
-  })
   const text = [`Relève ce que je dois savoir et savoir faire : ${describePages(sources)}.`, input.note.trim()].filter(Boolean).join('\n')
   // L'envoi continue seul : son état s'affiche dans la conversation du chapitre.
   void sendQuestion({

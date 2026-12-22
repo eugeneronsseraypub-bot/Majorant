@@ -3,7 +3,8 @@
  * changer de stockage ou ajouter une synchronisation se fera ici.
  */
 import type { Table } from 'dexie'
-import { defaultSettings, type Entity, type NewEntity, type Settings, type Workspace } from '../domain/schema'
+import { type About, defaultSettings, type Entity, type NewEntity, type Settings, type Workspace } from '../domain/schema'
+import { aboutOf } from '../pedagogy/acquaintance'
 import { db } from './db'
 import { createId } from './id'
 
@@ -47,6 +48,14 @@ export async function updateSettings(patch: Partial<Omit<Settings, 'id'>>): Prom
   await db.transaction('rw', db.settings, async () => {
     const current = (await db.settings.get('app')) ?? defaultSettings
     await db.settings.put({ ...current, ...patch })
+  })
+}
+
+/** Ce que l'étudiant raconte à Jarvis : relu puis récrit d'un bloc, deux réponses rapides ne s'effacent pas. */
+export async function tellJarvis(change: (about: About) => About): Promise<void> {
+  await db.transaction('rw', db.settings, async () => {
+    const current = (await db.settings.get('app')) ?? defaultSettings
+    await db.settings.put({ ...current, about: change(aboutOf({ settings: current })) })
   })
 }
 

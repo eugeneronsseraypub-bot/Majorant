@@ -4,7 +4,8 @@ import { createId } from '../data/id'
 import { fold } from '../documents/text'
 import { toISODate } from '../domain/dates'
 import type { RelayProposal } from '../domain/relay'
-import type { Chapter, Exercise, Knowledge, Skill } from '../domain/schema'
+import type { Chapter, Exercise, Figure, Knowledge, Skill } from '../domain/schema'
+import type { Transcribed } from './transcription'
 import { setChapterStatus } from './review-service'
 
 /** Repères des cours et compétences gardés, et rang des exercices gardés. */
@@ -36,12 +37,17 @@ export async function addProposal(chapter: Chapter, proposal: RelayProposal, sou
   }
   await db.transaction('rw', db.knowledge, db.skills, db.exercises, db.documents, async () => {
     const documents = new Set(await db.documents.toCollection().primaryKeys())
-    const origin = (sent: number | null): Pick<Knowledge, 'origin' | 'documentId' | 'page' | 'transcribed'> => {
+    const origin = ({ page: sent, figures = [] }: Transcribed): Pick<Knowledge, 'origin' | 'documentId' | 'page' | 'transcribed' | 'figures'> => {
       const source = sent === null ? undefined : sources[sent - 1]
       if (!source) return { origin: 'genere', documentId: null, page: null }
       // Une photo n'est pas gardée : le contenu reste marqué comme relevé, sans renvoi.
       const linked = source.documentId !== null && documents.has(source.documentId)
-      return { origin: 'genere', transcribed: true, documentId: linked ? source.documentId : null, page: linked ? source.page : null }
+      // Un schéma se retrouve par son numéro de page dans le même document que le texte.
+      const kept = figures.flatMap(({ page, top, bottom }): Figure[] => {
+        const from = sources[page - 1]
+        return linked && from?.documentId === source.documentId && from.page !== null ? [{ page: from.page, top, bottom }] : []
+      })
+      return { origin: 'genere', transcribed: true, documentId: linked ? source.documentId : null, page: linked ? source.page : null, ...(kept.length > 0 && { figures: kept }) }
     }
     const [points, skills, exercises] = await Promise.all([
       db.knowledge.where('chapterId').equals(chapter.id).toArray(),
@@ -50,11 +56,12 @@ export async function addProposal(chapter: Chapter, proposal: RelayProposal, sou
     ])
 
     const pointIds = new Map<string, string>()
-    for (const { key, kind, title, content, page } of proposal.knowledge) {
+    for (const point of proposal.knowledge) {
+      const { key, kind, title, content } = point
       const existing = points.find((k) => k.kind === kind && same(k.title, title))
       if (existing) pointIds.set(key, existing.id)
       if (existing || !choice.knowledge.includes(key)) continue
-      const record: Knowledge = { ...base(), kind, title, content, ...origin(page) }
+      const record: Knowledge = { ...base(), kind, title, content, ...origin(point) }
       await db.knowledge.add(record)
       points.push(record)
       pointIds.set(key, record.id)
@@ -73,9 +80,10 @@ export async function addProposal(chapter: Chapter, proposal: RelayProposal, sou
       added.skills++
     }
 
-    for (const [i, { title, stage, skills: keys, statement, solution, minutes, page }] of proposal.exercises.entries()) {
+    for (const [i, exercise] of proposal.exercises.entries()) {
+      const { title, stage, skills: keys, statement, solution, minutes } = exercise
       if (!choice.exercises.includes(i) || exercises.some((e) => same(e.title, title) && same(e.statement, statement))) continue
-      const record: Exercise = { ...base(), title, stage, statement, solution, targetMinutes: minutes, skillIds: [...new Set(keys.flatMap((k) => skillIds.get(k) ?? []))], ...origin(page) }
+      const record: Exercise = { ...base(), title, stage, statement, solution, targetMinutes: minutes, skillIds: [...new Set(keys.flatMap((k) => skillIds.get(k) ?? []))], ...origin(exercise) }
       await db.exercises.add(record)
       exercises.push(record)
       added.exercises++

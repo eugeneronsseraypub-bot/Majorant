@@ -254,7 +254,7 @@ export function trainingOf(ws: Workspace, today: ISODate, importance: (subjectId
     const [only] = chapters
     const count = recalled.length > 1 ? `${recalled.length} points de cours` : recalled[0]!.title
     return {
-      key: 'recall', source: 'recall', refId: '', method: RECALL_METHOD, title: `Réciter : ${count}`,
+      key: 'recall', source: 'recall', refId: '', ...(chapters.length === 1 && { chapterId: only!.id }), method: RECALL_METHOD, title: `Réciter : ${count}`,
       subjectId: chapters.every((c) => c.subjectId === only!.subjectId) ? only!.subjectId : null,
       minutes: recalled.reduce((sum, k) => sum + RECALL_MINUTES[k.kind], 0),
       score: 43 + (soon ? KHOLLE_BONUS : exam ? 15 : 0) + (soon ? 0 : BALANCE_SHIFT[balanceOf(ws, today).state]),

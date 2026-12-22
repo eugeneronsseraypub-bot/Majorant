@@ -1,27 +1,32 @@
-import { ChevronLeft, ChevronRight, Ellipsis, FileText, Plus, ZoomIn, ZoomOut } from 'lucide-react'
+import { Camera, ChevronLeft, ChevronRight, Ellipsis, FileText, Plus, ZoomIn, ZoomOut } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { mergeDuplicate, type DocumentLinks } from '../../data/commands'
-import { findDuplicates, formatSize, importDocuments, readDocumentFile, rememberPage, type ImportSummary, type PendingPdf } from '../../documents/document-service'
+import { findDuplicates, formatSize, importDocuments, rememberPage, type ImportSummary, type PendingPdf } from '../../documents/document-service'
 import { processLibrary } from '../../documents/extraction-service'
 import { selectDocuments } from '../../documents/passages'
-import type { PageRender, PDFDocumentProxy } from '../../documents/pdf'
+import type { PageRender } from '../../documents/pdf'
 import { coverageOf, searchPages, type Coverage, type PageCounts, type PageHit, type SearchResult } from '../../documents/search'
 import { fold } from '../../documents/text'
 import { usePageCounts } from '../../documents/use-library'
+import { useRelayLink } from '../../data/relay-db'
 import { documentKindLabels, documentOriginLabels } from '../../domain/labels'
 import type { DocumentMeta } from '../../domain/schema'
 import { DocumentLinkFields, SubjectChapterFields, useDraft } from '../components/fields'
+import { usePdf } from '../components/page-image'
 import { checkImport, PdfPicker, PendingPdfList, ReusedSheet } from '../components/pdf'
 import { Button, Card, ConfirmButton, Empty, List, Meta, Notice, Page, Section, SubNav } from '../components/primitives'
 import { FormSheet } from '../components/Sheet'
 import { DocumentForm } from '../forms'
+import { PhotoCourseSheet } from '../photo-course'
 import { useWorkspace } from '../workspace'
 import { courseLinks } from './SubjectScreens'
 
 export function DocumentsScreen() {
   const { ws, subject } = useWorkspace()
   const [files, setFiles] = useState<PendingPdf[] | null>(null)
+  const [photographing, setPhotographing] = useState(false)
+  const openAnalysis = useAnalysisOf()
   // Dans l'adresse : revenir d'un PDF retrouve la recherche telle quelle.
   const [params, setParams] = useSearchParams()
   const query = params.get('q') ?? ''
@@ -48,9 +53,14 @@ export function DocumentsScreen() {
     <Page
       title="Cours"
       action={
-        <PdfPicker label="Importer des PDF" className="grid size-11 shrink-0 place-items-center rounded-full bg-sunken text-accent" onPick={setFiles}>
-          <Plus size={22} aria-hidden />
-        </PdfPicker>
+        <div className="flex shrink-0 gap-2">
+          <button type="button" aria-label="Ajouter un cours en photos" title="Ajouter un cours en photos" className="grid size-11 place-items-center rounded-full bg-sunken text-accent" onClick={() => setPhotographing(true)}>
+            <Camera size={21} aria-hidden />
+          </button>
+          <PdfPicker label="Importer des PDF" className="grid size-11 place-items-center rounded-full bg-sunken text-accent" onPick={setFiles}>
+            <Plus size={22} aria-hidden />
+          </PdfPicker>
+        </div>
       }
     >
       <SubNav links={courseLinks} />
@@ -58,9 +68,12 @@ export function DocumentsScreen() {
         <Empty
           title="Aucun document"
           action={
-            <PdfPicker label="Choisir des PDF" className="inline-flex min-h-11 items-center fill rounded-full px-4 text-[15px] font-semibold" onPick={setFiles}>
-              Choisir des PDF
-            </PdfPicker>
+            <>
+              <PdfPicker label="Choisir des PDF" className="inline-flex min-h-11 items-center fill rounded-full px-4 text-[15px] font-semibold" onPick={setFiles}>
+                Choisir des PDF
+              </PdfPicker>
+              <Button onClick={() => setPhotographing(true)}>Cours sur papier</Button>
+            </>
           }
         >
           Importe tes cours, TD et corrigés. Ils restent sur cet appareil et s’ouvrent hors ligne.
@@ -98,8 +111,19 @@ export function DocumentsScreen() {
         </>
       )}
       {files && <ImportForm files={files} onClose={() => setFiles(null)} />}
+      {photographing && <PhotoCourseSheet onSaved={openAnalysis} onClose={() => setPhotographing(false)} />}
     </Page>
   )
+}
+
+/** Après des photos : propose de faire relever le cours, si Claude est connecté et le chapitre connu. */
+export function useAnalysisOf(): (document: DocumentMeta) => void {
+  const navigate = useNavigate()
+  const connected = Boolean(useRelayLink())
+  return (document) => {
+    const [chapterId] = document.chapterIds
+    if (connected && chapterId) navigate('/analyse', { state: { chapterId, documentId: document.id } })
+  }
 }
 
 const pages = (count: number) => `${count} page${count > 1 ? 's' : ''}`
@@ -300,8 +324,9 @@ export function DocumentViewer() {
   const { ws } = useWorkspace()
   const navigate = useNavigate()
   const meta = ws.documents.find((d) => d.id === id)
-  const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
-  const [problem, setProblem] = useState<string | null>(null)
+  const { pdf, problem: unopened } = usePdf(id)
+  const [failed, setProblem] = useState<string | null>(null)
+  const problem = unopened ?? failed
   // « ?page=12 » : renvoi depuis une connaissance ou un exercice ; sinon, reprise de la lecture.
   const [params] = useSearchParams()
   const [page, setPage] = useState(() => {
@@ -313,30 +338,6 @@ export function DocumentViewer() {
   const area = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const total = pdf?.numPages ?? meta?.pageCount ?? 1
-
-  useEffect(() => {
-    let cancelled = false
-    let opened: PDFDocumentProxy | null = null
-    void (async () => {
-      try {
-        const data = await readDocumentFile(id)
-        if (!data) {
-          if (!cancelled) setProblem('Le fichier est absent de cet appareil. Importe-le à nouveau.')
-          return
-        }
-        const { openPdf } = await import('../../documents/pdf')
-        opened = await openPdf(data)
-        if (cancelled) void opened.loadingTask.destroy()
-        else setPdf(opened)
-      } catch {
-        if (!cancelled) setProblem('Ce PDF ne peut pas être affiché.')
-      }
-    })()
-    return () => {
-      cancelled = true
-      void opened?.loadingTask.destroy()
-    }
-  }, [id])
 
   useEffect(() => {
     const element = area.current

@@ -6,11 +6,29 @@ import { HttpError, type Env } from './common'
 const MAX_BATCHES = 30
 /** Entraînement minimal pour qu'une compétence puisse devenir solide. */
 const EXERCISES_PER_SKILL = 2
+/** En pourcentage de la hauteur de la page. */
+const FIGURE_MARGIN = 5
 const { knowledge, skills, exercises } = relayProposalSchema.shape
 const point = knowledge.element.shape
 const skill = skills.element.shape
 const exercise = exercises.element.shape
 const page = z.number().int().min(1).max(MAX_PAGES).nullable().default(null).describe('Numéro de la page envoyée où cela se trouve (celui de lire_photo). Vide si tu l’as rédigé toi-même.')
+/** Lecture d'une page manuscrite : ce qui est incertain se signale, un schéma se garde en image. */
+const lecture = {
+  manuscrit: z.boolean().default(false).describe('Vrai si la page est écrite à la main.'),
+  doutes: z.array(z.string().max(300)).max(20).default([]).describe('Un par passage incertain : ce que tu as écrit, où il se trouve, ce que ce pourrait être d’autre. « 3e ligne de la preuve : lu n+1, peut-être n-1 ».'),
+  schemas: z
+    .array(z.object({ page: z.number().int().min(1).max(MAX_PAGES), haut: z.number().int().min(0).max(99), bas: z.number().int().min(1).max(100) }))
+    .max(6)
+    .default([])
+    .describe('Schémas, figures, tableaux de variations et graphes à montrer en image : page envoyée, puis bande où se trouve le schéma, en pourcentage de la hauteur de la page. Prends large.'),
+}
+const read = (item: { manuscrit: boolean; doutes: string[]; schemas: { page: number; haut: number; bas: number }[] }) => ({
+  ...(item.manuscrit && { handwritten: true }),
+  ...(item.doutes.length > 0 && { doubts: item.doutes.map((d) => d.trim()).filter(Boolean) }),
+  // Claude situe un schéma à peu près : une marge évite de le couper. Bornes inversées : la page entière.
+  ...(item.schemas.length > 0 && { figures: item.schemas.map(({ page, haut, bas }) => (bas > haut ? { page, top: Math.max(0, haut - FIGURE_MARGIN), bottom: Math.min(100, bas + FIGURE_MARGIN) } : { page, top: 0, bottom: 100 })) }),
+})
 
 export const proposalInput = z.object({
   id: z.string().max(60),
@@ -21,8 +39,9 @@ export const proposalInput = z.object({
         cle: point.key.describe('Repère court et unique dans l’analyse, par exemple « c3 ».'),
         nature: point.kind,
         titre: point.title.describe('Ce que l’étudiant devra réciter, par exemple « Théorème de la limite monotone ». Sans LaTeX.'),
-        contenu: point.content.describe('Énoncé exact du cours, avec toutes ses hypothèses. Formules en LaTeX entre $ ou $$.'),
+        contenu: point.content.describe('Énoncé exact du cours, avec toutes ses hypothèses. Formules en LaTeX entre $ ou $$. Passage illisible : [?] à sa place exacte.'),
         page,
+        ...lecture,
       }),
     )
     .max(20)
@@ -47,6 +66,7 @@ export const proposalInput = z.object({
         corrige: exercise.solution.default('').describe('Solution rédigée et vérifiée.'),
         minutes: exercise.minutes.describe('Durée raisonnable pour un élève de PCSI.'),
         page,
+        ...lecture,
       }),
     )
     .max(20)
@@ -58,9 +78,9 @@ export async function propose({ id, lot, ...content }: z.infer<typeof proposalIn
   if (question?.genre !== 'analyse') throw new HttpError(404, 'Analyse introuvable.')
   if (question.reponse_seq) throw new HttpError(409, 'Cette analyse est déjà terminée : rien n’a été ajouté.')
   const part: RelayProposal = {
-    knowledge: content.cours.map((c) => ({ key: c.cle, kind: c.nature, title: c.titre, content: c.contenu, page: c.page })),
+    knowledge: content.cours.map((c) => ({ key: c.cle, kind: c.nature, title: c.titre, content: c.contenu, page: c.page, ...read(c) })),
     skills: content.competences.map((c) => ({ key: c.cle, label: c.intitule, knowledge: c.cours })),
-    exercises: content.exercices.map((e) => ({ title: e.titre, stage: e.etape, skills: e.competences, statement: e.enonce, solution: e.corrige, minutes: e.minutes, page: e.page })),
+    exercises: content.exercices.map((e) => ({ title: e.titre, stage: e.etape, skills: e.competences, statement: e.enonce, solution: e.corrige, minutes: e.minutes, page: e.page, ...read(e) })),
   }
   const now = new Date().toISOString()
   await env.DB.batch([

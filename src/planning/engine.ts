@@ -19,6 +19,8 @@ export interface WorkItem {
   source: WorkSource
   /** Identifiant de la tâche, du chapitre ou de l'échéance ; vide pour les erreurs groupées. */
   refId: string
+  /** Chapitre concerné, quand `refId` ne le dit pas et qu'il n'y en a qu'un (récitation). */
+  chapterId?: string
   /** Compétence à travailler en séance guidée (source « practice »). */
   skillId?: string
   title: string

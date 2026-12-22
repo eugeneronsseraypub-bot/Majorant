@@ -8,10 +8,12 @@ import { Mascot } from './components/Mascot'
 import { useRelayLink } from '../data/relay-db'
 import { daysBetween, formatMinutes } from '../domain/dates'
 import { buildDayPlan } from '../planning/engine'
+import { dailyWord } from '../planning/word'
 import { sendQuestion } from '../relay/chat-service'
 import { JARVIS, JARVIS_CONTEXT } from '../relay/threads'
 import { forgetMemory, loadMemories, syncDossier, type Memory } from '../relay/dossier-service'
 import { bigButton, Button, ButtonLink, Card, ConfirmButton, FoldedSection, List, Notice } from './components/primitives'
+import { DailyPoint } from './jarvis-word'
 import { useMission } from './mission'
 import { useWorkspace } from './workspace'
 
@@ -77,7 +79,10 @@ export function JarvisHeader() {
   const first = queue[0]
   const short = queue.find((i) => i.minutes <= SHORT_MINUTES && i !== first)
   const { reaction, accessories, prefs } = useMascot('jarvis')
-  const cold = !launchedOn(today, useLaunches()) && plan.doneMinutes === 0
+  const launched = launchedOn(today, useLaunches())
+  const cold = !launched && plan.doneMinutes === 0
+  const word = useMemo(() => dailyWord(ws, new Date(), first, launched), [ws, first, launched])
+  const event = reaction.line && !['mission', 'matin', 'libre'].includes(reaction.situation)
   const [rated, setRated] = useState<string | null>(null)
   const exams = ws.deadlines.filter((d) => d.date >= today && daysBetween(today, d.date) <= SOON_DAYS && d.kind !== 'autre' && !reaction.line?.includes(d.title))
   const facts = [
@@ -89,7 +94,7 @@ export function JarvisHeader() {
       <section aria-label="Jarvis" className="mb-3 flex items-end gap-2.5">
         <Mascot mood={reaction.mood} size={104} big={reaction.big} greeting={reaction.situation === 'matin'} accessories={accessories} animate={prefs.animations} className="-ml-2" />
         <div className="min-w-0 flex-1 rounded-3xl rounded-bl-md bg-surface px-4 py-3">
-          <p className="text-[16px] leading-snug font-medium" aria-live="polite">{reaction.line ?? 'Je suis là.'}</p>
+          <p className="text-[16px] leading-snug font-medium" aria-live="polite"><span className="block font-semibold">{word.greeting}</span>{event ? reaction.line : word.cheer}</p>
           {facts.length > 0 && (
             <>
               <p className="mt-2 text-[15px] text-muted">En ce moment, tu as :</p>
@@ -98,7 +103,7 @@ export function JarvisHeader() {
               </ul>
             </>
           )}
-          {reaction.line && rated !== reaction.line && (
+          {event && reaction.line && rated !== reaction.line && (
             <div className="-mb-2 -ml-2 flex text-sm">
               <button type="button" className="min-h-11 px-2 font-medium text-accent" onClick={() => { rateTone(reaction.tone, 1); setRated(reaction.line) }}>Ça m’aide</button>
               <button type="button" className="min-h-11 px-2 font-medium text-muted" onClick={() => { rateTone(reaction.tone, -1); setRated(reaction.line) }}>Pas pour moi</button>
@@ -107,6 +112,7 @@ export function JarvisHeader() {
           {reaction.line && rated === reaction.line && <p className="-mb-2 flex min-h-11 items-center text-sm text-muted">Noté. J’ajuste mon ton.</p>}
         </div>
       </section>
+      <DailyPoint word={word} full />
       <section aria-label="Tout de suite" className="mb-6">
         {first && (
           <Button variant="primary" className={`${bigButton} px-5`} onClick={() => (cold ? mission.launch(first) : mission.start(first))}>

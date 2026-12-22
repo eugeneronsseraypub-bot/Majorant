@@ -1,6 +1,6 @@
 # Modèle de données
 
-Source de vérité : `src/domain/schema.ts`. Base IndexedDB `majorant`, schéma version 7.
+Source de vérité : `src/domain/schema.ts`. Base IndexedDB `majorant`, schéma version 8.
 
 ## Champs communs
 
@@ -15,8 +15,8 @@ Les dates civiles sont au format `AAAA-MM-JJ` et les heures au format `HH:MM`, e
 | `subjects` | `name`, `color`, `weight` (importance 1 à 5), `order` |
 | `chapters` | `subjectId`, `title`, `order`, `status`, `notes`, `reviewStage`, `nextReviewOn` |
 | `skills` | `chapterId`, `label`, `level` (auto-évaluation de 0 à 4, sans valeur de preuve), `assessedAt`, `knowledgeIds` (cours nécessaire ; vide = celui du chapitre) |
-| `knowledge` | `chapterId`, `kind`, `title`, `content`, `origin`, `documentId`, `page`, `transcribed` |
-| `exercises` | `chapterId`, `title`, `stage`, `skillIds`, `statement`, `solution`, `targetMinutes`, `origin`, `documentId`, `page`, `transcribed` |
+| `knowledge` | `chapterId`, `kind`, `title`, `content`, `origin`, `documentId`, `page`, `transcribed`, `figures` |
+| `exercises` | `chapterId`, `title`, `stage`, `skillIds`, `statement`, `solution`, `targetMinutes`, `origin`, `documentId`, `page`, `transcribed`, `figures` |
 | `attempts` | `chapterId`, `targetType` (`connaissance`, `exercice`), `targetId`, `label`, `skillIds`, `stage`, `result`, `autonomy`, `writing`, `minutes`, `targetMinutes`, `cause`, `errorId`, `date` |
 | `tasks` | `title`, `kind`, `status`, `priority`, `estimatedMinutes`, `spentMinutes` (minuteur, facultatif), `dueDate`, `plannedFor`, `completedAt`, `subjectId`, `chapterId`, `deadlineId`, `notes` |
 | `deadlines` | `title`, `kind`, `date`, `time`, `subjectId`, `chapterIds`, `knowledgeIds` (questions de cours d'une khôlle, facultatif), `notes` |
@@ -26,13 +26,17 @@ Les dates civiles sont au format `AAAA-MM-JJ` et les heures au format `HH:MM`, e
 | `documentFiles` | `id` (celui du document), `data` |
 | `documentPages` | clé `documentId` + `page`, `status`, `text`, `version` (de l'extracteur) |
 | `reviews` | `targetType`, `targetId`, `subjectId`, `outcome`, `minutes`, `date` |
-| `settings` | ligne unique `app` : `weekdayMinutes`, `weekendMinutes`, `weekAReference`, `lastBackupAt`, `aiProviderId` |
+| `settings` | ligne unique `app` : `weekdayMinutes`, `weekendMinutes`, `weekAReference`, `lastBackupAt`, `aiProviderId`, `about` (facultatif : `name`, `facts`, `skipped`, `days`, `holidayUntil`) |
 
 `dueDate` est la date limite ; `plannedFor` est le jour choisi pour travailler.
 
 Un essai recopie l'intitulé, l'étape, les compétences et la durée visée de l'exercice : la preuve reste exacte si l'exercice change ou disparaît. Le niveau de maîtrise n'est jamais stocké, il se recalcule à partir des essais. Il en va de même des étapes d'une séance et des phases d'une erreur ; seule l'échéance `nextReviewOn` est tenue à jour.
 
-Dans `knowledge` et `exercises`, `documentId` et `page` sont saisis par l'étudiant, ou viennent des pages qu'il a fait analyser. `transcribed` est présent et vrai si Claude a relevé le contenu dans une de ces pages ; un contenu `genere` sans ce champ a été écrit par Claude. Une photo n'étant pas gardée, son contenu est `transcribed` sans renvoi.
+Dans `knowledge` et `exercises`, `documentId` et `page` sont saisis par l'étudiant, ou viennent des pages qu'il a fait analyser. `transcribed` est présent et vrai si Claude a relevé le contenu dans une de ces pages ; un contenu `genere` sans ce champ a été écrit par Claude. Les photos d'un cours sur papier deviennent un PDF de la bibliothèque : leur contenu y renvoie. Un contenu relevé avant la version 8 dans une photo non gardée est `transcribed` sans renvoi.
+
+`figures` : schémas à montrer avec le texte, chacun par `page` du même document et bande `top`–`bottom` en pourcentage de la hauteur. L'image est relue dans le PDF, jamais copiée ni redessinée.
+
+`about` : ce que l'étudiant a raconté à Jarvis, avec ses mots. `facts` : réponses (`id` de la question, `text`, `date`) ; `skipped` : questions passées ; `days` : forme du jour ; `holidayUntil` : dernier jour de vacances, pendant lesquelles l'emploi du temps est ignoré. Une restauration par fusion réunit les deux appareils, la réponse la plus récente l'emporte.
 
 `documentPages` se recalcule à partir des PDF : cette table n'est ni sauvegardée, ni modifiable à la main.
 
@@ -91,6 +95,7 @@ Après une restauration sans PDF, les renvois vers les documents absents sont co
 | 5 | Ajout de `transcribed` dans `knowledge` et `exercises`, vrai pour un contenu généré qui renvoie à un document. Aucune valeur existante n'est modifiée. |
 | 6 | Ajout facultatif de `spentMinutes` dans `tasks`. Rien n'est converti : une tâche sans cette valeur garde sa durée prévue. |
 | 7 | Ajout facultatif de `knowledgeIds` dans `deadlines`. Rien n'est converti : une khôlle sans cette valeur porte sur tous les énoncés et démonstrations de ses chapitres. |
+| 8 | Ajout facultatif de `about` dans `settings` et de `figures` dans `knowledge` et `exercises`. Rien n'est converti, aucune valeur existante n'est modifiée. |
 
 ## Faire évoluer le schéma
 

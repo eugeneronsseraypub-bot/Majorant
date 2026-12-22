@@ -13,6 +13,7 @@ import { ButtonLink, ConfirmButton, Empty, FoldedSection, List, Meta, Notice, Pa
 import { splitMood } from '../../pedagogy/mascot'
 import { Mascot } from '../components/Mascot'
 import { JarvisHeader, MemoryList, QuickQuestions } from '../jarvis'
+import { AboutList } from '../jarvis-word'
 import { useWorkspace } from '../workspace'
 
 const POLL_MS = 5_000
@@ -87,12 +88,15 @@ function Conversation({ thread, jarvis = false }: { thread: string; jarvis?: boo
         </Empty>
       )}
       <div ref={end} />
-      {jarvis && link && (
+      {jarvis && (
         <div className="mt-6">
-          <Link to="/assistant" className="mb-1 inline-flex min-h-11 items-center px-1 text-[16px] font-medium text-accent">
-            Poser une question sur un exercice
-          </Link>
-          <MemoryList />
+          {link && (
+            <Link to="/assistant" className="mb-1 inline-flex min-h-11 items-center px-1 text-[16px] font-medium text-accent">
+              Poser une question sur un exercice
+            </Link>
+          )}
+          <AboutList />
+          {link && <MemoryList />}
         </div>
       )}
       {messages.length > 0 && <ConfirmButton quiet className="mt-4" label="Effacer la conversation" confirmLabel="Effacer de cet appareil ?" onConfirm={() => void clearChat(thread)} />}

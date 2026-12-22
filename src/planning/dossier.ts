@@ -10,6 +10,7 @@ import { earnedBadges, longestRun, notedDays, streak, weeklyChallenge, weekRecap
 import { chapterMastery, MAX_LEVEL, skillMastery } from '../pedagogy/mastery'
 import { balanceAdvice, balanceOf } from './balance'
 import { buildDayPlan } from './engine'
+import { aboutOf, formLabels, formOn, onHoliday, questions, type FactId } from '../pedagogy/acquaintance'
 import { slotsOn } from './timetable'
 
 const RECENT_ATTEMPTS = 15
@@ -36,9 +37,18 @@ export function buildDossier(ws: Workspace, now: Date, today: ISODate, tone?: Re
     slotsOn(date, ws.slots, ws.settings.weekAReference).map((s) => ({ debut: s.start, fin: s.end, quoi: s.title || slotKindLabels[s.kind], type: slotKindLabels[s.kind], matiere: subjectName(s.subjectId) }))
   const tomorrow = addDays(today, 1)
   const balance = balanceOf(ws, today)
+  const about = aboutOf(ws)
+  const form = formOn(about, today)
   return {
     note: 'Faits notés dans Majorant. Une séance ou un exercice non noté n’y figure pas : l’absence de données ne prouve pas l’absence de travail. Les niveaux viennent des essais notés, jamais d’une auto-évaluation.',
     aujourdhui: today,
+    /** Raconté par l'étudiant lui-même, dans l'application. */
+    a_propos_de_lui: {
+      prenom: about.name || null,
+      forme_du_jour: form && formLabels[form],
+      en_vacances_jusqu_au: onHoliday(about, today) ? about.holidayUntil : null,
+      ce_qu_il_a_raconte: about.facts.map((f) => ({ sujet: questions[f.id as FactId]?.label ?? f.id, texte: f.text, le: f.date })),
+    },
     ton_voulu: tone ?? null,
     semaine: { ...weekRecap(ws, today), jours_d_affilee: streak(ws, today), defi: weeklyChallenge(ws, today, challenge) },
     recompenses: earnedBadges(ws).map((b) => b.title),

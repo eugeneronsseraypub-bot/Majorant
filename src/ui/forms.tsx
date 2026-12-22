@@ -391,7 +391,7 @@ export function SkillForm({ skill, chapterId, onClose }: { skill?: Skill; chapte
   )
 }
 
-type Source = Pick<Knowledge, 'origin' | 'documentId' | 'page'>
+type Source = Pick<Knowledge, 'origin' | 'documentId' | 'page' | 'figures'>
 
 /** Origine d'un contenu et renvoi vers la page du PDF. */
 function SourceFields({ value, chapterId, onChange }: { value: Source; chapterId: string; onChange: (patch: Partial<Source>) => void }) {
@@ -406,7 +406,7 @@ function SourceFields({ value, chapterId, onChange }: { value: Source; chapterId
       {available.length > 0 && (
         <FieldRow>
           <Field label="Document">
-            <select className="input" value={value.documentId ?? ''} onChange={(e) => onChange({ documentId: e.target.value || null, page: null })}>
+            <select className="input" value={value.documentId ?? ''} onChange={(e) => onChange({ documentId: e.target.value || null, page: null, figures: undefined })}>
               <option value="">Aucun</option>
               {available.map((d) => (
                 <option key={d.id} value={d.id}>{d.name}</option>

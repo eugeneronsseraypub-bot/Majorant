@@ -1,5 +1,5 @@
 /** Choix des pages de cours et de TD à faire analyser par Claude pour un chapitre. */
-import { ImagePlus, X } from 'lucide-react'
+import { ImagePlus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { mergeLinks } from '../../data/commands'
@@ -10,11 +10,11 @@ import { documentKindLabels } from '../../domain/labels'
 import { MAX_PAGES } from '../../domain/relay'
 import type { Chapter, DocumentMeta } from '../../domain/schema'
 import { byUsefulness, pageCount, startAnalysis, suggestedPages, type PdfPages } from '../../relay/analysis-service'
-import { preparePhoto } from '../../relay/photo'
 import { chapterThread, threadPath } from '../../relay/threads'
 import { Field, FieldRow, SubjectChapterFields, TextArea, TextField } from '../components/fields'
 import { PdfPicker } from '../components/pdf'
 import { Button, ButtonLink, Card, Empty, FoldedSection, Meta, Notice, Page, Section } from '../components/primitives'
+import { PhotoCourseSheet } from '../photo-course'
 import { useWorkspace } from '../workspace'
 
 type Ranges = Map<string, Omit<PdfPages, 'document'>>
@@ -23,14 +23,18 @@ export function AnalysisScreen() {
   const { ws, today, chapter } = useWorkspace()
   const navigate = useNavigate()
   const link = useRelayLink()
-  const initial = chapter((useLocation().state as { chapterId?: string } | null)?.chapterId ?? null)
+  const asked = useLocation().state as { chapterId?: string; documentId?: string } | null
+  const initial = chapter(asked?.chapterId ?? null)
   const [target, setTarget] = useState({ subjectId: initial?.subjectId ?? null, chapterId: initial?.id ?? null })
   const [newTitle, setNewTitle] = useState('')
   /** null tant que l'étudiant n'a rien changé : le cours et le TD du chapitre sont alors proposés. */
-  const [edited, setEdited] = useState<Ranges | null>(null)
+  const [edited, setEdited] = useState<Ranges | null>(() => {
+    const only = ws.documents.find((d) => d.id === asked?.documentId)
+    return only ? new Map([[only.id, { from: 1, to: Math.min(only.pageCount, MAX_PAGES) }]]) : null
+  })
   const suggested = useMemo<Ranges>(() => new Map(target.chapterId ? suggestedPages(ws, target.chapterId).map(({ document, from, to }) => [document.id, { from, to }]) : []), [ws, target.chapterId])
   const ranges = edited ?? suggested
-  const [photos, setPhotos] = useState<string[]>([])
+  const [photographing, setPhotographing] = useState(false)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
@@ -45,7 +49,7 @@ export function AnalysisScreen() {
     const range = ranges.get(document.id)
     return range ? [{ document, ...range }] : []
   })
-  const total = pageCount({ pdfs, photos })
+  const total = pageCount(pdfs)
   const hasChapter = target.chapterId !== null || (target.subjectId !== null && newTitle.trim() !== '')
 
   const run = async (label: string, action: () => Promise<void>, failure: string) => {
@@ -74,13 +78,6 @@ export function AnalysisScreen() {
         choose(document, firstPages(document))
       }
     }, 'Ce PDF n’a pas pu être importé.')
-  const addPhotos = (files: File[]) =>
-    run('Préparation des photos…', async () => {
-      const added: string[] = []
-      for (const file of files.slice(0, Math.max(0, MAX_PAGES - total))) added.push(await preparePhoto(file))
-      setPhotos((current) => [...current, ...added])
-    }, 'Une photo n’a pas pu être lue. Réessaie avec une autre.')
-
   const documentRows = (documents: DocumentMeta[]) => (
     <ul className="divide-y divide-line overflow-hidden rounded-2xl bg-surface">
       {documents.map((d) => (
@@ -95,7 +92,7 @@ export function AnalysisScreen() {
       for (const { document } of pdfs) {
         if (!document.chapterIds.includes(owner.id)) await documentRepository.update(document.id, mergeLinks(document, { subjectId: owner.subjectId, chapterIds: [owner.id], origin: null }))
       }
-      await startAnalysis(ws, today, { chapter: owner, pdfs, photos, note }, (done) => setBusy(`Page ${done} sur ${total}…`))
+      await startAnalysis(ws, today, { chapter: owner, pdfs, note }, (done) => setBusy(`Page ${done} sur ${total}…`))
       navigate(threadPath(chapterThread(owner.id)), { replace: true })
     }, 'Les pages n’ont pas pu être préparées.')
   const createChapter = async (): Promise<Chapter> => {
@@ -120,6 +117,13 @@ export function AnalysisScreen() {
   return (
     <Page back={back} title="Analyser un cours">
       <p className="-mt-2 mb-5 text-[15px] text-muted">Claude relève les compétences, le cours à réciter et les exercices. Tu relis tout avant de l’ajouter. Joins le cours et le TD du même chapitre.</p>
+      {photographing && (
+        <PhotoCourseSheet
+          links={{ subjectId: target.subjectId, chapterIds: target.chapterId ? [target.chapterId] : [], origin: null }}
+          onSaved={(document) => choose(document, firstPages(document))}
+          onClose={() => setPhotographing(false)}
+        />
+      )}
       <Section title="Chapitre">
         <Card className="space-y-3">
           <SubjectChapterFields subjectId={target.subjectId} chapterId={target.chapterId} onChange={setTarget} />
@@ -130,36 +134,11 @@ export function AnalysisScreen() {
 
       <Section title="Pages" aside={<span className={total > MAX_PAGES ? 'font-medium text-danger' : ''}>{total} sur {MAX_PAGES}</span>}>
         {main.length > 0 && <div className="mb-3">{documentRows(main)}</div>}
-        {photos.length > 0 && (
-          <ul className="mb-3 flex flex-wrap gap-2">
-            {photos.map((photo, i) => (
-              <li key={i} className="relative">
-                <img src={`data:image/jpeg;base64,${photo}`} alt={`Photo ${i + 1}`} className="h-24 rounded-lg object-cover" />
-                <button type="button" aria-label={`Retirer la photo ${i + 1}`} className="absolute top-0 right-0 grid size-11 place-items-start justify-items-end p-1" onClick={() => setPhotos(photos.filter((_, j) => j !== i))}>
-                  <span className="grid size-6 place-items-center rounded-full bg-ink text-bg"><X size={14} aria-hidden /></span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
         <div className="flex gap-2">
           <PdfPicker label="Ajouter un PDF" className="flex min-h-11 flex-1 items-center justify-center rounded-xl bg-surface px-4 text-[15px] font-semibold" onPick={(files) => void addPdfs(files)}>Ajouter un PDF</PdfPicker>
-          <label className="relative flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-surface px-4 text-[15px] font-semibold focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent">
-            <input
-              type="file"
-              accept="image/jpeg,image/png"
-              multiple
-              aria-label="Ajouter des photos"
-              className="absolute inset-0 size-full cursor-pointer opacity-0"
-              disabled={busy !== ''}
-              onChange={(event) => {
-                const files = [...(event.target.files ?? [])]
-                event.target.value = ''
-                if (files.length > 0) void addPhotos(files)
-              }}
-            />
+          <button type="button" className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-surface px-4 text-[15px] font-semibold" disabled={busy !== ''} onClick={() => setPhotographing(true)}>
             <ImagePlus size={18} aria-hidden /> Photos
-          </label>
+          </button>
         </div>
       </Section>
       {others.length > 0 && <FoldedSection title={`Autres documents de la matière (${others.length})`}>{documentRows(others)}</FoldedSection>}

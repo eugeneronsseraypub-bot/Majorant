@@ -5,7 +5,7 @@
 import { addDays, daysBetween, formatMinutes, mondayOf, toISODate, type ISODate } from '../domain/dates'
 import type { Attempt, Workspace } from '../domain/schema'
 import { buildDayPlan } from '../planning/engine'
-import { slotsOn } from '../planning/timetable'
+import { classesOn } from './acquaintance'
 import { errorState } from './error-cycle'
 import { isProof, MAX_LEVEL, raisedSkills, skillMastery } from './mastery'
 
@@ -196,7 +196,7 @@ export function difficultPeriod(ws: Workspace, today: ISODate): boolean {
 const inClass = (ws: Workspace, now: Date) => {
   const today = toISODate(now)
   const minutes = minutesOf(now)
-  return slotsOn(today, ws.slots, ws.settings.weekAReference).some((s) => CLASS_KINDS.includes(s.kind) && toMinutes(s.start) <= minutes && minutes < toMinutes(s.end))
+  return classesOn(ws, today).some((s) => CLASS_KINDS.includes(s.kind) && toMinutes(s.start) <= minutes && minutes < toMinutes(s.end))
 }
 
 interface Situation {
@@ -404,7 +404,7 @@ function context(input: MascotInput, today: ISODate, hard: boolean, mission: str
     }
   }
   if (memory.lastOpenDay !== today && minutes < 12 * 60) {
-    const slots = slotsOn(today, ws.slots, ws.settings.weekAReference).filter((s) => CLASS_KINDS.includes(s.kind))
+    const slots = classesOn(ws, today).filter((s) => CLASS_KINDS.includes(s.kind))
     const day = slots.length > 0 ? `Cours de ${slots[0]!.start} à ${slots.at(-1)!.end}. ` : ''
     return {
       id: 'matin', mood: 'content', lines: mission

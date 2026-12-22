@@ -16,6 +16,7 @@ import { linkedTables, repairReferences } from '../data/commands'
 import { db, entityTables, SCHEMA_VERSION, type EntityTableName } from '../data/db'
 import { upgradeDocumentToV3, upgradeErrorToV4, upgradeSkillToV4, upgradeSourcedToV5 } from '../data/migrations'
 import { updateSettings } from '../data/repositories'
+import { mergeAbout } from '../pedagogy/acquaintance'
 import { readDocumentFile } from '../documents/document-service'
 import { fingerprint, sameBytes } from '../documents/fingerprint'
 import { toISODate } from '../domain/dates'
@@ -29,6 +30,7 @@ import {
   knowledgeSchema,
   reviewSchema,
   settingsSchema,
+  defaultSettings,
   skillSchema,
   slotSchema,
   subjectSchema,
@@ -244,6 +246,12 @@ export async function restoreBackup(backup: Backup, mode: RestoreMode): Promise<
       if (mode === 'remplacer' && backup.data.settings) {
         const lastBackupAt = (await db.settings.get('app'))?.lastBackupAt ?? null
         await db.settings.put({ ...backup.data.settings, lastBackupAt: lastBackupAt ?? backup.manifest.exportedAt })
+      }
+      // Fusion : les réglages de l'appareil restent, mais Jarvis retrouve ce que l'étudiant lui avait raconté.
+      const savedAbout = backup.data.settings?.about
+      if (mode === 'fusionner' && savedAbout) {
+        const local = (await db.settings.get('app')) ?? defaultSettings
+        await db.settings.put({ ...local, about: mergeAbout(local.about, savedAbout) })
       }
       await repairReferences()
     })

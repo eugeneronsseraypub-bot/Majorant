@@ -122,6 +122,38 @@ it('fait relire le contenu relevé, puis n’ajoute que ce qui est gardé', asyn
   expect((await relayDb.messages.get('reponse-1'))!.added).toBe(true)
 })
 
+it('n’ajoute une démonstration manuscrite qu’après comparaison, et exige de compléter ce qui est illisible', async () => {
+  const reply: ChatMessage = {
+    id: 'reponse-2', author: 'claude', thread: 'chapitre:c', context: '', text: 'Relevé.', subject: null, photos: [], createdAt: '2027-01-05T18:00:00.000Z',
+    status: null, sentAt: null, error: '', unread: true, analysis: { chapterId: 'c', sources: [{ documentId: null, name: 'Cours manuscrit', page: 1 }] },
+    proposal: {
+      knowledge: [
+        { key: 'c1', kind: 'definition', title: 'Suite bornée', content: 'Majorée et minorée.', page: 1, handwritten: true },
+        { key: 'c2', kind: 'demonstration', title: 'Preuve de la limite', content: 'On pose [?].', page: 1, handwritten: true, doubts: ['Ligne 1 : epsilon ou e'] },
+      ],
+      skills: [], exercises: [],
+    },
+  }
+  await relayDb.messages.add(reply)
+  open('/proposition/reponse-2')
+  expect(await screen.findByText(/À comparer avec ta page avant l’ajout\s: 1\./)).toBeTruthy()
+  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Preuve de la limite' }).disabled).toBe(true)
+  expect(screen.getByRole('button', { name: 'Ajouter 1 élément' })).toBeTruthy()
+  const summary = screen.getByText('Comparer avec ma page')
+  expect(summary.textContent).toContain('1 passage illisible, 1 lecture incertaine, démonstration manuscrite')
+  await userEvent.click(summary)
+  expect(await screen.findByText('Ligne 1 : epsilon ou e')).toBeTruthy()
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'C’est conforme' }).disabled).toBe(true)
+  await userEvent.click(screen.getAllByRole('button', { name: 'Corriger' }).at(-1)!)
+  const text = screen.getByLabelText(/Texte à corriger/)
+  await userEvent.clear(text)
+  await userEvent.type(text, 'On pose N = 2.')
+  await userEvent.click(screen.getByRole('button', { name: 'C’est conforme' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Ajouter 2 éléments' }))
+  expect(await screen.findByText('Ajouté au chapitre')).toBeTruthy()
+  expect((await db.knowledge.toArray()).find((k) => k.kind === 'demonstration')?.content).toBe('On pose N = 2.')
+})
+
 it('n’affirme jamais que la notification est possible quand elle ne l’est pas', async () => {
   open('/reglages')
   expect(await screen.findByText('Connecte d’abord ton relais, dans la rubrique Assistant IA.')).toBeTruthy()
