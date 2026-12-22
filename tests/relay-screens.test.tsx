@@ -24,6 +24,7 @@ beforeEach(async () => {
       const { code } = JSON.parse(String(init?.body)) as { code: string }
       return code === 'bon' ? Response.json({ appareil: 'd1' }) : Response.json({ erreur: 'Code de connexion incorrect.' }, { status: 403 })
     }
+    if (url.endsWith('/widgets')) return Response.json(init?.method === 'POST' ? { jeton: 'a'.repeat(64) } : { widgets: null })
     return Response.json({ actions: url.endsWith('apres=0') ? [action] : [] })
   })
 })
@@ -58,4 +59,31 @@ it('n’appelle rien sans relais, puis connecte, signale la tâche reçue et se 
   await userEvent.click(screen.getByRole('button', { name: 'Confirmer la déconnexion ?' }))
   expect(await screen.findByLabelText('Code de connexion')).toBeTruthy()
   expect(await db.tasks.count()).toBe(1)
+})
+
+it('prépare le script des widgets, le copie, puis coupe l’accès', async () => {
+  const user = userEvent.setup()
+  window.location.hash = '#/reglages'
+  render(<App />)
+  expect(await screen.findByText('Les widgets passent par ton relais', { exact: false })).toBeTruthy()
+  await user.type(await screen.findByLabelText('Code de connexion'), 'https://relais.test#bon')
+  await user.click(screen.getByRole('button', { name: 'Connecter' }))
+
+  await user.click(await screen.findByRole('button', { name: 'Préparer le script' }))
+  await user.click(await screen.findByRole('button', { name: 'Copier le script' }))
+  expect(await screen.findByText('Script copié. Colle-le dans Scriptable, étape 3.')).toBeTruthy()
+  const copied = await navigator.clipboard.readText()
+  expect(copied).toContain("const ADDRESS = 'https://relais.test'")
+  expect(copied).toContain(`const TOKEN = '${'a'.repeat(64)}'`)
+
+  // Copie refusée par le navigateur : le script s'affiche pour être copié à la main.
+  vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('refusé'))
+  await user.click(screen.getByRole('button', { name: 'Copier le script' }))
+  expect((await screen.findByLabelText(/La copie est bloquée ici/)) as HTMLTextAreaElement).toHaveProperty('value', copied)
+
+  await user.click(screen.getByRole('button', { name: 'Couper l’accès des widgets' }))
+  await user.click(screen.getByRole('button', { name: 'Confirmer ?' }))
+  expect(await screen.findByText('Accès coupé. Tu peux supprimer les widgets et le script.')).toBeTruthy()
+  expect(calls).toContain('https://relais.test/widgets/arret')
+  expect(screen.getByRole('button', { name: 'Préparer le script' })).toBeTruthy()
 })

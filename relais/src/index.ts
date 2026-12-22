@@ -2,6 +2,7 @@
  * Relais de Majorant (Cloudflare Worker, offre gratuite).
  *
  *   Claude ── connecteur MCP ──> relais <── requêtes signées ── Majorant sur l'iPhone
+ *                                  relais <── jeton de lecture ── widgets de l'iPhone
  *
  * Claude ne peut faire que ce que `tools` décrit. Majorant vient chercher les actions et les réponses ;
  * chaque appareil signe ses requêtes avec une clé qui ne quitte pas son navigateur.
@@ -14,6 +15,7 @@ import { HttpError, parseJson, readText, same, sha256, toHex, type Env } from '.
 import { oauth, purgeTokens, refuseMcp } from './oauth'
 import { proposalInput, proposalOf, propose } from './proposals'
 import { reminderKey, saveReminder, sendReminders, stopReminder, testReminder } from './reminders'
+import { createWidgetToken, readWidgets, stopWidgets, widgetState } from './widgets'
 
 const MAX_DEVICES = 5
 /** Le planning de DS et de khôlles d'une année tient dans une journée. */
@@ -70,6 +72,13 @@ export default {
         const id = z.object({ id: z.string().max(60) }).safeParse(parseJson(body))
         if (!id.success) throw new HttpError(400, 'Souvenir invalide.')
         return reply({ message: await forget(id.data.id, env) })
+      }
+      // Lu par l'app Scriptable avec son propre jeton : aucun navigateur n'appelle cette adresse.
+      if (url.pathname === '/widget' && request.method === 'GET') return reply(await readWidgets(request, env))
+      if (url.pathname === '/widgets' && request.method === 'GET') return reply(await widgetState(await authenticate(request, url, env), env))
+      if (/^\/widgets(?:\/arret)?$/.test(url.pathname) && request.method === 'POST') {
+        const device = await authenticate(request, url, env, await readText(request, 200))
+        return reply(await (url.pathname === '/widgets' ? createWidgetToken : stopWidgets)(device, env))
       }
       const photo = /^\/photos\/([^/]+)\/(\d{1,2})$/.exec(url.pathname)
       if (photo && request.method === 'POST') {

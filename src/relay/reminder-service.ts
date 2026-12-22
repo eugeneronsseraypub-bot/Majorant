@@ -11,6 +11,7 @@ import { wantedHumor } from '../pedagogy/mascot'
 import { coachMessages } from '../planning/coach'
 import { EVENING_DAYS, eveningMessages } from '../planning/evening'
 import { disconnectRelay, RelayError, signedCall, updateLink } from './relay-service'
+import { stopWidgets } from './widget-service'
 
 export const DEFAULT_TIME = '18:30'
 
@@ -109,8 +110,9 @@ export async function disableReminder(): Promise<void> {
 
 export const declineReminder = () => relayDb.link.update('app', { reminderDeclined: true })
 
-/** Déconnecte l'appareil sans laisser de notification programmée derrière lui. */
+/** Déconnecte l'appareil sans laisser derrière lui de notification programmée ni d'accès pour les widgets. */
 export async function disconnectDevice(): Promise<void> {
   if ((await relayDb.link.get('app'))?.reminder) await disableReminder().catch(() => undefined)
+  await stopWidgets().catch(() => undefined)
   await disconnectRelay()
 }

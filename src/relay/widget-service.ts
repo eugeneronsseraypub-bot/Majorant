@@ -1,0 +1,33 @@
+/** Widgets de l'iPhone : script à coller dans l'app Scriptable, avec un accès en lecture propre à cet appareil. */
+import { relayDb } from '../data/relay-db'
+import script from '../widgets/iphone.js?raw'
+import { RelayError, signedCall } from './relay-service'
+
+export interface WidgetAccess {
+  createdAt: string
+  /** Dernière lecture par un widget. null : le script n'a encore jamais été lancé. */
+  readAt: string | null
+}
+
+async function currentLink() {
+  const link = await relayDb.link.get('app')
+  if (!link) throw new RelayError('Aucun relais connecté.')
+  return link
+}
+
+export async function widgetAccess(): Promise<WidgetAccess | null> {
+  const { widgets } = (await signedCall(await currentLink(), 'GET', '/widgets')) as { widgets: { cree_le: string; vu_le: string | null } | null }
+  return widgets && { createdAt: widgets.cree_le, readAt: widgets.vu_le }
+}
+
+/** Le jeton n'existe que dans le script rendu : ni la base de l'appareil, ni le relais ne le gardent. L'ancien script cesse de marcher. */
+export async function createWidgetScript(): Promise<string> {
+  const link = await currentLink()
+  const { jeton } = await signedCall(link, 'POST', '/widgets', '{}')
+  if (typeof jeton !== 'string' || !/^[0-9a-f]{64}$/.test(jeton)) throw new RelayError('Le relais ne répond pas correctement.')
+  return script.replace('__ADRESSE__', link.url).replace('__JETON__', jeton)
+}
+
+export async function stopWidgets(): Promise<void> {
+  await signedCall(await currentLink(), 'POST', '/widgets/arret', '{}')
+}

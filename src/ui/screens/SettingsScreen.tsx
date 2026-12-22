@@ -12,6 +12,7 @@ import { Sheet } from '../components/Sheet'
 import { MascotSettings } from '../jarvis'
 import { ReminderPanel } from '../reminder-panel'
 import { RelayPanel } from '../relay-panels'
+import { WidgetPanel } from '../widget-panel'
 import { useWorkspace } from '../workspace'
 
 const targets = [0, 30, 60, 90, 120, 150, 180, 210, 240, 300, 360, 420, 480]
@@ -72,6 +73,10 @@ export function SettingsScreen() {
 
       <Section title="Assistant IA">
         <RelayPanel />
+      </Section>
+
+      <Section title="Widgets de l’iPhone">
+        <WidgetPanel />
       </Section>
 
       <Section title="Données">

@@ -123,3 +123,16 @@ export const defaultCoach: CoachSettings = { morning: '07:00', nudge: true, revi
 /** Texte signé par l'appareil : une signature ne vaut que pour cette requête, ce contenu et ce moment. */
 export const signedText = (method: string, path: string, timestamp: string, bodyHash = ''): string =>
   [method, path, timestamp, ...(bodyHash ? [bodyHash] : [])].join('\n')
+
+/** Ce que les widgets de l'iPhone reçoivent, et rien d'autre : ni souvenirs, ni conversations, ni détail des erreurs. */
+export interface WidgetData {
+  envoye_le: string
+  /** Dernier jour où Majorant a été ouvert : au-delà, les widgets ne savent rien. */
+  jour: string
+  echeances: { date: string; heure: string | null; quoi: string; type: string; matiere: string | null }[]
+  regularite: { jours_notes: string[]; serie: number; record: number }
+  semaine: { jours: number; exercices: number; seul: number; minutes: number }
+  defi: { titre: string; fait: number; but: number }
+  chapitres: { titre: string; matiere: string | null; maitrise: number | null; competences: number; testees: number; solides: number; erreurs: number }[]
+  erreurs: number
+}
