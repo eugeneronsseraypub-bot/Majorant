@@ -165,13 +165,13 @@ describe('notification du soir', () => {
     await enableReminder(ws, '18:30')
     at('18:30')
     await tick()
-    at('19:00')
+    at('18:40')
     await Promise.all([tick(), tick()])
-    at('19:05')
-    await tick()
-    at('22:30')
-    await tick()
-    expect(messages().map((m) => m.title)).toEqual(['📚 Ce soir : 20 min de travail', nudgeTitle('2027-01-05'), '🌙 Fin de journée'])
+    for (const time of ['18:45', '18:55', '19:15', '19:20', '22:30']) {
+      at(time)
+      await tick()
+    }
+    expect(messages().map((m) => m.title)).toEqual(['📚 Ce soir : 20 min de travail', nudgeTitle('2027-01-05'), nudgeTitle('2027-01-05', 1), nudgeTitle('2027-01-05', 2), '🌙 Fin de journée'])
     expect(messages()[1]!.text).toContain('Note-le dans Majorant')
   })
   it('ne relance pas quand un essai est noté, et chaque message se coupe', async () => {

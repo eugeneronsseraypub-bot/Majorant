@@ -3,7 +3,7 @@ import { MessageCircle } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { setTaskDone } from '../data/commands'
-import { startFocus } from '../data/focus-store'
+import { loadFocus, startFocus } from '../data/focus-store'
 import { tasks as taskRepository } from '../data/repositories'
 import { formatMinutes } from '../domain/dates'
 import type { Chapter, Deadline, NewEntity, Task } from '../domain/schema'
@@ -68,6 +68,8 @@ export function useMission() {
     if (!item.inProgress) void taskRepository.update(item.refId, { status: 'en_cours' })
     navigate('/focus')
   }
+  /** Départ en cinq minutes, sans rien à choisir ; un départ déjà lancé reprend où il en est. */
+  const launch = (item: WorkItem) => (loadFocus()?.launch ? navigate('/focus') : navigate('/depart', { state: { key: item.key } }))
   const complete = (item: WorkItem) => {
     const task = ws.tasks.find((t) => t.id === item.refId)
     if (task) void setTaskDone(task, true)
@@ -78,7 +80,7 @@ export function useMission() {
       {panel?.type === 'review' && <ChapterReviewSheet chapter={panel.chapter} onClose={() => setPanel(null)} />}
     </>
   )
-  return { open, start, complete, addTask: () => setPanel({ type: 'task' }), sheets }
+  return { open, start, launch, complete, addTask: () => setPanel({ type: 'task' }), sheets }
 }
 
 /** Ouvre la conversation propre à cette chose à faire. */

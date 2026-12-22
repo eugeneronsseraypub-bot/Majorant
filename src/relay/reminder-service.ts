@@ -2,7 +2,9 @@
  * Notification du soir. L'application calcule le programme des sept prochains soirs et le confie
  * au relais, qui l'envoie à l'heure choisie même si l'application est fermée.
  */
+import { quietMinutes } from '../data/focus-store'
 import { loadMemory, loadPrefs } from '../data/jarvis-store'
+import { launchedOn } from '../data/launch-store'
 import { relayDb, type RelayLink } from '../data/relay-db'
 import { addDays, toISODate } from '../domain/dates'
 import { defaultCoach, type CoachSettings, type RelayReminder } from '../domain/relay'
@@ -52,7 +54,7 @@ async function upload(link: RelayLink, subscription: PushSubscription, ws: Works
   const reminder: RelayReminder = {
     address: endpoint, p256dh: keys.p256dh, auth: keys.auth, time,
     until: addDays(toISODate(now), EVENING_DAYS - 1),
-    messages: [...eveningMessages(ws, now, time, humor), ...coachMessages(ws, now, time, coach, humor)],
+    messages: [...eveningMessages(ws, now, time, humor), ...coachMessages(ws, now, time, coach, humor, { launched: launchedOn(toISODate(now)), quietMinutes: quietMinutes(now.getTime()) })],
   }
   const sent = JSON.stringify(reminder)
   if (sent !== link.reminder?.sent) await signedCall(link, 'POST', '/rappels', sent)

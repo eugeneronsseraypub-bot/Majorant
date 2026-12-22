@@ -112,10 +112,14 @@ export const relayReminderSchema = z.object({
 })
 export type RelayReminder = z.infer<typeof relayReminderSchema>
 
-/** Messages de Jarvis : heure du matin et du bilan (null = aucun), relance 30 min après le début de séance. */
+/**
+ * Messages de Jarvis : heure du matin et du bilan (null = aucun), relance si rien n'est commencé.
+ * `strong` : trois relances rapprochées au lieu d'une. Absent = oui, l'étudiant l'a demandé.
+ */
 export interface CoachSettings {
   morning: string | null
   nudge: boolean
+  strong?: boolean
   review: string | null
 }
 export const defaultCoach: CoachSettings = { morning: '07:00', nudge: true, review: '22:30' }

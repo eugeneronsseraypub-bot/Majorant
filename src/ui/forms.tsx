@@ -149,13 +149,17 @@ export function DeadlineForm({ deadline, defaults, onClose }: { deadline?: Deadl
     time: null,
     subjectId: null,
     chapterIds: [],
+    knowledgeIds: [],
     notes: '',
     ...defaults,
     ...deadline,
   })
   const available = ws.chapters.filter((c) => c.subjectId === draft.subjectId)
+  // Questions de cours : dans l'ordre des chapitres, seulement pour une khôlle.
+  const questions = draft.kind === 'colle' ? ws.knowledge.filter((k) => draft.chapterIds.includes(k.chapterId) && isRecallable(k)) : []
+  const chosen = (draft.knowledgeIds ?? []).filter((id) => questions.some((k) => k.id === id))
   const save = () => {
-    const input = { ...draft, title: draft.title.trim() }
+    const input = { ...draft, title: draft.title.trim(), knowledgeIds: chosen }
     return deadline ? deadlines.update(deadline.id, input) : deadlines.create(input)
   }
   return (
@@ -168,7 +172,7 @@ export function DeadlineForm({ deadline, defaults, onClose }: { deadline?: Deadl
       <TextField label="Titre" value={draft.title} onChange={set('title')} required placeholder="DS de mathématiques n°4" />
       <FieldRow>
         <SelectField label="Type" value={draft.kind} labels={deadlineKindLabels} onChange={set('kind')} />
-        <SubjectField value={draft.subjectId} onChange={(subjectId) => patch({ subjectId, chapterIds: [] })} />
+        <SubjectField value={draft.subjectId} onChange={(subjectId) => patch({ subjectId, chapterIds: [], knowledgeIds: [] })} />
       </FieldRow>
       <FieldRow>
         <DateField label="Date" value={draft.date} onChange={(date) => set('date')(date ?? '')} required />
@@ -176,6 +180,12 @@ export function DeadlineForm({ deadline, defaults, onClose }: { deadline?: Deadl
       </FieldRow>
       {available.length > 0 && (
         <CheckList legend="Chapitres au programme" options={available.map((c) => ({ id: c.id, label: c.title }))} value={draft.chapterIds} onChange={set('chapterIds')} />
+      )}
+      {questions.length > 0 && (
+        <div>
+          <CheckList legend={`Questions de cours à savoir par cœur (${chosen.length})`} options={questions.map((k) => ({ id: k.id, label: k.title }))} value={chosen} onChange={set('knowledgeIds')} />
+          <p className="mt-1.5 text-sm text-muted">Coche celles du programme donné par ton professeur. Sans choix, Majorant te fait réciter les définitions, théorèmes et démonstrations de ces chapitres.</p>
+        </div>
       )}
       <TextArea label="Notes" value={draft.notes} onChange={set('notes')} />
     </FormSheet>

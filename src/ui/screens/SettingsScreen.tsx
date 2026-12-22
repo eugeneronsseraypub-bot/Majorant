@@ -14,6 +14,7 @@ import { Sheet } from '../components/Sheet'
 import { ReminderPanel } from '../reminder-panel'
 import { RelayPanel } from '../relay-panels'
 import { WidgetPanel } from '../widget-panel'
+import { GuardPanel } from '../guard-panel'
 import { useWorkspace } from '../workspace'
 
 const targets = [0, 30, 60, 90, 120, 150, 180, 210, 240, 300, 360, 420, 480]
@@ -74,6 +75,10 @@ export function SettingsScreen() {
 
       <Section title="Notification du soir">
         <ReminderPanel />
+      </Section>
+
+      <Section title="Bloquer l’iPhone au départ">
+        <Card><GuardPanel /></Card>
       </Section>
 
       <Section title="Assistant IA">

@@ -24,7 +24,8 @@ export const fits = (e: Exercise, stage: Exercise['stage']) =>
   e.stage === stage || (STAGE_RANK[stage] >= STAGE_RANK.difficile && STAGE_RANK[e.stage] >= STAGE_RANK.difficile)
 
 /**
- * Exercice neuf d'abord, puis exercice raté un autre jour. Un exercice déjà réussi n'est
+ * Exercice neuf d'abord, puis exercice raté un autre jour. À égalité, celui du cours ou du TD
+ * passe avant un exercice écrit par Claude. Un exercice déjà réussi n'est
  * proposé que si `redo` l'autorise, et seulement après une semaine.
  */
 export function pick(ws: Workspace, exercises: Exercise[], stage: Exercise['stage'], today: ISODate, redo = false): Exercise | null {
@@ -33,7 +34,7 @@ export function pick(ws: Workspace, exercises: Exercise[], stage: Exercise['stag
     if (last?.date === today) return []
     const solved = last !== undefined && isProof(last)
     if (solved && (!redo || daysBetween(last.date, today) < REDO_AFTER_DAYS)) return []
-    return [{ exercise, order: solved ? 2 : last ? 1 : 0, distance: Math.abs(STAGE_RANK[exercise.stage] - STAGE_RANK[stage]) }]
+    return [{ exercise, order: solved ? 2 : last ? 1 : 0, distance: Math.abs(STAGE_RANK[exercise.stage] - STAGE_RANK[stage]), written: Number(exercise.origin === 'genere' && !exercise.transcribed) }]
   })
-  return ranked.sort((a, b) => a.order - b.order || a.distance - b.distance)[0]?.exercise ?? null
+  return ranked.sort((a, b) => a.order - b.order || a.distance - b.distance || a.written - b.written)[0]?.exercise ?? null
 }

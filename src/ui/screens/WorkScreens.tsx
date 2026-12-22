@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { addDays, daysBetween, formatLongDate, formatShortDate, toISODate } from '../../domain/dates'
 import { deadlineKindLabels } from '../../domain/labels'
 import type { Deadline, Task } from '../../domain/schema'
+import { kholleProgress } from '../../pedagogy/course-role'
 import { Countdown, TaskList } from '../components/items'
 import { AddButton, Button, Empty, FoldedSection, List, Meta, Page, Section, SubNav } from '../components/primitives'
 import { DeadlineForm, TaskForm } from '../forms'
@@ -91,6 +92,7 @@ function DeadlineList({ deadlines, onOpen }: { deadlines: Deadline[]; onOpen: (d
         const linked = ws.tasks.filter((t) => t.deadlineId === d.id)
         const done = linked.filter((t) => t.status === 'termine').length
         const days = daysBetween(today, d.date)
+        const kholle = d.kind === 'colle' && days >= 0 ? kholleProgress(ws, d) : null
         return (
           <li key={d.id}>
             <button type="button" onClick={() => onOpen(d)} className="flex w-full items-center gap-3 px-4 py-3 text-left">
@@ -102,7 +104,8 @@ function DeadlineList({ deadlines, onOpen }: { deadlines: Deadline[]; onOpen: (d
                   items={[
                     formatLongDate(d.date) + (d.time ? `, ${d.time}` : ''),
                     !d.subjectId && deadlineKindLabels[d.kind],
-                    linked.length > 0 ? `${done}/${linked.length} ${linked.length > 1 ? 'tâches faites' : 'tâche faite'}` : days >= 0 && 'Aucune tâche prévue',
+                    kholle && kholle.total > 0 && `${kholle.chosen ? 'Questions sues' : 'Énoncés sus'} : ${kholle.known} sur ${kholle.total}`,
+                    linked.length > 0 ? `${done}/${linked.length} ${linked.length > 1 ? 'tâches faites' : 'tâche faite'}` : days >= 0 && !kholle?.total && 'Aucune tâche prévue',
                   ]}
                 />
               </span>

@@ -1,7 +1,7 @@
 import { BookOpen, CalendarDays, ChartNoAxesColumn, House, MessageCircle, Settings, type LucideIcon } from 'lucide-react'
 import { MascotIcon } from './components/Mascot'
 import { useEffect } from 'react'
-import { HashRouter, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
+import { HashRouter, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { clearDemo } from '../data/demo'
 import { useMascotPrefs } from '../data/jarvis-store'
 import { useRelayLink } from '../data/relay-db'
@@ -17,6 +17,7 @@ import { FocusScreen } from './screens/FocusScreen'
 import { PersonalizeScreen } from './screens/PersonalizeScreen'
 import { ProgressScreen } from './screens/ProgressScreen'
 import { ProposalScreen } from './screens/ProposalScreen'
+import { LaunchScreen, NotificationEntry } from './screens/LaunchScreen'
 import { RecallScreen } from './screens/RecallScreen'
 import { ReviewScreen } from './screens/ReviewScreen'
 import { SessionScreen } from './screens/SessionScreen'
@@ -63,6 +64,16 @@ function Shell() {
     // Accolades nécessaires : scrollTo renvoie une promesse dans les navigateurs récents.
     void window.scrollTo(0, 0)
   }, [pathname])
+  // Notification touchée alors que l'application est déjà ouverte.
+  const navigate = useNavigate()
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return
+    const arrive = (event: MessageEvent) => {
+      if (event.data === 'notification') void navigate('/notification')
+    }
+    navigator.serviceWorker.addEventListener('message', arrive)
+    return () => navigator.serviceWorker.removeEventListener('message', arrive)
+  }, [navigate])
   useRelaySync()
   useReminderSync()
   useDossierSync()
@@ -75,7 +86,7 @@ function Shell() {
     if (library) void processLibrary().catch(() => undefined)
   }, [library])
   // Rien autour de la mission en cours : ni onglets, ni menu.
-  const focused = pathname === '/focus'
+  const focused = pathname === '/focus' || pathname === '/depart'
   return (
     <div className={focused ? 'flex min-h-dvh flex-col' : 'min-h-dvh md:pl-56'}>
       <div className="status-bar" aria-hidden />
@@ -84,6 +95,8 @@ function Shell() {
       <Routes>
         <Route path="/" element={<TodayScreen />} />
         <Route path="/focus" element={<FocusScreen />} />
+        <Route path="/depart" element={<LaunchScreen />} />
+        <Route path="/notification" element={<NotificationEntry />} />
         <Route path="/bilan" element={<ReviewScreen />} />
         <Route path="/travail" element={<TasksScreen />} />
         <Route path="/travail/echeances" element={<DeadlinesScreen />} />

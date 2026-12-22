@@ -144,7 +144,7 @@ it('ouvre une séance de démonstration depuis le chapitre et la liste des comp�
   cleanup()
   open('/matieres/competences')
   await user.click(await screen.findByRole('link', { name: /Démontrer que deux suites/ }))
-  expect(await screen.findByLabelText('Étape 1 sur 6, Cours, à faire')).toBeTruthy()
+  expect(await screen.findByLabelText('Étape 1 sur 6, Cours, validée')).toBeTruthy()
 })
 
 it('renvoie aux compétences si la séance n’existe plus', async () => {

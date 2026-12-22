@@ -63,13 +63,13 @@ export function describeThread(ws: Workspace, thread: string, today: ISODate): {
       if (!skill) return null
       const { level, missing } = skillMastery(id, ws.attempts)
       const { next } = skillSession(ws, skill, today)
-      const { items, linked } = courseOf(ws, skill)
+      const { items, open, linked } = courseOf(ws, skill, today)
       return result(skill.label, [
         `Compétence travaillée : ${skill.label}`,
         ...place(skill.chapterId),
         `Niveau prouvé : ${skillLevelLabels[level] ?? ''}. ${missing ?? ''}`,
         next?.type === 'exercice' && `Exercice proposé maintenant : ${next.exercise.title}\n${next.exercise.statement}`,
-        linked && `Cours utile, tel qu’enregistré par l’étudiant :\n${items.map(point).join('\n')}`,
+        linked && `Cours utile, tel qu’enregistré par l’étudiant :\n${[...items, ...open].map(point).join('\n')}`,
       ])
     }
     case 'chapitre': {

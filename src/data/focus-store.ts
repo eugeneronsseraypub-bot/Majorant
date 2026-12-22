@@ -17,15 +17,24 @@ export interface FocusTimer {
   startedAt: number | null
   /** Écran où revenir ensuite. */
   back: string
+  /** Départ de cinq minutes en cours : le compte à rebours remplace le chronomètre. */
+  launch?: boolean
+  /** Les cinq minutes sont faites et comptées. */
+  launched?: boolean
+  /** Premier geste, et ce qu'il faut écrire de mémoire. */
+  first?: string
+  points?: string[]
 }
 
 const KEY = 'majorant-focus'
 const CHANGE = 'majorant-focus'
 /** Au-delà, le minuteur a sans doute été oublié : sa durée ne veut plus rien dire. */
 const FORGOTTEN_MS = 3 * 60 * 60_000
+/** Un départ jamais arrivé au bout devant l'écran : au-delà, il a été abandonné. */
+const ABANDONED_MS = 20 * 60_000
 
 export const elapsedMs = (timer: FocusTimer, now: number) => timer.elapsed + (timer.startedAt === null ? 0 : Math.max(0, now - timer.startedAt))
-export const isForgotten = (timer: FocusTimer, now: number) => elapsedMs(timer, now) > FORGOTTEN_MS
+export const isForgotten = (timer: FocusTimer, now: number) => elapsedMs(timer, now) > (timer.launch && !timer.launched ? ABANDONED_MS : FORGOTTEN_MS)
 /** Durée à noter, en minutes entières ; null si elle n'est pas fiable. */
 export const workedMinutes = (timer: FocusTimer, now: number) => (isForgotten(timer, now) ? null : Math.max(1, Math.round(elapsedMs(timer, now) / 60_000)))
 
@@ -64,7 +73,7 @@ function save(timer: FocusTimer | null) {
 }
 
 /** Reprend le minuteur de la même activité, sinon en démarre un nouveau. */
-export function startFocus(target: Pick<FocusTimer, 'key' | 'title' | 'method' | 'minutes' | 'back'>, now = Date.now()) {
+export function startFocus(target: Omit<FocusTimer, 'elapsed' | 'startedAt'>, now = Date.now()) {
   const current = loadFocus()
   const same = current?.key === target.key && !isForgotten(current, now) ? current : null
   save({ ...target, elapsed: same ? elapsedMs(same, now) : 0, startedAt: now })
@@ -76,6 +85,24 @@ export function pauseFocus(now = Date.now()) {
 export function resumeFocus(now = Date.now()) {
   const timer = loadFocus()
   if (timer && timer.startedAt === null) save({ ...timer, startedAt: now })
+}
+/** Temps pendant lequel ne pas déranger, en minutes : un minuteur tourne, l'étudiant est au travail. */
+export function quietMinutes(now = Date.now()): number {
+  const timer = loadFocus()
+  if (!timer || timer.startedAt === null || isForgotten(timer, now)) return 0
+  return timer.launch ? 6 : Math.max(20, timer.minutes ?? 30)
+}
+/** Marque les cinq minutes comme faites ; faux si c'était déjà noté. */
+export function markLaunched(): boolean {
+  const timer = loadFocus()
+  if (!timer || timer.launched) return false
+  save({ ...timer, launched: true })
+  return true
+}
+/** Le même minuteur continue, sans compte à rebours. */
+export function endLaunch() {
+  const timer = loadFocus()
+  if (timer) save({ ...timer, launch: false })
 }
 export const clearFocus = () => save(null)
 

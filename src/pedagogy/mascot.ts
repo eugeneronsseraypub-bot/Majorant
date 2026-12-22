@@ -73,6 +73,8 @@ export interface MascotInput {
   place: Place
   /** Début de la séance du soir, si connu (heure de la notification). */
   sessionStart: string | null
+  /** Un départ de cinq minutes a été mené au bout aujourd'hui. */
+  launched?: boolean
 }
 
 const HARD_STAGES: Attempt['stage'][] = ['intermediaire', 'difficile', 'transversal']
@@ -378,13 +380,15 @@ function context(input: MascotInput, today: ISODate, hard: boolean, mission: str
     }
   }
   const noted = ws.attempts.some((a) => a.date === today)
-  if (mission && sessionStart && !noted && minutes >= toMinutes(sessionStart) + 30) {
+  if (mission && sessionStart && !noted && !input.launched && minutes >= toMinutes(sessionStart)) {
     return {
       id: 'demarrage', mood: 'determine', important: true, lines: [
         { text: 'Ton exercice ne va malheureusement pas se résoudre par télépathie. On commence par la première question ?', tone: 'humour', humor: 2 },
         { text: `Je commençais à croire que tu avais changé de filière. Allez : ${mission}.`, tone: 'humour', humor: 2 },
         { text: `Fun fact : la procrastination n’est pas au programme de PCSI. ${mission}, si.`, tone: 'humour', humor: 2 },
         { text: `Le plus dur, c’est la première ligne. Ouvre ${mission}, écris l’énoncé, c’est tout.`, tone: 'encouragement', humor: 1 },
+        { text: 'Cinq minutes. Une feuille, un stylo, et je compte avec toi. Tu verras après.', tone: 'encouragement' },
+        { text: 'Pas besoin d’avoir envie : il faut juste commencer. Cinq minutes, top départ.', tone: 'encouragement' },
         { text: `Ta séance devait commencer à ${sessionStart}. Première étape : ${mission}.`, tone: 'info' },
         { text: `On avait dit ${sessionStart}. Pas d’excuse élégante : ${mission}, maintenant.`, tone: 'exigence', demand: 3 },
       ],

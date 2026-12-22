@@ -1,11 +1,12 @@
 /** Accueil : une seule réponse à « que dois-je faire maintenant ? », puis le repos quand la journée est finie. */
-import { ChevronRight, Play, Settings, Target } from 'lucide-react'
+import { ChevronRight, Play, Rocket, Settings, Target } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { daysWithoutBackup } from '../../backup/reminder'
 import { addPcsiSubjects } from '../../data/commands'
 import { loadDemo } from '../../data/demo'
 import { useFocus } from '../../data/focus-store'
+import { launchedOn, useLaunches } from '../../data/launch-store'
 import { useRelayLink } from '../../data/relay-db'
 import { bindPunctuation, daysBetween, formatLongDate, formatMinutes, minutesOfDay, toISODate } from '../../domain/dates'
 import { slotKindLabels } from '../../domain/labels'
@@ -49,6 +50,8 @@ export function TodayScreen() {
   const overloaded = plan.plannedMinutes > plan.capacityMinutes
   const { current, next: coming } = currentAndNext(slotsOn(today, ws.slots, ws.settings.weekAReference), minutesOfDay(now))
   const doneToday = ws.tasks.filter((t) => t.completedAt && toISODate(new Date(t.completedAt)) === today)
+  // Tant que rien n'est commencé, le premier bouton lance cinq minutes : c'est le pas le plus dur.
+  const cold = !launchedOn(today, useLaunches()) && plan.doneMinutes === 0
   const resting = !isEmpty && !awake && !running && (isLate(now) || (plan.today.length === 0 && plan.doneMinutes > 0))
 
   return (
@@ -91,6 +94,7 @@ export function TodayScreen() {
           label={first === plan.today[0] ? 'En priorité' : plan.today.length === 0 && first === plan.later[0] ? 'Si tu veux avancer' : 'Une autre mission'}
           onOpen={() => mission.open(first)}
           onStart={() => mission.start(first)}
+          onLaunch={running?.launch || (cold && !running) ? () => mission.launch(first) : undefined}
           onComplete={first.source === 'task' ? () => mission.complete(first) : undefined}
           onSkip={queue.length > 1 ? () => setSkipped(waiting.length > 1 ? [...skipped, first.key] : []) : undefined}
           connected={connected}
@@ -173,17 +177,19 @@ function Welcome({ jarvis: { reaction, accessories, prefs }, slot, current }: { 
 }
 
 /** La mission du jour : une carte claire à lire, un bouton pour la lancer. */
-function MissionHero({ item, label, connected, onOpen, onStart, onComplete, onSkip }: {
+function MissionHero({ item, label, connected, onOpen, onStart, onLaunch, onComplete, onSkip }: {
   item: WorkItem
   label: string
   connected: boolean
   onOpen: () => void
   onStart: () => void
+  onLaunch?: () => void
   onComplete?: () => void
   onSkip?: () => void
 }) {
   const { subject } = useWorkspace()
-  const running = useFocus()?.key === `task:${item.refId}`
+  const timer = useFocus()
+  const running = timer?.key === `task:${item.refId}` && !timer.launch
   const late = item.mandatory && item.reason.startsWith('En retard')
   return (
     <section aria-label={label} className="rise mb-5">
@@ -198,9 +204,15 @@ function MissionHero({ item, label, connected, onOpen, onStart, onComplete, onSk
         <ChevronRight size={22} aria-hidden className="mt-3 -mr-1 shrink-0 text-muted" />
         <button type="button" aria-label={`Détails : ${item.title}`} onClick={onOpen} className="absolute inset-0 rounded-2xl" />
       </div>
-      <Button variant="primary" className={`mt-3 ${bigButton}`} onClick={onStart}>
+      {onLaunch && (
+        <Button variant="primary" className={`mt-3 ${bigButton}`} onClick={onLaunch}>
+          {timer?.launch ? 'Reprendre mes 5 minutes' : 'Je m’y mets : 5 minutes'}
+          <Rocket size={19} aria-hidden />
+        </Button>
+      )}
+      <Button variant={onLaunch ? 'secondary' : 'primary'} className={onLaunch ? 'mt-2 w-full' : `mt-3 ${bigButton}`} onClick={onStart}>
         {running ? 'Reprendre' : startLabel(item)}
-        <Play size={17} fill="currentColor" aria-hidden />
+        {!onLaunch && <Play size={17} fill="currentColor" aria-hidden />}
       </Button>
       <div className="mt-2 flex gap-2">
         {onComplete && <Button className="flex-1" onClick={onComplete}>C’est fait</Button>}

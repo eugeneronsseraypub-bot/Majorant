@@ -11,6 +11,7 @@ import { skillGaps, subjectMastery } from '../../pedagogy/mastery'
 import { doneMinutesBetween } from '../../planning/engine'
 import { ButtonLink, Dot, Empty, List, MasteryBar, Measures, Meta, Page, RowChevron, Section, Segmented, SubNav } from '../components/primitives'
 import { ProgressChart, Ring } from '../components/progress-charts'
+import { BalanceSection } from '../balance-card'
 import { CoverageSection } from '../coverage'
 import { useWorkspace } from '../workspace'
 import { progressLinks } from './SubjectScreens'
@@ -89,6 +90,7 @@ export function ProgressScreen() {
           <Section title="Sept derniers jours">
             <Measures items={[{ label: 'au total', value: formatMinutes(minutes) }, { label: `essai${recap.attempts > 1 ? 's' : ''}`, value: recap.attempts }, { label: `réussi${recap.alone > 1 ? 's' : ''} seul`, value: recap.alone }]} />
           </Section>
+          <BalanceSection />
           <ActivityGrid />
         </>
       )}

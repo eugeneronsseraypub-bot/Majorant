@@ -10,6 +10,7 @@ import { formatDueDate } from '../../domain/dates'
 import { chapterStatusLabels, contentOrigin, exerciseStageLabels, knowledgeGroupLabels, skillLevelLabels } from '../../domain/labels'
 import { chapterStatuses, exerciseStages, knowledgeKinds, type Chapter } from '../../domain/schema'
 import { errorCycle } from '../../pedagogy/error-cycle'
+import { courseRoleLabels } from '../../pedagogy/course-role'
 import { chapterMastery, isRecallable, knowledgeStateLabels } from '../../pedagogy/mastery'
 import { chapterProgress, type ChapterProgress } from '../../pedagogy/progress'
 import { setChapterStatus } from '../../pedagogy/review-service'
@@ -119,7 +120,7 @@ function Overview({ chapter, progress, onOpen, onShow }: ViewProps & { chapter: 
       <Row key={s.skill.id} title={s.skill.label} items={[skillLevelLabels[s.mastery.level], s.mastery.missing]} alert={s.mastery.failedStage !== null} onClick={() => onOpen({ type: 'skill', id: s.skill.id })} />
     )),
     ...toWork.knowledge.map((k) => (
-      <Row key={k.item.id} title={k.item.title} items={[knowledgeStateLabels[k.state], 'Cours']} alert={k.state === 'a_revoir'} onClick={() => onOpen({ type: 'recall', id: k.item.id })} />
+      <Row key={k.item.id} title={k.item.title} items={[knowledgeStateLabels[k.state], k.role === 'kholle' ? courseRoleLabels.kholle : 'Cours']} alert={k.state === 'a_revoir'} onClick={() => onOpen({ type: 'recall', id: k.item.id })} />
     )),
   ]
 
@@ -159,7 +160,7 @@ function Overview({ chapter, progress, onOpen, onShow }: ViewProps & { chapter: 
               <Row key={s.skill.id} title={s.skill.label} items={[skillLevelLabels[s.mastery.level], s.mastery.missing]} onClick={() => onOpen({ type: 'skill', id: s.skill.id })} />
             ))}
             {mastered.knowledge.map((k) => (
-              <Row key={k.item.id} title={k.item.title} items={[knowledgeStateLabels[k.state], 'Cours']} onClick={() => onOpen({ type: 'recall', id: k.item.id })} />
+              <Row key={k.item.id} title={k.item.title} items={[k.state !== 'sue' && k.used ? 'Utilisé en exercice' : knowledgeStateLabels[k.state], 'Cours']} onClick={() => onOpen({ type: 'recall', id: k.item.id })} />
             ))}
           </List>
         ) : (
@@ -173,7 +174,7 @@ function Overview({ chapter, progress, onOpen, onShow }: ViewProps & { chapter: 
             const group = progress.knowledge.filter((k) => k.item.kind === kind)
             if (group.length === 0) return null
             const known = group.filter((k) => k.state === 'sue').length
-            return <Row key={kind} title={knowledgeGroupLabels[kind]} items={[kind === 'erreur_classique' ? `${group.length} à éviter` : `Sues : ${known} sur ${group.length}`]} onClick={() => onShow('cours')} />
+            return <Row key={kind} title={knowledgeGroupLabels[kind]} items={[kind === 'erreur_classique' ? `${group.length} à éviter` : group.every((k) => k.role === 'comprendre') ? `${group.length} à comprendre, sans réciter` : `Sues : ${known} sur ${group.length}`]} onClick={() => onShow('cours')} />
           })}
           {progress.skills.length > 0 && (
             <Row title="Compétences" items={[`Solides : ${mastered.skills.length} sur ${progress.skills.length}`]} onClick={() => onShow('exercices')} />
@@ -236,13 +237,13 @@ function CourseView({ chapter, progress, onOpen }: ViewProps & { chapter: Chapte
         const group = progress.knowledge.filter((k) => k.item.kind === kind)
         if (group.length === 0) return null
         return (
-          <Section key={kind} title={knowledgeGroupLabels[kind]} aside={kind !== 'erreur_classique' && `Sues : ${group.filter((k) => k.state === 'sue').length} sur ${group.length}`}>
+          <Section key={kind} title={knowledgeGroupLabels[kind]} aside={kind !== 'erreur_classique' && !group.every((k) => k.role === 'comprendre') && `Sues : ${group.filter((k) => k.state === 'sue').length} sur ${group.length}`}>
             <List>
-              {group.map(({ item, state }) => (
+              {group.map(({ item, state, role, used }) => (
                 <Row
                   key={item.id}
                   title={item.title}
-                  items={[isRecallable(item) && knowledgeStateLabels[state], item.origin !== 'personnel' && contentOrigin(item), item.page && `p. ${item.page}`]}
+                  items={[isRecallable(item) && (role === 'comprendre' && state === 'non_verifiee' ? courseRoleLabels.comprendre : used && state !== 'sue' ? 'Utilisé en exercice' : knowledgeStateLabels[state]), role === 'kholle' && courseRoleLabels.kholle, item.origin !== 'personnel' && contentOrigin(item), item.page && `p. ${item.page}`]}
                   alert={state === 'a_revoir'}
                   onClick={() => onOpen({ type: 'recall', id: item.id })}
                 />

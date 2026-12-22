@@ -1,7 +1,9 @@
 /** Notification du soir : activation, heure, essai, et mise à jour du programme confié au relais. */
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useFocus } from '../data/focus-store'
 import { useMascotPrefs } from '../data/jarvis-store'
+import { launchedOn, useLaunches } from '../data/launch-store'
 import { useRelayLink } from '../data/relay-db'
 import { defaultCoach, type CoachSettings } from '../domain/relay'
 import { changeCoach, changeReminderTime, declineReminder, DEFAULT_TIME, disableReminder, enableReminder, eveningsReady, reminderSupport, syncReminder, testReminder } from '../relay/reminder-service'
@@ -17,6 +19,9 @@ export function useReminderSync() {
   const { ws, today } = useWorkspace()
   const active = Boolean(useRelayLink()?.reminder)
   const humor = useMascotPrefs().humor
+  // Un départ mené au bout annule les relances du soir ; un minuteur en marche aussi.
+  const launched = launchedOn(today, useLaunches())
+  const working = useFocus() !== null
   useEffect(() => {
     if (!active) return
     const sync = () => {
@@ -28,7 +33,7 @@ export function useReminderSync() {
       clearTimeout(timer)
       window.removeEventListener('online', sync)
     }
-  }, [active, ws, today, humor])
+  }, [active, ws, today, humor, launched, working])
 }
 
 export function ReminderPanel() {
@@ -82,8 +87,14 @@ export function ReminderPanel() {
             <TimeField label="Ta journée, le matin" value={coach.morning} onChange={(morning) => morning !== coach.morning && setCoach({ ...coach, morning })} />
             <label className="flex min-h-11 items-center gap-3 text-[15px]">
               <input type="checkbox" className="size-5 shrink-0 accent-accent" checked={coach.nudge} onChange={() => setCoach({ ...coach, nudge: !coach.nudge })} />
-              Relance 30 min après le début de séance, si rien n’est noté
+              Relance si rien n’est commencé
             </label>
+            {coach.nudge && (
+              <label className="flex min-h-11 items-center gap-3 text-[15px]">
+                <input type="checkbox" className="size-5 shrink-0 accent-accent" checked={coach.strong !== false} onChange={() => setCoach({ ...coach, strong: coach.strong === false })} />
+                <span>À fond : trois relances<span className="block text-sm text-muted">10, 25 et 45 min après le début de séance, au lieu d’une à 30 min</span></span>
+              </label>
+            )}
             <TimeField label="Bilan du jour" value={coach.review} onChange={(review) => review !== coach.review && setCoach({ ...coach, review })} />
             <p className="text-sm text-muted">Efface une heure pour couper ce message. Jarvis ne sait que ce qui est noté dans Majorant, et seulement si l’application a été ouverte depuis.</p>
           </fieldset>

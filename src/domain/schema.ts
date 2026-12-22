@@ -87,6 +87,8 @@ export const deadlineSchema = entity.extend({
   time: clock.nullable(),
   subjectId: reference,
   chapterIds: z.array(z.string()),
+  /** Khôlle : questions de cours données par le professeur. Absent ou vide = tout énoncé des chapitres peut tomber. */
+  knowledgeIds: z.array(z.string()).optional(),
   notes: z.string(),
 })
 

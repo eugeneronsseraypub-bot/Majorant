@@ -121,7 +121,8 @@ export function morningTitle(date: ISODate, mood: Mood): string {
   return rotate(mornings, date, 'matin')
 }
 
-export const nudgeTitle = (date: ISODate) => rotate(nudges, date, 'relance')
+/** `rank` : première, deuxième ou dernière relance du soir. */
+export const nudgeTitle = (date: ISODate, rank = 0) => (rank === 0 ? rotate(nudges, date, 'relance') : rank === 1 ? '✋ On pose tout, cinq minutes' : '🔥 Dernière relance ce soir')
 
 /** `done` et `alone` ne valent que pour la journée en cours : un jour à venir, rien n'est encore connu. */
 export function reviewTitle(done: boolean, alone: boolean): string {

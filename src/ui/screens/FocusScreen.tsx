@@ -3,16 +3,19 @@ import { ChevronDown, MessageCircle, Pause, Play } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { setTaskDone } from '../../data/commands'
-import { clearFocus, clockOf, elapsedMs, isForgotten, pauseFocus, resumeFocus, useFocus, workedMinutes, type FocusTimer } from '../../data/focus-store'
+import { clearFocus, clockOf, elapsedMs, endLaunch, isForgotten, loadFocus, markLaunched, pauseFocus, resumeFocus, useFocus, workedMinutes, type FocusTimer } from '../../data/focus-store'
 import { useMascotPrefs } from '../../data/jarvis-store'
+import { launchesThisWeek, recordLaunch } from '../../data/launch-store'
 import { useRelayLink } from '../../data/relay-db'
 import { bindPunctuation, formatMinutes } from '../../domain/dates'
 import type { Exercise } from '../../domain/schema'
+import { moodOf } from '../../planning/cheer'
 import { buildDayPlan } from '../../planning/engine'
+import { LAUNCH_MS, launchLine } from '../../planning/launch'
 import { exerciseThread, threadPath } from '../../relay/threads'
 import { Mascot } from '../components/Mascot'
 import { MathText } from '../components/MathText'
-import { bigButton, Button, ButtonLink, Meta, Notice } from '../components/primitives'
+import { bigButton, Button, ButtonLink, ConfirmButton, Meta, Notice } from '../components/primitives'
 import { Ring } from '../components/progress-charts'
 import { Scene } from '../components/Scene'
 import { Speech } from '../components/Speech'
@@ -33,6 +36,7 @@ export function FocusScreen() {
     clearFocus()
   }
   if (leaving.current) return null
+  if (timer?.launch) return <Launch key={timer.key} timer={timer} onLeave={leave} />
   if (timer) return <Running key={timer.key} timer={timer} onDone={setDone} onLeave={leave} />
   if (done) return <Finished {...done} />
   return <Navigate to="/" replace />
@@ -55,17 +59,19 @@ function useClock(active: boolean): number {
   return now
 }
 
-/** Garde l'écran allumé pendant le travail, là où le téléphone le permet. */
+/** Garde l'écran allumé pendant le travail, là où le téléphone le permet. Renvoie si l'accord a été donné. */
 function useScreenAwake(active: boolean) {
+  const granted = useRef(false)
   useEffect(() => {
     if (!active || !('wakeLock' in navigator)) return
     let lock: WakeLockSentinel | null = null
     let stopped = false
     const ask = () => {
       if (document.visibilityState !== 'visible') return
-      navigator.wakeLock.request('screen').then((granted) => {
-        if (stopped) void granted.release()
-        else lock = granted
+      navigator.wakeLock.request('screen').then((sentinel) => {
+        granted.current = true
+        if (stopped) void sentinel.release()
+        else lock = sentinel
       }, () => undefined)
     }
     ask()
@@ -76,6 +82,90 @@ function useScreenAwake(active: boolean) {
       void lock?.release().catch(() => undefined)
     }
   }, [active])
+  return granted
+}
+
+/**
+ * Les cinq premières minutes : un compte à rebours, un seul geste à faire, pas de bouton pause.
+ * Quitter Majorant arrête le compte ; revenir le relance. Si l'iPhone n'a pas accepté de garder
+ * l'écran allumé, il s'éteindra tout seul : le temps continue alors de compter.
+ */
+const BACK_MS = 15_000
+function Launch({ timer, onLeave }: { timer: FocusTimer; onLeave: (to: string) => void }) {
+  const { ws, today } = useWorkspace()
+  const prefs = useMascotPrefs()
+  const running = timer.startedAt !== null
+  const now = Math.max(useClock(running), timer.startedAt ?? 0)
+  const awake = useScreenAwake(true)
+  /** Temps déjà fait au moment où Majorant a quitté l'écran. */
+  const [left, setLeft] = useState<number | null>(null)
+  const elapsed = elapsedMs(timer, now)
+  const abandoned = isForgotten(timer, now)
+  const reached = !abandoned && elapsed >= LAUNCH_MS
+  const exercise = timer.key.startsWith('exercise:') ? ws.exercises.find((e) => e.id === timer.key.slice('exercise:'.length)) : undefined
+  const continues = exercise !== undefined || timer.key.startsWith('task:')
+
+  useEffect(() => {
+    if (reached) return
+    const resume = () => {
+      if (document.visibilityState === 'visible') resumeFocus()
+    }
+    const change = () => {
+      if (document.visibilityState === 'visible') resumeFocus()
+      else if (awake.current) {
+        pauseFocus()
+        setLeft(loadFocus()?.elapsed ?? null)
+      }
+    }
+    // L'application a pu être fermée pendant la pause.
+    resume()
+    document.addEventListener('visibilitychange', change)
+    return () => document.removeEventListener('visibilitychange', change)
+  }, [reached, awake])
+  useEffect(() => {
+    if (reached && markLaunched()) recordLaunch(today)
+  }, [reached, today])
+  useEffect(() => {
+    if (abandoned) onLeave('/')
+  }, [abandoned]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const mood = moodOf(ws, today)
+  const line = left !== null && !reached && elapsed - left < BACK_MS ? 'Te revoilà. Le compte t’a attendu, on reprend.' : launchLine(elapsed, today, prefs.humor, mood)
+  const week = reached ? launchesThisWeek(today) : 0
+  return (
+    <Dusk kind="crepuscule">
+      <div className="flex flex-1 flex-col items-center justify-center py-3 text-center">
+        <p className="max-w-md text-[15px] leading-snug text-balance break-words">{bindPunctuation(timer.title)}</p>
+        <div className="mt-5">
+          <Ring value={Math.min(1, elapsed / LAUNCH_MS)} size={196} stroke={10} tone="soir">
+            <p role="timer" aria-label={reached ? 'Cinq minutes faites' : `Temps restant : ${clockOf(LAUNCH_MS - elapsed)}`} className="text-[52px] leading-none font-semibold tracking-[-0.03em] tabular-nums">
+              {reached ? '5:00' : clockOf(Math.ceil((LAUNCH_MS - elapsed) / 1000) * 1000)}
+            </p>
+          </Ring>
+        </div>
+        <h1 className="mt-5 max-w-md text-[23px] leading-tight font-semibold tracking-[-0.015em] text-balance">{reached ? 'C’est lancé. On continue ?' : timer.first}</h1>
+        {reached && week > 1 && <p className="mt-2 text-[16px]">{week} départs menés au bout cette semaine.</p>}
+        {!reached && timer.points && timer.points.length > 0 && (
+          <ul className="mt-3 w-full list-disc space-y-1.5 rounded-2xl bg-surface py-3 pr-4 pl-8 text-left text-[16px] leading-snug marker:text-accent">
+            {timer.points.map((point) => <li key={point}>{point}</li>)}
+          </ul>
+        )}
+        {exercise && <Statement exercise={exercise} />}
+      </div>
+      <div className="mb-3 flex items-end gap-3">
+        <Mascot mood={reached ? 'fete' : 'determine'} posture={reached ? 'debout' : 'lecture'} size={124} big={reached && prefs.intensity > 1} animate={prefs.animations} />
+        {prefs.frequency !== 'silencieux' && <Speech className="mb-7 min-w-0 flex-1"><p aria-live="polite">{line}</p></Speech>}
+      </div>
+      {reached ? (
+        <div className="space-y-2">
+          <Button variant="primary" className={bigButton} onClick={() => (continues ? endLaunch() : onLeave(timer.back))}>{timer.points && timer.points.length > 0 && !continues ? 'Comparer et continuer' : 'Je continue'}</Button>
+          <Button className="w-full" onClick={() => onLeave('/')}>Je m’arrête là</Button>
+        </div>
+      ) : (
+        <ConfirmButton quiet className="w-full" label="Arrêter" confirmLabel={`Plus que ${clockOf(LAUNCH_MS - elapsed)}. Arrêter quand même ?`} onConfirm={() => onLeave('/')} />
+      )}
+    </Dusk>
+  )
 }
 
 function Running({ timer, onDone, onLeave }: { timer: FocusTimer; onDone: (done: { title: string; minutes: number | null }) => void; onLeave: (to: string) => void }) {
@@ -161,7 +251,7 @@ function Running({ timer, onDone, onLeave }: { timer: FocusTimer; onDone: (done:
 }
 
 /** Plein écran nocturne, dans les deux thèmes. */
-function Dusk({ kind, children }: { kind: 'crepuscule' | 'nuit'; children: ReactNode }) {
+export function Dusk({ kind, children }: { kind: 'crepuscule' | 'nuit'; children: ReactNode }) {
   return (
     <main className="nuit relative isolate flex w-full flex-1 flex-col">
       <div className="scene-band absolute inset-0 -z-10 overflow-hidden"><Scene kind={kind} tall /></div>

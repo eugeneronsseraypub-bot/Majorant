@@ -42,14 +42,15 @@ describe('séance guidée', () => {
     expect(session({}).steps.slice(0, 3).map((s) => s.state)).toEqual(['absente', 'absente', 'a_faire'])
     expect(session({}).next).toMatchObject({ type: 'a_ajouter', stage: 'application' })
   })
-  it('vérifie le cours choisi pour la compétence, sinon la moitié du chapitre', () => {
+  it('demande la moitié du cours utile, choisi pour la compétence ou pris dans le chapitre', () => {
     const items = [knowledge({ id: 'd1' }), knowledge({ id: 'd2' }), knowledge({ id: 'd3', kind: 'erreur_classique' })]
     const v = { knowledge: items, exercises: all, attempts: [recall('d1')] }
     expect(session(v).next).toMatchObject({ type: 'exercice', exercise: { id: 'comprehension' } })
     const linked = skill({ id: 'k', knowledgeIds: ['d1', 'd2'] })
-    expect(session(v, linked).next).toMatchObject({ type: 'connaissance', item: { id: 'd2' } })
+    expect(session({ ...v, attempts: [] }, linked).next).toMatchObject({ type: 'connaissance', item: { id: 'd1' } })
+    expect(session(v, linked).next).toMatchObject({ type: 'exercice' })
     // Un oubli rouvre l'étape, même après une réussite.
-    expect(session({ ...v, attempts: [recall('d1'), recall('d2'), recall('d1', { date: '2026-01-05', result: 'partiel' })] }, linked)).toMatchObject({
+    expect(session({ ...v, attempts: [recall('d1', { date: '2026-01-05', result: 'partiel' })] }, linked)).toMatchObject({
       steps: [{ state: 'a_reprendre' }, {}, {}, {}, {}, {}], next: { item: { id: 'd1' } },
     })
   })

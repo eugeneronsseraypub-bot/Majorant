@@ -56,7 +56,7 @@ export async function deleteSkill(id: string): Promise<void> {
 }
 
 export async function deleteKnowledge(id: string): Promise<void> {
-  await db.transaction('rw', db.knowledge, db.attempts, db.skills, async () => {
+  await db.transaction('rw', db.knowledge, db.attempts, db.skills, db.deadlines, async () => {
     await db.knowledge.delete(id)
     await db.attempts.where('targetId').equals(id).delete()
     const updatedAt = new Date().toISOString()
@@ -65,6 +65,12 @@ export async function deleteKnowledge(id: string): Promise<void> {
       .modify((s) => {
         s.knowledgeIds = s.knowledgeIds.filter((other) => other !== id)
         s.updatedAt = updatedAt
+      })
+    await db.deadlines
+      .filter((d) => d.knowledgeIds?.includes(id) ?? false)
+      .modify((d) => {
+        d.knowledgeIds = d.knowledgeIds?.filter((other) => other !== id)
+        d.updatedAt = updatedAt
       })
   })
 }
@@ -206,6 +212,12 @@ export async function repairReferences(): Promise<void> {
     .modify((s) => {
       s.knowledgeIds = s.knowledgeIds.filter((id) => knowledgeIds.has(id))
       s.updatedAt = updatedAt
+    })
+  await db.deadlines
+    .filter((d) => d.knowledgeIds?.some((id) => !knowledgeIds.has(id)) ?? false)
+    .modify((d) => {
+      d.knowledgeIds = d.knowledgeIds?.filter((id) => knowledgeIds.has(id))
+      d.updatedAt = updatedAt
     })
   await db.tasks
     .filter((t) => t.deadlineId !== null && !deadlineIds.has(t.deadlineId))

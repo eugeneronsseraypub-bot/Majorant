@@ -1,6 +1,6 @@
 # Modèle de données
 
-Source de vérité : `src/domain/schema.ts`. Base IndexedDB `majorant`, schéma version 5.
+Source de vérité : `src/domain/schema.ts`. Base IndexedDB `majorant`, schéma version 7.
 
 ## Champs communs
 
@@ -19,7 +19,7 @@ Les dates civiles sont au format `AAAA-MM-JJ` et les heures au format `HH:MM`, e
 | `exercises` | `chapterId`, `title`, `stage`, `skillIds`, `statement`, `solution`, `targetMinutes`, `origin`, `documentId`, `page`, `transcribed` |
 | `attempts` | `chapterId`, `targetType` (`connaissance`, `exercice`), `targetId`, `label`, `skillIds`, `stage`, `result`, `autonomy`, `writing`, `minutes`, `targetMinutes`, `cause`, `errorId`, `date` |
 | `tasks` | `title`, `kind`, `status`, `priority`, `estimatedMinutes`, `spentMinutes` (minuteur, facultatif), `dueDate`, `plannedFor`, `completedAt`, `subjectId`, `chapterId`, `deadlineId`, `notes` |
-| `deadlines` | `title`, `kind`, `date`, `time`, `subjectId`, `chapterIds`, `notes` |
+| `deadlines` | `title`, `kind`, `date`, `time`, `subjectId`, `chapterIds`, `knowledgeIds` (questions de cours d'une khôlle, facultatif), `notes` |
 | `slots` | `title`, `kind`, `weekday` (1 lundi à 7 dimanche), `start`, `end`, `week`, `subjectId`, `location` |
 | `errors` | `subjectId`, `chapterId`, `category`, `skillIds` (compétences en cause), `stage` (niveau de l'exercice raté, vide = application directe), `source`, `description`, `correction`, `reviewStage`, `nextReviewOn` (vide si corrigée) |
 | `documents` | `name`, `kind`, `subjectId`, `chapterIds`, `origin` (vide = à préciser), `sha256` (vide tant qu'elle n'est pas calculée), `size`, `pageCount`, `lastPage` |
@@ -90,6 +90,7 @@ Après une restauration sans PDF, les renvois vers les documents absents sont co
 | 4 | Ajout de `knowledgeIds` (vide) dans `skills`, de `skillIds` et `stage` dans `errors`, remplis à partir de l'essai qui a créé l'erreur, sinon vides. Aucune valeur existante n'est modifiée. |
 | 5 | Ajout de `transcribed` dans `knowledge` et `exercises`, vrai pour un contenu généré qui renvoie à un document. Aucune valeur existante n'est modifiée. |
 | 6 | Ajout facultatif de `spentMinutes` dans `tasks`. Rien n'est converti : une tâche sans cette valeur garde sa durée prévue. |
+| 7 | Ajout facultatif de `knowledgeIds` dans `deadlines`. Rien n'est converti : une khôlle sans cette valeur porte sur tous les énoncés et démonstrations de ses chapitres. |
 
 ## Faire évoluer le schéma
 

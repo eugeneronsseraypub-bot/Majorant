@@ -51,7 +51,7 @@ But : que chaque compétence des chapitres commencés devienne solide, sans en o
 - **Rythme** : une compétence demande deux exercices réussis, un seul si elle est déjà partielle. Le total est réparti sur les jours restants avant l'évaluation (21 jours au plus), sinon sur 10 jours pour un chapitre en cours. Au moins un et au plus cinq exercices par chapitre et par jour, huit en tout. Un chapitre terminé garde un exercice par jour.
 - **Ordre dans un chapitre** : échec à rattraper, compétence à confirmer après deux jours, compétence nouvelle, puis le reste. Une compétence ne revient pas deux fois le même jour. Une compétence solide revient après trois jours, pour viser la maîtrise.
 - **Alternance** : chaque exercice supplémentaire d'un même chapitre perd des points, les chapitres se mélangent donc. Un chapitre au programme d'une évaluation dans les 7 jours passe devant.
-- **Récitation** (`/recitation`) : points dus à 1, 3, 7, 14, 30 puis 60 jours selon les réussites d'affilée, puis cours jamais vérifié qu'aucune compétence n'utilise. Vingt minutes par jour au plus, chapitres mélangés. Le cours lié à une compétence se récite au début de sa séance.
+- **Récitation** (`/recitation`) : questions de la prochaine khôlle d'abord, puis points dus à 1, 3, 7, 14, 30 puis 60 jours selon les réussites d'affilée, puis cours jamais vérifié qu'aucune compétence n'utilise. Vingt minutes par jour au plus, trente les trois jours avant une khôlle. Le cours lié à une compétence se récite au début de sa séance.
 - **Erreurs** : une erreur due n'est comptée que dans la ligne « Revoir n erreurs ».
 - La préparation générale d'une échéance disparaît dès que ses chapitres ont des exercices précis à proposer.
 - `chapterPaces` alimente « Avancement des chapitres » : compétences solides, rythme à tenir, compétences sans exercice adapté. Sans exercice enregistré, une compétence ne peut pas être couverte : l'écran le dit.
@@ -91,15 +91,35 @@ Un échec non rattrapé par une preuve de même niveau plafonne la compétence :
 - Connaissance sue : dernière restitution exacte et deux réussites à des jours différents.
 - Auto-évaluation (`skills.level`) : affichée comme un ressenti. Elle ne sert qu'à signaler un chapitre fragile en l'absence de preuves.
 
+### Cours, exercices et khôlles (`course-role.ts`, `balance.ts`)
+
+Tout savoir par cœur est impossible : chaque point de cours a un rôle, déduit de son type et des khôlles notées.
+
+- **Khôlle, par cœur** : au programme d'une khôlle proche. Soit les questions cochées sur l'échéance (`knowledgeIds`), dès 30 jours avant et même si le chapitre est « à venir » ; soit à défaut, 14 jours avant, les définitions, théorèmes et démonstrations de ses chapitres. Chaque question revient tous les jours jusqu'à être sue. Dans les trois derniers jours, ce bloc passe devant les exercices.
+- **À connaître** : définition ou théorème. Vérifié quand une compétence s'en sert. Un exercice réussi seul dispense de le réciter encore ; un oubli le remet au programme.
+- **À comprendre** : méthode, notion, démonstration hors khôlle. Jamais imposé à réciter, toujours consultable et récitable par choix. Ne compte pas dans « à savoir ».
+
+`balanceOf` compare, sur sept jours, le temps de cours et d'exercices : repère d'un tiers de cours, moitié quand une khôlle est à trois jours ou moins, tolérance de 15 points. Le déséquilibre déplace seulement le score de la récitation. Sous une heure notée, aucun avis. À égalité, un exercice relevé dans un cours ou un TD passe avant un exercice écrit par Claude.
+
+### Départ en cinq minutes (`launch.ts`, `launch-store.ts`, écran `/depart`)
+
+Tant que rien n'est noté ni lancé dans la journée, le premier bouton de l'accueil lance un départ : dix secondes pour prendre une feuille (vingt avec l'Accès guidé), puis un compte à rebours de cinq minutes avec un seul geste à faire. `launchTarget` donne ce geste ; `launchLine` une réplique par minute, sans blague à l'approche d'une épreuve.
+
+- Quitter Majorant arrête le compte, y revenir le relance. Si l'appareil refuse de garder l'écran allumé, l'écran s'éteint seul : le temps continue alors de compter.
+- Au bout de cinq minutes, le même minuteur continue. S'arrêter reste permis, sans remarque.
+- Un départ est noté sur l'appareil seulement (`majorant-departs`) : il montre qu'on s'y est mis, il ne prouve rien et n'entre ni dans la maîtrise ni dans les sauvegardes.
+- Une notification touchée ouvre `/notification`, qui choisit : le départ dans les deux heures après le début de séance si rien n'est commencé, l'accueil sinon.
+- Une application web ne peut pas bloquer l'iPhone. `guard-panel.tsx` explique l'Accès guidé d'Apple et ce qu'il coupe (appel d'urgence par les boutons, détection des accidents).
+
 ### Prochain exercice (`progress.ts`)
 
-`chapterProgress` répartit le chapitre entre maîtrisé et à travailler, puis recommande dans cet ordre : une erreur due ; une connaissance tant que plus de la moitié du cours n'a pas été restituée ; la compétence ratée ou la plus basse, à l'étape où en est sa séance ; un exercice jamais réussi ; une connaissance à confirmer. `choice.ts` choisit l'exercice : un neuf avant un raté, jamais le jour même. Un exercice déjà réussi n'est reproposé que pour corriger une erreur, après 7 jours et faute de mieux. S'il n'existe aucun exercice adapté, l'application dit lequel ajouter : elle n'en invente pas.
+`chapterProgress` répartit le chapitre entre maîtrisé et à travailler, puis recommande dans cet ordre : une erreur due ; si aucune compétence n'est reliée au cours, une connaissance tant que plus de la moitié n'a pas été restituée ; la compétence ratée ou la plus basse, à l'étape où en est sa séance ; un exercice jamais réussi ; une connaissance à confirmer. `choice.ts` choisit l'exercice : un neuf avant un raté, jamais le jour même. Un exercice déjà réussi n'est reproposé que pour corriger une erreur, après 7 jours et faute de mieux. S'il n'existe aucun exercice adapté, l'application dit lequel ajouter : elle n'en invente pas.
 
 ### Séance guidée (`session.ts`, écran `/seance/:id`)
 
 Une séance porte sur une compétence et suit six étapes : cours, compréhension, application directe, intermédiaire, difficile, transversal. Rien n'est mémorisé à part : la séance se déduit des essais, donc quitter l'application ne perd rien.
 
-- Cours : les points choisis pour la compétence (`knowledgeIds`) doivent tous être restitués ; sans choix, la moitié de ceux du chapitre.
+- Cours : la moitié des énoncés à savoir parmi ceux choisis pour la compétence (`knowledgeIds`), sinon parmi ceux du chapitre. L'exercice montre ensuite ceux qui manquent.
 - Une étape d'exercice est validée par une preuve de son niveau ou d'un niveau supérieur. Seul un exercice transversal valide la dernière.
 - Un échec rouvre son étape jusqu'à une preuve du même niveau.
 - Une étape sans support (aucun point de cours, aucune question de compréhension) est signalée et ne bloque pas.
@@ -216,6 +236,8 @@ Le service worker met en cache toute l'application, ressources PDF.js comprises.
 - `math-text.test.ts` repérage des formules et lecture à voix haute
 - `relay-screens.test.tsx` connexion au relais, tâche reçue signalée, déconnexion
 - `widgets.test.ts` accès limité des widgets, puis le vrai script dans `fake-scriptable.ts`, qui n'accepte que les noms de la documentation de Scriptable ; l'affichage sur un vrai iPhone reste à vérifier à la main
+- `launch.test.ts` premier geste, répliques, relances et limite du relais, rôles du cours, équilibre
+- `launch-screens.test.tsx` cinq minutes jusqu'au bout, sortie et retour, abandon, Accès guidé, questions de khôlle
 - `flows.test.tsx` parcours utilisateur
 - `screens.test.tsx` rendu de chaque écran, vide et rempli
 
@@ -226,7 +248,7 @@ Coach de l'étudiant, avec Claude par l'abonnement. Aucun modèle local : ni l'i
 - **Dossier** (`planning/dossier.ts`, `relay/dossier-service.ts`, `relais/src/dossier.ts`) : l'application ouverte et connectée envoie, signé, un résumé de ce qui est noté (programme du jour, compétences et niveaux, essais récents, erreurs en cours, échéances à 30 jours, emploi du temps, tâches ouvertes, jours notés sur 13 semaines avec série et record, maîtrise des chapitres en nombre). Aucun PDF. Renvoyé seulement s'il change, et toutes les 30 minutes écran ouvert. Claude le lit par l'outil `lire_dossier`, en lecture seule.
 - **Souvenirs** : Claude écrit par `retenir` ce qu'il apprend de durable (objectif, difficulté, habitude…). L'onglet Jarvis les montre tous et chacun s'efface (`oublier`). 200 au plus.
 - **Personnalité** : dans `relais/CONSIGNE_CHAT.md`. « Que dois-je faire maintenant ? » renvoie au premier élément du programme calculé par l'application ; Claude explique, il ne recalcule pas.
-- **Messages à heure fixe** (`planning/coach.ts`) : matin, relance 30 min après le début de séance si rien n'est noté ce jour-là, bilan. Calculés par l'application et confiés au relais avec le programme du soir ; le relais envoie le plus récent qui est dû, 90 minutes de retard au plus (`envoye_jusqu`). Application fermée, rien n'est recalculé : une relance part si le travail n'a pas été noté, et elle le dit.
+- **Messages à heure fixe** (`planning/coach.ts`) : matin, trois relances (10, 25 et 45 min après le début de séance) si rien n'est commencé, bilan. Une seule relance, à 30 min, le soir d'une épreuve, au-delà de quatre jours ou si l'étudiant le choisit. Un départ mené au bout les annule ; un minuteur en marche les retient. Calculés par l'application et confiés au relais avec le programme du soir ; le relais envoie le plus récent qui est dû, 90 minutes de retard au plus (`envoye_jusqu`). Application fermée, rien n'est recalculé : une relance part si le travail n'a pas été noté, et elle le dit.
 - **Bonne humeur** (`planning/cheer.ts`) : emoji, titre qui change chaque jour, phrase de fin. Les faits ne changent pas. Humour selon le réglage de Jarvis (sobre, léger, taquin) ; aucune blague la veille et le jour d'un DS ou d'un concours, ni quand les essais échouent (`difficultPeriod`). « Bien joué » seulement pour ce qui est noté le jour même.
 - **Onglet** : `/jarvis`, au centre de la barre. « Tout de suite » lance des actions de l'application, sans IA ; les questions rapides partent à Claude.
 - **Conversation** : fil `jarvis`, à part des discussions de travail (`relay/threads.ts`). Claude n'y est Jarvis qu'à cet endroit ; ailleurs, il reste un tuteur.

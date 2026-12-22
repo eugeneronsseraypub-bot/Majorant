@@ -1,0 +1,150 @@
+// @vitest-environment jsdom
+/** Départ en cinq minutes, blocage de l'iPhone, programme de khôlle. */
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { deleteAllData } from '../src/backup/backup-service'
+import { db } from '../src/data/db'
+import { relayDb } from '../src/data/relay-db'
+import { loadFocus } from '../src/data/focus-store'
+import { launchedOn } from '../src/data/launch-store'
+import { App } from '../src/ui/App'
+import { chapter, deadline, exercise, knowledge, skill, subject, task } from './factories'
+
+const today = '2027-01-05'
+const setTime = (time: string) => vi.setSystemTime(new Date(`${today}T${time}`))
+const user = userEvent.setup()
+const open = (path: string) => {
+  window.location.hash = `#${path}`
+  return render(<App />)
+}
+const press = async (name: string | RegExp) => user.click(await screen.findByRole('button', { name }))
+const setVisible = (visible: boolean) => {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: visible ? 'visible' : 'hidden' })
+  fireEvent(document, new Event('visibilitychange'))
+}
+
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  setTime('18:00:00')
+  localStorage.clear()
+  await deleteAllData()
+})
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  Reflect.deleteProperty(document, 'visibilityState')
+  Reflect.deleteProperty(navigator, 'wakeLock')
+})
+
+it('mène cinq minutes au bout, puis le même minuteur continue', async () => {
+  await db.tasks.add(task({ id: 'a', title: 'TD 4', kind: 'td', dueDate: today, estimatedMinutes: 40 }))
+  open('/')
+  await press(/^Je m’y mets : 5 minutes/)
+  expect(await screen.findByRole('heading', { name: 'Prends une feuille et un stylo.' })).toBeTruthy()
+  expect(screen.queryByRole('navigation', { name: 'Navigation principale' })).toBeNull()
+  await press('C’est bon, on y va')
+  expect(await screen.findByRole('heading', { name: 'Recopie l’énoncé du premier exercice.' })).toBeTruthy()
+  expect((await db.tasks.get('a'))!.status).toBe('en_cours')
+  expect(launchedOn(today)).toBe(false)
+  setTime('18:05:01')
+  expect(await screen.findByRole('heading', { name: 'C’est lancé. On continue ?' })).toBeTruthy()
+  expect(JSON.parse(localStorage.getItem('majorant-departs')!)).toMatchObject({ days: { [today]: 1 } })
+  await press('Je continue')
+  expect(await screen.findByRole('heading', { level: 1, name: 'TD 4' })).toBeTruthy()
+  setTime('18:30:00')
+  await press('Terminer')
+  expect(await screen.findByText('TD 4, 30 min au minuteur.')).toBeTruthy()
+})
+
+it('arrête le compte quand Majorant quitte l’écran, et le reprend au retour', async () => {
+  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: () => Promise.resolve({ release: () => Promise.resolve() }) } })
+  await db.tasks.add(task({ id: 'a', title: 'TD 4', dueDate: today }))
+  open('/depart')
+  await press('C’est bon, on y va')
+  await screen.findByRole('timer')
+  setTime('18:02:00')
+  setVisible(false)
+  expect(loadFocus()).toMatchObject({ elapsed: 120_000, startedAt: null })
+  setTime('18:20:00')
+  setVisible(true)
+  expect(await screen.findByText('Te revoilà. Le compte t’a attendu, on reprend.')).toBeTruthy()
+  expect(loadFocus()).toMatchObject({ elapsed: 120_000 })
+  expect(screen.getByRole('timer').textContent).toBe('3:00')
+  // Arrêter demande une confirmation, puis ramène à l'accueil sans rien compter.
+  await press('Arrêter')
+  await press(/^Plus que 3:00/)
+  expect(await screen.findByRole('button', { name: /^Je m’y mets/ })).toBeTruthy()
+  expect(loadFocus()).toBeNull()
+  expect(launchedOn(today)).toBe(false)
+})
+
+it('oublie un départ abandonné, sans le compter', async () => {
+  await db.tasks.add(task({ id: 'a', title: 'TD 4', dueDate: today }))
+  localStorage.setItem('majorant-focus', JSON.stringify({ key: 'task:a', title: 'TD 4', method: '', minutes: 40, back: '/', launch: true, first: 'Go', points: [], elapsed: 0, startedAt: new Date(`${today}T15:00:00`).getTime() }))
+  open('/focus')
+  expect(await screen.findByRole('button', { name: /^Je m’y mets/ })).toBeTruthy()
+  expect(loadFocus()).toBeNull()
+  expect(launchedOn(today)).toBe(false)
+})
+
+it('lance l’exercice de la séance, ou fait écrire les énoncés de mémoire', async () => {
+  await db.subjects.add(subject({ id: 's' }))
+  await db.chapters.add(chapter({ id: 'c', subjectId: 's', status: 'en_cours' }))
+  await db.knowledge.bulkAdd([knowledge({ id: 'd1', title: 'Borne supérieure' }), knowledge({ id: 'd2', title: 'Théorème de la borne', kind: 'theoreme' })])
+  await db.skills.add(skill({ id: 'k', label: 'Encadrer', knowledgeIds: ['d1', 'd2'] }))
+  await db.exercises.add(exercise({ id: 'x', title: 'TD 1', skillIds: ['k'] }))
+  open('/')
+  await press(/^Je m’y mets/)
+  await press('C’est bon, on y va')
+  expect(await screen.findByRole('heading', { name: 'Cours fermé, écris de mémoire :' })).toBeTruthy()
+  expect(screen.getByText('Borne supérieure')).toBeTruthy()
+  setTime('18:05:01')
+  await press('Comparer et continuer')
+  expect(await screen.findByRole('heading', { level: 1, name: 'Encadrer' })).toBeTruthy()
+  expect(await db.attempts.count()).toBe(0)
+})
+
+it('explique comment bloquer l’iPhone et mémorise le rappel', async () => {
+  await db.tasks.add(task({ id: 'a', title: 'TD 4', dueDate: today }))
+  open('/depart')
+  await press('Bloquer l’iPhone')
+  const sheet = await screen.findByRole('dialog', { name: 'Bloquer l’iPhone' })
+  expect(within(sheet).getByText(/Majorant ne peut pas bloquer ton iPhone/)).toBeTruthy()
+  expect(within(sheet).getByText(/appel d’urgence/)).toBeTruthy()
+  await user.click(within(sheet).getByRole('checkbox', { name: 'Me le rappeler au départ' }))
+  cleanup()
+  open('/depart')
+  expect(await screen.findByText(/^Trois appuis sur le bouton latéral/)).toBeTruthy()
+})
+
+it('note les questions de cours d’une khôlle et suit celles qui sont sues', async () => {
+  await db.subjects.add(subject({ id: 's' }))
+  await db.chapters.add(chapter({ id: 'c', subjectId: 's', title: 'Réels', status: 'en_cours' }))
+  await db.knowledge.bulkAdd([knowledge({ id: 'd1', title: 'Borne supérieure' }), knowledge({ id: 'd2', title: 'Preuve de la borne', kind: 'demonstration' })])
+  await db.deadlines.add(deadline({ id: 'k', title: 'Khôlle 5', kind: 'colle', date: '2027-01-08', subjectId: 's', chapterIds: ['c'] }))
+  open('/travail/echeances')
+  expect(await screen.findByText(/Énoncés sus : 0 sur 2/)).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: /Khôlle 5/ }))
+  await user.click(await screen.findByRole('checkbox', { name: 'Preuve de la borne' }))
+  await press('Enregistrer')
+  expect(await screen.findByText(/Questions sues : 0 sur 1/)).toBeTruthy()
+  expect((await db.deadlines.get('k'))!.knowledgeIds).toEqual(['d2'])
+  cleanup()
+  open('/chapitre/c')
+  await user.click(await screen.findByRole('button', { name: 'Cours' }))
+  expect((await screen.findAllByText(/Khôlle : par cœur/)).length).toBeGreaterThan(0)
+})
+
+it('ouvre le compte à rebours depuis une notification du soir, l’accueil le reste du temps', async () => {
+  await db.tasks.add(task({ id: 'a', title: 'TD 4', dueDate: today }))
+  await relayDb.link.put({ id: 'app', url: 'http://localhost:9', deviceId: 'd', privateKey: {} as CryptoKey, cursor: 0, lastSyncAt: null, unseen: [], reminder: { time: '18:30', sent: '{"messages":[]}' } })
+  open('/notification')
+  expect(await screen.findByRole('button', { name: /^Je m’y mets/ })).toBeTruthy()
+  cleanup()
+  setTime('18:41:00')
+  open('/notification')
+  expect(await screen.findByRole('heading', { name: 'Prends une feuille et un stylo.' })).toBeTruthy()
+  cleanup()
+  await relayDb.link.clear()
+})

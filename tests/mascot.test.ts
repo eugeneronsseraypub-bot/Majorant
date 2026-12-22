@@ -55,7 +55,10 @@ describe('réactions', () => {
     const funny = mascotReaction(input({ now: late, prefs: { ...defaultPrefs, humor: 2 } }))
     expect(funny).toMatchObject({ mood: 'determine', situation: 'demarrage', tone: 'humour' })
     const sober = mascotReaction(input({ now: late, prefs: { ...defaultPrefs, humor: 0 } }))
-    expect(sober.line).toMatch(/^Ta séance devait commencer à 20:00/)
+    expect(sober.situation).toBe('demarrage')
+    expect(sober.tone).not.toBe('humour')
+    // Une fois les cinq minutes faites, il n'insiste plus.
+    expect(mascotReaction(input({ now: late, launched: true })).situation).not.toBe('demarrage')
   })
 
   it('ne dit jamais qu’il n’y a pas eu de travail, seulement que rien n’est noté', () => {

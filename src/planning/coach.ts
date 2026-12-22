@@ -10,7 +10,11 @@ import { buildDayPlan } from './engine'
 import { EVENING_DAYS } from './evening'
 import { slotsOn } from './timetable'
 
-export const NUDGE_MINUTES = 30
+/** Minutes après le début de séance. À fond : trois relances, puis Jarvis se tait. */
+const NUDGE_MINUTES = 30
+const STRONG_NUDGES = [10, 25, 45]
+/** Le relais accepte 40 messages : au-delà de ces jours, une seule relance par soir. */
+const STRONG_DAYS = 4
 const SOON_DAYS = 3
 
 type Message = RelayReminder['messages'][number]
@@ -40,8 +44,20 @@ function soonExam(ws: Workspace, date: ISODate): string | null {
   return `${exam.title} ${days === 0 ? 'aujourd’hui' : days === 1 ? 'demain' : `dans ${days} jours`}.`
 }
 
-/** `humor` : réglage de l'étudiant (0 sans humour, 2 taquin). Les faits restent les mêmes quel qu'il soit. */
-export function coachMessages(ws: Workspace, now: Date, eveningTime: string, coach: CoachSettings, humor: Humor = 1): Message[] {
+const nudgeText = (rank: number, evening: string, close: string) =>
+  [
+    rank === 0 ? `Première étape : ${evening}. Cinq minutes suffisent pour lancer la séance.\n${close}`
+    : rank === 1 ? `Une feuille, un stylo, et la première ligne de : ${evening}. Je ne demande rien d’autre.`
+    : `Ouvre Majorant et lance les cinq minutes : ${evening}. Et si ce soir c’est non, on repart demain, tout simplement.`,
+    'Déjà fait ? Note-le dans Majorant, sinon je ne peux pas le savoir. 😉',
+  ].join('\n')
+
+/**
+ * `humor` : réglage de l'étudiant (0 sans humour, 2 taquin). Les faits restent les mêmes quel qu'il soit.
+ * `launched` : un départ a été mené au bout aujourd'hui, plus rien à relancer. `quietMinutes` : un
+ * minuteur tourne, aucune relance avant ce délai ; les suivantes restent si l'étudiant décroche.
+ */
+export function coachMessages(ws: Workspace, now: Date, eveningTime: string, coach: CoachSettings, humor: Humor = 1, { launched = false, quietMinutes = 0 }: { launched?: boolean; quietMinutes?: number } = {}): Message[] {
   const today = toISODate(now)
   const messages: Message[] = []
   for (let i = 0; i < EVENING_DAYS; i++) {
@@ -50,7 +66,7 @@ export function coachMessages(ws: Workspace, now: Date, eveningTime: string, coa
     const first = plan.today[0]
     const evening = first ? `${first.title} (${formatMinutes(first.minutes)})` : null
     const noted = workNoted(ws, date)
-    const started = i === 0 && noted.attempts + noted.tasks > 0
+    const started = i === 0 && (launched || noted.attempts + noted.tasks > 0)
     const mood = moodOf(ws, date)
 
     if (coach.morning && at(date, coach.morning) > now) {
@@ -63,13 +79,13 @@ export function coachMessages(ws: Workspace, now: Date, eveningTime: string, coa
       if (lines.length > 0) messages.push({ date, time: coach.morning, title: morningTitle(date, mood), text: [...lines, closing('matin', date, humor, mood)].join('\n') })
     }
 
-    const nudgeTime = toClock(toMinutes(eveningTime) + NUDGE_MINUTES)
-    if (coach.nudge && first && !started && toMinutes(eveningTime) + NUDGE_MINUTES < 24 * 60 && at(date, nudgeTime) > now) {
-      messages.push({
-        date, time: nudgeTime, title: nudgeTitle(date),
-        text: [`Première étape : ${evening}. Cinq minutes suffisent pour lancer la séance.`, closing('relance', date, humor, mood), 'Déjà fait ? Note-le dans Majorant, sinon je ne peux pas le savoir. 😉'].join('\n'),
-      })
-    }
+    // Le soir d'une épreuve, une seule relance : la journée a déjà été longue.
+    const nudges = i < STRONG_DAYS && coach.strong !== false && mood !== 'examen' ? STRONG_NUDGES : [NUDGE_MINUTES]
+    nudges.forEach((delay, rank) => {
+      const minutes = toMinutes(eveningTime) + delay
+      if (!coach.nudge || !evening || started || minutes >= 24 * 60 || at(date, toClock(minutes)).getTime() <= now.getTime() + quietMinutes * 60_000) return
+      messages.push({ date, time: toClock(minutes), title: nudgeTitle(date, rank), text: nudgeText(rank, evening, closing('relance', date, humor, mood)) })
+    })
 
     if (coach.review && at(date, coach.review) > now && (first || noted.attempts + noted.tasks > 0)) {
       const done = noted.attempts + noted.tasks > 0

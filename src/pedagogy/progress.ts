@@ -5,8 +5,9 @@
 import type { ISODate } from '../domain/dates'
 import type { Knowledge, Skill, Workspace } from '../domain/schema'
 import { triedOn, type Recommendation } from './choice'
+import { courseRole, isToLearn, isUsedWell, type CourseRole } from './course-role'
 import { correctionStep, openCycles } from './error-cycle'
-import { isProof, isRecallable, knowledgeState, MAX_LEVEL, skillMastery, SOLID_LEVEL, STAGE_RANK, type KnowledgeState, type SkillMastery } from './mastery'
+import { isProof, knowledgeState, MAX_LEVEL, skillMastery, SOLID_LEVEL, STAGE_RANK, type KnowledgeState, type SkillMastery } from './mastery'
 import { isCourseReady, pauseReason, skillSession } from './session'
 
 export interface SkillProgress {
@@ -16,12 +17,15 @@ export interface SkillProgress {
 export interface KnowledgeProgress {
   item: Knowledge
   state: KnowledgeState
+  role: CourseRole
+  /** Utilisé dans un exercice réussi seul : plus besoin de le réciter, sauf pour une khôlle. */
+  used: boolean
 }
 
 export interface ChapterProgress {
   knowledge: KnowledgeProgress[]
   skills: SkillProgress[]
-  /** Connaissances restituables, et parmi elles celles qui sont sues. */
+  /** Énoncés à savoir, et parmi eux ceux qui sont sus ou utilisés avec succès. */
   recallable: number
   known: number
   mastered: { skills: SkillProgress[]; knowledge: KnowledgeProgress[] }
@@ -32,10 +36,16 @@ export interface ChapterProgress {
 const stateOrder: Record<KnowledgeState, number> = { a_revoir: 0, non_verifiee: 1, a_confirmer: 2, sue: 3 }
 
 export function chapterProgress(ws: Workspace, chapterId: string, today: ISODate): ChapterProgress {
-  const knowledge = ws.knowledge.filter((k) => k.chapterId === chapterId).map((item) => ({ item, state: knowledgeState(item.id, ws.attempts) }))
-  const skills = ws.skills.filter((s) => s.chapterId === chapterId).map((skill) => ({ skill, mastery: skillMastery(skill.id, ws.attempts) }))
-  const recallable = knowledge.filter((k) => isRecallable(k.item))
-  const known = recallable.filter((k) => k.state === 'sue')
+  const own = ws.skills.filter((s) => s.chapterId === chapterId)
+  const knowledge = ws.knowledge
+    .filter((k) => k.chapterId === chapterId)
+    .map((item) => {
+      const role = courseRole(item, ws, today)
+      return { item, state: knowledgeState(item.id, ws.attempts), role, used: role !== 'kholle' && isUsedWell(item, own, ws.attempts) }
+    })
+  const skills = own.map((skill) => ({ skill, mastery: skillMastery(skill.id, ws.attempts) }))
+  const recallable = knowledge.filter((k) => isToLearn(k.item, ws, today))
+  const known = recallable.filter((k) => k.state === 'sue' || k.used)
   const progress = {
     knowledge,
     skills,
@@ -47,7 +57,7 @@ export function chapterProgress(ws: Workspace, chapterId: string, today: ISODate
       skills: skills
         .filter((s) => s.mastery.level < SOLID_LEVEL)
         .sort((a, b) => Number(b.mastery.failedStage !== null) - Number(a.mastery.failedStage !== null) || a.mastery.level - b.mastery.level),
-      knowledge: recallable.filter((k) => k.state !== 'sue').sort((a, b) => stateOrder[a.state] - stateOrder[b.state]),
+      knowledge: recallable.filter((k) => k.state !== 'sue' && !k.used).sort((a, b) => Number(b.role === 'kholle') - Number(a.role === 'kholle') || stateOrder[a.state] - stateOrder[b.state]),
     },
   }
   return { ...progress, next: recommend(ws, chapterId, today, progress) }
@@ -61,9 +71,11 @@ function recommend(ws: Workspace, chapterId: string, today: ISODate, progress: O
   const correction = correctionStep(openCycles(ws, progress.skills.map((s) => s.skill.id), today).filter((c) => c.due))
   if (correction) return correction
 
-  // 2. Le cours : au moins la moitié restituée une fois avant d'enchaîner les exercices.
+  // 2. Le cours : chaque compétence vérifie le sien au début de sa séance. Sans ce lien, la moitié du
+  //    chapitre doit être restituée une fois avant d'enchaîner les exercices.
+  const isLinked = progress.skills.some((s) => s.skill.knowledgeIds.length > 0)
   const unverified = progress.toWork.knowledge.filter((k) => k.state !== 'a_confirmer')
-  if (!isCourseReady(progress.recallable - unverified.length, progress.recallable, false)) {
+  if (!isLinked && !isCourseReady(progress.recallable - unverified.length, progress.recallable)) {
     const first = unverified[0]!
     return {
       type: 'connaissance',

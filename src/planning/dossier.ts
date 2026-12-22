@@ -8,6 +8,7 @@ import type { Workspace } from '../domain/schema'
 import { errorState } from '../pedagogy/error-cycle'
 import { earnedBadges, longestRun, notedDays, streak, weeklyChallenge, weekRecap, type ChallengeId, type MascotMemory, type MascotPrefs } from '../pedagogy/mascot'
 import { chapterMastery, MAX_LEVEL, skillMastery } from '../pedagogy/mastery'
+import { balanceAdvice, balanceOf } from './balance'
 import { buildDayPlan } from './engine'
 import { slotsOn } from './timetable'
 
@@ -34,6 +35,7 @@ export function buildDossier(ws: Workspace, now: Date, today: ISODate, tone?: Re
   const day = (date: ISODate) =>
     slotsOn(date, ws.slots, ws.settings.weekAReference).map((s) => ({ debut: s.start, fin: s.end, quoi: s.title || slotKindLabels[s.kind], type: slotKindLabels[s.kind], matiere: subjectName(s.subjectId) }))
   const tomorrow = addDays(today, 1)
+  const balance = balanceOf(ws, today)
   return {
     note: 'Faits notés dans Majorant. Une séance ou un exercice non noté n’y figure pas : l’absence de données ne prouve pas l’absence de travail. Les niveaux viennent des essais notés, jamais d’une auto-évaluation.',
     aujourdhui: today,
@@ -55,7 +57,8 @@ export function buildDossier(ws: Workspace, now: Date, today: ISODate, tone?: Re
     echeances: ws.deadlines
       .filter((d) => d.date >= today && d.date <= addDays(today, DEADLINE_DAYS))
       .sort((a, b) => a.date.localeCompare(b.date))
-      .map((d) => ({ date: d.date, heure: d.time, quoi: d.title, type: deadlineKindLabels[d.kind], matiere: subjectName(d.subjectId), chapitres: d.chapterIds.map(chapterTitle).filter(Boolean) })),
+      .map((d) => ({ date: d.date, heure: d.time, quoi: d.title, type: deadlineKindLabels[d.kind], matiere: subjectName(d.subjectId), chapitres: d.chapterIds.map(chapterTitle).filter(Boolean), ...(d.knowledgeIds?.length ? { questions_de_cours: ws.knowledge.filter((k) => d.knowledgeIds!.includes(k.id)).map((k) => k.title) } : {}) })),
+    equilibre_sur_7_jours: balance.share === null ? null : { cours: `${Math.round(balance.share * 100)} %`, vise: `${Math.round(balance.target * 100)} %`, avis: balanceAdvice[balance.state] },
     taches_ouvertes: ws.tasks
       .filter((t) => t.completedAt === null)
       .map((t) => ({ quoi: t.title, type: taskKindLabels[t.kind], pour_le: t.dueDate, prevue_le: t.plannedFor, minutes: t.estimatedMinutes, matiere: subjectName(t.subjectId) })),

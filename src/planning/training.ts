@@ -7,23 +7,30 @@
  *    devenir solide avant l'échéance, à un rythme calculé ;
  * 3. espacement : une compétence ne revient pas deux fois le même jour ;
  * 4. alternance : les chapitres se mélangent au lieu de se suivre.
+ *
+ * Tout savoir par cœur est impossible : seuls se récitent le programme de khôlle et les énoncés
+ * qu'aucun exercice réussi n'a encore utilisés (voir pedagogy/course-role.ts).
  */
 import { addDays, daysBetween, formatDueDate, type ISODate } from '../domain/dates'
-import type { AttemptStage, Chapter, Deadline, Knowledge, Skill, Workspace } from '../domain/schema'
+import type { Chapter, Deadline, Knowledge, Skill, Workspace } from '../domain/schema'
 import type { Recommendation } from '../pedagogy/choice'
-import { attemptsForSkill, attemptsOn, isProof, isRecallable, knowledgeState, skillMastery, SOLID_LEVEL } from '../pedagogy/mastery'
+import { isToLearn, isUsedWell, kholleOf } from '../pedagogy/course-role'
+import { RECALL_MINUTES, STAGE_MINUTES } from '../pedagogy/durations'
+import { attemptsForSkill, attemptsOn, isProof, knowledgeState, skillMastery, SOLID_LEVEL } from '../pedagogy/mastery'
 import { practiceMethod, RECALL_METHOD } from '../pedagogy/method'
 import { chapterProgress } from '../pedagogy/progress'
-import { courseOf, nextExercise, skillSession } from '../pedagogy/session'
+import { courseOf, missingCourse, nextExercise, skillSession, unknownCourse } from '../pedagogy/session'
 import { INTERVALS } from '../pedagogy/spaced-repetition'
+import { balanceOf, KHOLLE_SOON_DAYS, type Balance } from './balance'
 import type { WorkItem } from './engine'
 
-/** Durée d'un exercice sans durée visée, selon l'étape. */
-const STAGE_MINUTES: Record<AttemptStage, number> = { theorie: 10, comprehension: 10, application: 15, intermediaire: 25, difficile: 40, transversal: 45 }
-/** Temps pour réciter par écrit, puis comparer. */
-const RECALL_MINUTES: Record<Knowledge['kind'], number> = { notion: 2, definition: 2, theoreme: 3, methode: 4, demonstration: 8, erreur_classique: 1 }
 /** Au-delà, réciter fatigue plus qu'il n'apprend. */
 const RECALL_BLOCK_MINUTES = 20
+/** Les trois jours avant une khôlle, ses questions de cours prennent plus de place. */
+const KHOLLE_BLOCK_MINUTES = 30
+const KHOLLE_BONUS = 25
+/** Correction de trajectoire quand la semaine penche trop d'un côté. */
+const BALANCE_SHIFT: Record<Balance['state'], number> = { equilibre: 0, inconnu: 0, trop_de_cours: -20, trop_d_exercices: 8 }
 /** Durée visée pour rendre solide un chapitre sans évaluation annoncée. */
 const DEFAULT_DAYS = 10
 const MAX_PER_CHAPTER = 5
@@ -181,11 +188,12 @@ export function trainingOf(ws: Workspace, today: ISODate, importance: (subjectId
     const { next } = skillSession(own, skill, today)
     if (!next || next.type === 'a_ajouter' || (next.error?.nextReviewOn && next.error.nextReviewOn <= today)) return null
     if (next.type === 'exercice') return { minutes: activityMinutes(next), method: practiceMethod(next.exercise.stage) }
-    const { items: course, linked } = courseOf(own, skill)
+    const { items: course, linked } = courseOf(own, skill, today)
     // Le cours de tout un chapitre passe par le bloc de récitation, pas par chaque compétence.
     if (!linked) return null
     const exercise = nextExercise(own, skill, today)
-    const unknown = course.filter((k) => ['a_revoir', 'non_verifiee'].includes(knowledgeState(k.id, ws.attempts)))
+    const missing = unknownCourse(own, skill, course)
+    const unknown = missing.slice(0, missingCourse(course.length - missing.length, course.length))
     for (const k of unknown) covered.add(k.id)
     return { minutes: unknown.reduce((sum, k) => sum + RECALL_MINUTES[k.kind], 0) + (exercise ? activityMinutes(exercise) : 0), method: practiceMethod('theorie') }
   }
@@ -202,22 +210,35 @@ export function trainingOf(ws: Workspace, today: ISODate, importance: (subjectId
     }]
   }
 
-  /** D'abord ce qui risque d'être oublié, puis le cours jamais vérifié ; les chapitres alternent. */
+  /** Khôlle : chaque question revient tous les jours jusqu'à être sue. */
+  function dueOn(item: Knowledge, kholle: Deadline | undefined): ISODate | null {
+    const last = attemptsOn(item.id, ws.attempts).at(-1)
+    if (kholle && last && knowledgeState(item.id, ws.attempts) !== 'sue') return addDays(last.date, 1)
+    return recallDueOn(item.id, ws)
+  }
+
+  /** La khôlle d'abord, puis ce qui risque d'être oublié, puis le cours jamais vérifié ; les chapitres alternent. */
   function recallBlock(): Knowledge[] {
     const active = new Map(started.map((c) => [c.id, c]))
     const candidates = ws.knowledge
-      .filter((k) => active.has(k.chapterId) && isRecallable(k) && !covered.has(k.id))
-      .map((item) => ({ item, due: recallDueOn(item.id, ws), exam: examOf(ws, item.chapterId, today) !== undefined }))
+      // Une question cochée pour une khôlle compte même si son chapitre est encore « à venir ».
+      .filter((k) => (active.has(k.chapterId) || kholleOf(k, ws, today)?.knowledgeIds?.length) && isToLearn(k, ws, today) && !covered.has(k.id))
+      .map((item) => {
+        const kholle = kholleOf(item, ws, today)
+        return { item, kholle, due: dueOn(item, kholle), exam: examOf(ws, item.chapterId, today) !== undefined }
+      })
       .filter((k) => k.due === null || k.due <= today)
-      .sort((a, b) => Number(b.exam) - Number(a.exam) || Number(a.due === null) - Number(b.due === null) || (a.due ?? '').localeCompare(b.due ?? ''))
+      .sort((a, b) => (a.kholle?.date ?? '9').localeCompare(b.kholle?.date ?? '9') || Number(b.exam) - Number(a.exam) || Number(a.due === null) - Number(b.due === null) || (a.due ?? '').localeCompare(b.due ?? ''))
     // Le cours d'un chapitre se récite au fil des compétences qui l'utilisent ; ici, seulement ce qu'aucune n'utilise.
     const linked = new Set(ws.skills.flatMap((s) => s.knowledgeIds))
-    const useful = candidates.filter((k) => k.due !== null || !linked.has(k.item.id)).map((k) => k.item)
+    // Un énoncé déjà utilisé dans un exercice réussi ne se récite plus, sauf pour une khôlle.
+    const useful = candidates.filter((k) => k.kholle || ((k.due !== null || !linked.has(k.item.id)) && !isUsedWell(k.item, skillsOf.get(k.item.chapterId) ?? [], ws.attempts)))
+    const budget = useful.some((k) => k.kholle && daysBetween(today, k.kholle.date) <= KHOLLE_SOON_DAYS) ? KHOLLE_BLOCK_MINUTES : RECALL_BLOCK_MINUTES
     const chosen: Knowledge[] = []
     // Ce qui est déjà récité aujourd'hui compte : le bloc se vide, il ne se remplit pas à nouveau.
     let minutes = ws.knowledge.reduce((sum, k) => (attemptsOn(k.id, ws.attempts).at(-1)?.date === today ? sum + RECALL_MINUTES[k.kind] : sum), 0)
-    for (const item of useful) {
-      if (minutes + RECALL_MINUTES[item.kind] > RECALL_BLOCK_MINUTES) continue
+    for (const { item } of useful) {
+      if (minutes + RECALL_MINUTES[item.kind] > budget) continue
       chosen.push(item)
       minutes += RECALL_MINUTES[item.kind]
     }
@@ -225,16 +246,19 @@ export function trainingOf(ws: Workspace, today: ISODate, importance: (subjectId
   }
 
   function recallItem(recalled: Knowledge[]): WorkItem {
-    const chapters = [...new Set(recalled.map((k) => k.chapterId))].map((id) => started.find((c) => c.id === id)!)
+    const chapters = [...new Set(recalled.map((k) => k.chapterId))].map((id) => ws.chapters.find((c) => c.id === id)!)
     const exam = chapters.map((c) => examOf(ws, c.id, today)).find((d) => d !== undefined)
+    const kholle = recalled.map((k) => kholleOf(k, ws, today)).filter((d) => d !== undefined).sort((a, b) => a.date.localeCompare(b.date))[0]
+    const soon = kholle && daysBetween(today, kholle.date) <= KHOLLE_SOON_DAYS
+    const event = kholle ?? exam
     const [only] = chapters
     const count = recalled.length > 1 ? `${recalled.length} points de cours` : recalled[0]!.title
     return {
       key: 'recall', source: 'recall', refId: '', method: RECALL_METHOD, title: `Réciter : ${count}`,
       subjectId: chapters.every((c) => c.subjectId === only!.subjectId) ? only!.subjectId : null,
       minutes: recalled.reduce((sum, k) => sum + RECALL_MINUTES[k.kind], 0),
-      score: 43 + (exam ? 15 : 0),
-      reason: exam ? `Au programme : ${exam.title}, ${formatDueDate(exam.date, today).toLowerCase()}` : chapters.length > 1 ? `${chapters.length} chapitres mélangés, sans support` : `${only!.title}, sans support`,
+      score: 43 + (soon ? KHOLLE_BONUS : exam ? 15 : 0) + (soon ? 0 : BALANCE_SHIFT[balanceOf(ws, today).state]),
+      reason: event ? `Au programme : ${event.title}, ${formatDueDate(event.date, today).toLowerCase()}` : chapters.length > 1 ? `${chapters.length} chapitres mélangés, sans support` : `${only!.title}, sans support`,
       dueDate: null, inProgress: false, mandatory: false,
     }
   }

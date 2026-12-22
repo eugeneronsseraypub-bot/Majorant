@@ -22,7 +22,10 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
       const open = windows.find((client) => client.url.startsWith(self.registration.scope))
-      return open ? open.focus() : self.clients.openWindow(self.registration.scope)
+      // L'application choisit où aller : le départ en cinq minutes le soir, l'accueil sinon.
+      if (!open) return self.clients.openWindow(self.registration.scope + '#/notification')
+      open.postMessage('notification')
+      return open.focus()
     }),
   )
 })

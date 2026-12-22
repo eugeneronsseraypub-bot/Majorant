@@ -7,6 +7,7 @@ import { formatShortDate, type ISODate } from '../domain/dates'
 import { stageLabels } from '../domain/labels'
 import { exerciseStages, type Attempt, type AttemptStage, type Exercise, type Knowledge, type Skill, type Workspace } from '../domain/schema'
 import { fits, pick, triedOn, type Recommendation } from './choice'
+import { isToLearn, isUsedWell } from './course-role'
 import { correctionStep, openCycles, type ErrorCycle } from './error-cycle'
 import { attemptsForSkill, attemptsOn, isProof, isRecallable, knowledgeState, MAX_LEVEL, skillMastery, STAGE_RANK, type SkillMastery } from './mastery'
 
@@ -34,32 +35,42 @@ export interface SkillSession {
   next: Recommendation | null
 }
 
-/** Cours utile à la compétence : les points choisis, sinon tout le chapitre. */
-export function courseOf(ws: Workspace, skill: Skill): { items: Knowledge[]; linked: boolean } {
+/**
+ * Cours utile à la compétence : les points choisis, sinon tout le chapitre. `items` se récitent ;
+ * `open` se consultent cours ouvert (méthodes, démonstrations hors khôlle).
+ */
+export function courseOf(ws: Workspace, skill: Skill, today: ISODate): { items: Knowledge[]; open: Knowledge[]; linked: boolean } {
   const recallable = ws.knowledge.filter(isRecallable)
   const chosen = recallable.filter((k) => skill.knowledgeIds.includes(k.id))
-  if (chosen.length > 0) return { items: chosen, linked: true }
-  return { items: recallable.filter((k) => k.chapterId === skill.chapterId), linked: false }
+  const course = chosen.length > 0 ? chosen : recallable.filter((k) => k.chapterId === skill.chapterId)
+  return { items: course.filter((k) => isToLearn(k, ws, today)), open: course.filter((k) => !isToLearn(k, ws, today)), linked: chosen.length > 0 }
 }
 
-/** Les points choisis doivent tous être restitués ; pour un chapitre entier, la moitié suffit pour s'exercer. */
-export const isCourseReady = (known: number, total: number, linked: boolean) => (linked ? known === total : (total - known) * 2 <= total)
+/** La moitié des énoncés utiles suffit pour s'exercer : l'exercice montrera ceux qui manquent. */
+export const isCourseReady = (known: number, total: number) => (total - known) * 2 <= total
+/** Énoncés à réciter avant de pouvoir s'exercer. */
+export const missingCourse = (known: number, total: number) => Math.max(0, Math.ceil(total / 2) - known)
 
-function theoryStep(ws: Workspace, skill: Skill): { step: SessionStep; next: Knowledge | null } {
-  const { items, linked } = courseOf(ws, skill)
-  if (items.length === 0) return { step: { stage: 'theorie', state: 'absente', detail: 'Aucun point de cours enregistré' }, next: null }
-  const states = items.map((item) => ({ item, state: knowledgeState(item.id, ws.attempts) }))
-  const missed = states.filter((s) => s.state === 'a_revoir')
-  const unknown = [...missed, ...states.filter((s) => s.state === 'non_verifiee')]
+/** Énoncés pas encore restitués, ratés d'abord. Un exercice réussi seul dispense de les réciter. */
+export function unknownCourse(ws: Workspace, skill: Skill, items: Knowledge[]): Knowledge[] {
+  const states = items.filter((k) => !isUsedWell(k, [skill], ws.attempts)).map((item) => ({ item, state: knowledgeState(item.id, ws.attempts) }))
+  return [...states.filter((s) => s.state === 'a_revoir'), ...states.filter((s) => s.state === 'non_verifiee')].map((s) => s.item)
+}
+
+function theoryStep(ws: Workspace, skill: Skill, today: ISODate): { step: SessionStep; next: Knowledge | null } {
+  const { items, open, linked } = courseOf(ws, skill, today)
+  if (items.length === 0) return { step: { stage: 'theorie', state: 'absente', detail: open.length > 0 ? 'Rien à réciter : garde ton cours ouvert' : 'Aucun point de cours enregistré' }, next: null }
+  const unknown = unknownCourse(ws, skill, items)
+  const missed = unknown.filter((k) => knowledgeState(k.id, ws.attempts) === 'a_revoir')
   const known = items.length - unknown.length
-  const ready = isCourseReady(known, items.length, linked)
+  const ready = isCourseReady(known, items.length)
   return {
     step: {
       stage: 'theorie',
       state: ready ? 'validee' : missed.length > 0 ? 'a_reprendre' : 'a_faire',
       detail: `${known} sur ${items.length} ${known > 1 ? 'restitués' : 'restitué'}${linked ? '' : ' dans le chapitre'}`,
     },
-    next: ready ? null : unknown[0]!.item,
+    next: ready ? null : unknown[0]!,
   }
 }
 
@@ -115,10 +126,10 @@ export function nextExercise(ws: Workspace, skill: Skill, today: ISODate, master
 
 export function skillSession(ws: Workspace, skill: Skill, today: ISODate): SkillSession {
   const mastery = skillMastery(skill.id, ws.attempts)
-  const theory = theoryStep(ws, skill)
+  const theory = theoryStep(ws, skill, today)
   const steps = [theory.step, ...exerciseStages.map((stage) => exerciseStep(ws, skill, mastery.attempts, stage))]
   const errors = openCycles(ws, [skill.id], today)
-  const course = new Set(courseOf(ws, skill).items.map((k) => k.id))
+  const course = new Set(courseOf(ws, skill, today).items.map((k) => k.id))
   const pause = pauseReason(skill.id, ws.attempts, today)
 
   const recall = (item: Knowledge, reason: string): Recommendation => ({ type: 'connaissance', item, reason })

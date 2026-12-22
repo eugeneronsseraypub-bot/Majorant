@@ -1,6 +1,7 @@
 /** Jarvis dans l'application : envoi du dossier, souvenirs. */
 import { ClipboardCheck, Timer, Zap } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { launchedOn, useLaunches } from '../data/launch-store'
 import { loadMemory, rateTone, resetJarvis, saveMemory, savePrefs, useMascotPrefs } from '../data/jarvis-store'
 import { accessoriesOf, acknowledge, earnedBadges, mascotReaction, type MascotPrefs, type Place, type Reaction } from '../pedagogy/mascot'
 import { Mascot } from './components/Mascot'
@@ -46,8 +47,9 @@ const REFRESH_MOOD_MS = 5 * 60_000
  * Elle reste affichée jusqu'au prochain changement ; la mémoire retient aussitôt ce qui a été fêté.
  */
 export function useMascot(place: Place) {
-  const { ws } = useWorkspace()
+  const { ws, today } = useWorkspace()
   const prefs = useMascotPrefs()
+  const launched = launchedOn(today, useLaunches())
   const sessionStart = useRelayLink()?.reminder?.time ?? null
   const [tick, setTick] = useState(0)
   useEffect(() => {
@@ -55,7 +57,7 @@ export function useMascot(place: Place) {
     return () => clearInterval(timer)
   }, [])
   // tick : l'heure change la réaction (matin, séance, soirée).
-  const reaction = useMemo<Reaction>(() => mascotReaction({ ws, now: new Date(), memory: loadMemory(), prefs, place, sessionStart }), [ws, prefs, place, sessionStart, tick]) // eslint-disable-line react-hooks/exhaustive-deps
+  const reaction = useMemo<Reaction>(() => mascotReaction({ ws, now: new Date(), memory: loadMemory(), prefs, place, sessionStart, launched }), [ws, prefs, place, sessionStart, launched, tick]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => saveMemory(acknowledge(loadMemory(), ws, reaction, new Date())), [reaction]) // eslint-disable-line react-hooks/exhaustive-deps
   const accessories = useMemo(() => accessoriesOf(earnedBadges(ws)), [ws])
   return { reaction, accessories, prefs }
@@ -75,6 +77,7 @@ export function JarvisHeader() {
   const first = queue[0]
   const short = queue.find((i) => i.minutes <= SHORT_MINUTES && i !== first)
   const { reaction, accessories, prefs } = useMascot('jarvis')
+  const cold = !launchedOn(today, useLaunches()) && plan.doneMinutes === 0
   const [rated, setRated] = useState<string | null>(null)
   const exams = ws.deadlines.filter((d) => d.date >= today && daysBetween(today, d.date) <= SOON_DAYS && d.kind !== 'autre' && !reaction.line?.includes(d.title))
   const facts = [
@@ -106,9 +109,9 @@ export function JarvisHeader() {
       </section>
       <section aria-label="Tout de suite" className="mb-6">
         {first && (
-          <Button variant="primary" className={`${bigButton} px-5`} onClick={() => mission.start(first)}>
+          <Button variant="primary" className={`${bigButton} px-5`} onClick={() => (cold ? mission.launch(first) : mission.start(first))}>
             <span className="min-w-0">
-              <span className="block">Lancer ma mission</span>
+              <span className="block">{cold ? 'Je m’y mets : 5 minutes' : 'Lancer ma mission'}</span>
               <span className="block truncate text-sm font-normal">{first.title}, {formatMinutes(first.minutes)}</span>
             </span>
             <Zap size={19} fill="currentColor" aria-hidden className="shrink-0" />
