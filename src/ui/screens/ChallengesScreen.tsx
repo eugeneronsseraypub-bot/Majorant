@@ -11,17 +11,17 @@ import { progressLinks } from './SubjectScreens'
 
 /** Une forme et une teinte par récompense ; grise tant qu'elle n'est pas gagnée. */
 const badgeLooks: Record<string, [LucideIcon, string]> = {
-  'premier-essai': [Sparkles, '#8f7bff, #5b46ec'],
-  'regulier-5': [Flame, '#ffa04d, #d1491f'],
-  'regulier-14': [CalendarCheck, '#57b6ff, #2565d8'],
-  'difficile-seul': [Glasses, '#d38bff, #8335c9'],
+  'premier-essai': [Sparkles, '#ff9d70, #cf4a1e'],
+  'regulier-5': [Flame, '#ff8573, #b32436'],
+  'regulier-14': [CalendarCheck, '#6fb9bd, #1f666f'],
+  'difficile-seul': [Glasses, '#e08bb0, #8a2c5a'],
   'premiere-maitrisee': [Star, '#ffcf5c, #c97a0a'],
-  'erreur-vaincue': [ShieldCheck, '#4fd9b0, #0d7f63'],
+  'erreur-vaincue': [ShieldCheck, '#a3cf6e, #4a7527'],
   'chapitre-solide': [Trophy, '#ffc04d, #b9630c'],
 }
 
 function BadgeIcon({ id, earned }: { id: string; earned: boolean }) {
-  const [Icon, colors] = badgeLooks[id] ?? [Star, '#8f7bff, #5b46ec']
+  const [Icon, colors] = badgeLooks[id] ?? [Star, '#ff9d70, #cf4a1e']
   return (
     <span aria-hidden className={`grid size-10 shrink-0 place-items-center rounded-full ${earned ? 'text-white' : 'bg-sunken text-muted/70'}`} style={earned ? { background: `linear-gradient(160deg, ${colors})` } : undefined}>
       <Icon size={20} />

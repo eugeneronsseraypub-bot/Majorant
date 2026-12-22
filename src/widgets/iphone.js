@@ -9,10 +9,13 @@
 const ADDRESS = '__ADRESSE__'
 const TOKEN = '__JETON__'
 
-const GROUND = new Color('#0B3B2F')
-const INK = new Color('#FFFFFF')
-const SOFT = new Color('#B8F0DC')
-const mint = (opacity) => new Color('#B8F0DC', opacity)
+// Palette « Terre cuite » de Majorant : corail pour ce qui approche, sauge pour ce qui est acquis.
+const GROUND = new Color('#1A0F0C')
+const INK = new Color('#FFF3EA')
+const SOFT = new Color('#F3CDBB')
+const CORAL = new Color('#FFA57F')
+const SAGE = new Color('#B4E08A')
+const cream = (opacity) => new Color('#FFE5D3', opacity)
 
 const PADDING = 16
 const REFRESH_MINUTES = 30
@@ -89,17 +92,82 @@ function column(parent, spacing = 0) {
   return stack
 }
 /** Ligne de titre sur toute la largeur, avec une précision à droite. */
-function heading(parent, title, aside) {
-  const line = row(parent)
+function heading(parent, title, aside, jarvis = false) {
+  const line = row(parent, 6)
+  if (jarvis) drawJarvis(line, 25)
   text(line, title, semi(13), SOFT)
   line.addSpacer()
-  if (aside) text(line, aside, plain(12), mint(0.8))
+  if (aside) text(line, aside, plain(12), cream(0.85))
 }
-function bar(parent, share, width, height = 6) {
+const mainHeading = (parent, title, aside) => heading(parent, title, aside, true)
+
+/** Remplit une forme : ['M', x, y], ['L', x, y] ou ['C', x1, y1, x2, y2, x, y], à l’échelle `k` depuis (left, top). */
+function fillShape(draw, color, steps, k = 1, left = 0, top = 0) {
+  const at = (x, y) => new Point((x - left) * k, (y - top) * k)
+  const path = new Path()
+  for (const [kind, ...n] of steps) {
+    if (kind === 'M') path.move(at(n[0], n[1]))
+    else if (kind === 'L') path.addLine(at(n[0], n[1]))
+    else path.addCurve(at(n[4], n[5]), at(n[0], n[1]), at(n[2], n[3]))
+  }
+  path.closeSubpath()
+  draw.addPath(path)
+  draw.setFillColor(color)
+  draw.fillPath()
+}
+function canvas(width, height, opaque) {
   const draw = new DrawContext()
   draw.size = new Size(width, height)
-  draw.opaque = false
+  draw.opaque = opaque
   draw.respectScreenScale = true
+  return draw
+}
+
+/** Le casque de Jarvis, comme dans l’onglet de Majorant. */
+function drawJarvis(parent, width) {
+  const k = width / 158
+  const height = k * 105
+  const draw = canvas(width, height, false)
+  const oval = (color, x, y, rx, ry) => {
+    draw.setFillColor(color)
+    draw.fillEllipse(new Rect((x - rx - 41) * k, (y - ry - 32) * k, 2 * rx * k, 2 * ry * k))
+  }
+  oval(new Color('#C4694D'), 54, 86, 13, 22)
+  oval(new Color('#C4694D'), 186, 86, 13, 22)
+  fillShape(draw, new Color('#FFF1E8'), [['M', 120, 32], ['C', 163, 32, 185, 52, 185, 87], ['C', 185, 121, 163, 137, 120, 137], ['C', 77, 137, 55, 121, 55, 87], ['C', 55, 52, 77, 32, 120, 32]], k, 41, 32)
+  fillShape(draw, new Color('#26110C'), [['M', 120, 50], ['C', 154, 50, 171, 62, 171, 87], ['C', 171, 112, 154, 122, 120, 122], ['C', 86, 122, 69, 112, 69, 87], ['C', 69, 62, 86, 50, 120, 50]], k, 41, 32)
+  oval(new Color('#FFC685'), 99, 86, 9, 13)
+  oval(new Color('#FFC685'), 141, 86, 9, 13)
+  const image = parent.addImage(draw.getImage())
+  image.imageSize = new Size(width, height)
+}
+
+/** Fond : le soir sur les montagnes. Les crêtes restent sombres, le texte se lit partout. */
+function backdrop(family) {
+  const [width, height] = family === 'small' ? [158, 158] : family === 'medium' ? [338, 158] : [338, 354]
+  const draw = canvas(width, height, true)
+  const top = [26, 15, 12]
+  const bottom = [156, 66, 41]
+  const bands = height / 2
+  for (let i = 0; i < bands; i++) {
+    const t = (i / (bands - 1)) ** 1.4
+    draw.setFillColor(new Color('#' + top.map((from, c) => Math.round(from + (bottom[c] - from) * t).toString(16).padStart(2, '0')).join('')))
+    // Chaque bande descend jusqu’en bas : aucune couture entre deux.
+    draw.fillRect(new Rect(0, (height * i) / bands, width, height))
+  }
+  // Étoiles, en haut à droite : jamais sous un grand chiffre.
+  draw.setFillColor(cream(0.5))
+  for (const [x, y, r] of [[0.58, 9, 0.8], [0.71, 26, 1], [0.86, 8, 0.7], [0.95, 38, 0.9], [0.8, 48, 0.7]]) draw.fillEllipse(new Rect(width * x - r, y - r, 2 * r, 2 * r))
+  const ridge = (color, points) => fillShape(draw, new Color(color), [['M', 0, height], ...points.map(([x, up]) => ['L', width * x, height - up]), ['L', width, height]])
+  const hill = (color, a, b, c) =>
+    fillShape(draw, new Color(color), [['M', 0, height], ['L', 0, height - a], ['C', width * 0.2, height - a - 14, width * 0.35, height - b, width * 0.5, height - b], ['C', width * 0.7, height - b, width * 0.8, height - c - 12, width, height - c], ['L', width, height]])
+  ridge('#6E2B1C', [[0, 34], [0.12, 54], [0.22, 40], [0.38, 70], [0.52, 44], [0.64, 60], [0.78, 38], [0.9, 58], [1, 42]])
+  hill('#451B14', 30, 26, 34)
+  hill('#2A120E', 12, 18, 14)
+  return draw.getImage()
+}
+function bar(parent, share, width, height = 6) {
+  const draw = canvas(width, height, false)
   const strip = (length, color) => {
     const path = new Path()
     path.addRoundedRect(new Rect(0, 0, length, height), height / 2, height / 2)
@@ -107,8 +175,8 @@ function bar(parent, share, width, height = 6) {
     draw.setFillColor(color)
     draw.fillPath()
   }
-  strip(width, mint(0.22))
-  if (share > 0) strip(Math.max(height, width * Math.min(1, share)), SOFT)
+  strip(width, cream(0.2))
+  if (share > 0) strip(Math.max(height, width * Math.min(1, share)), SAGE)
   const image = parent.addImage(draw.getImage())
   image.imageSize = new Size(width, height)
 }
@@ -128,7 +196,7 @@ const when = (e) => [fullDay(e.day), hour(e.heure)].filter(Boolean).join(', ')
 function nextExam(parent, exam, size, lines) {
   const left = exam.day - today
   // « Aujourd’hui » est trois fois plus long que « J−3 ».
-  text(parent, daysLeft(left), bold(left === 0 ? size * 0.6 : left === 1 ? size * 0.75 : size))
+  text(parent, daysLeft(left), bold(left === 0 ? size * 0.6 : left === 1 ? size * 0.75 : size), CORAL)
   parent.addSpacer(4)
   text(parent, exam.quoi, semi(15), INK, lines)
   parent.addSpacer(2)
@@ -138,9 +206,9 @@ function examRow(parent, exam) {
   const line = row(parent, 10)
   const badge = row(line)
   badge.size = new Size(42, 24)
-  badge.backgroundColor = mint(0.16)
+  badge.backgroundColor = new Color('#FFA57F', 0.2)
   badge.cornerRadius = 7
-  text(badge, exam.day === today ? 'Auj.' : exam.day === today + 1 ? 'Dem.' : `J−${exam.day - today}`, semi(13), SOFT)
+  text(badge, exam.day === today ? 'Auj.' : exam.day === today + 1 ? 'Dem.' : `J−${exam.day - today}`, semi(13), new Color('#FFC4A6'))
   const words = column(line)
   text(words, exam.quoi, semi(13))
   text(words, when(exam), plain(12), SOFT)
@@ -160,9 +228,9 @@ function twoWeeks(parent, exams) {
       text(line, value, font, color)
       line.addSpacer()
     }
-    centered('LMMJVSD'[weekday(today + i)], plain(10), mint(0.7))
-    centered(parts(today + i).getUTCDate(), busy ? bold(13) : plain(13), busy ? INK : mint(0.7))
-    centered('●', plain(7), busy ? SOFT : mint(0))
+    centered('LMMJVSD'[weekday(today + i)], plain(10), cream(0.75))
+    centered(parts(today + i).getUTCDate(), busy ? bold(13) : plain(13), busy ? INK : cream(0.75))
+    centered('●', plain(7), busy ? CORAL : cream(0))
   }
 }
 
@@ -170,7 +238,7 @@ const exams = {
   home(widget, data, family) {
     const list = upcoming(data)
     if (list.length === 0) {
-      heading(widget, 'Épreuves')
+      mainHeading(widget, 'Épreuves')
       widget.addSpacer()
       text(widget, 'Rien de prévu', bold(20), INK, 2)
       widget.addSpacer(4)
@@ -179,7 +247,7 @@ const exams = {
       return
     }
     if (family === 'small') {
-      heading(widget, list[0].type === 'Autre' ? 'Échéance' : list[0].type)
+      mainHeading(widget, list[0].type === 'Autre' ? 'Échéance' : list[0].type)
       widget.addSpacer()
       nextExam(widget, list[0], 34, 2)
     } else if (family === 'medium') {
@@ -187,8 +255,8 @@ const exams = {
       body.topAlignContent()
       const left = column(body)
       left.size = new Size(114, 0)
-      heading(left, 'Prochaine')
-      left.addSpacer()
+      mainHeading(left, 'Prochaine')
+      left.addSpacer(9)
       nextExam(left, list[0], 34, 2)
       const right = column(body, 8)
       heading(right, 'Ensuite')
@@ -196,7 +264,7 @@ const exams = {
       if (list.length === 1) text(right, 'Rien d’autre de prévu.', plain(13), SOFT, 2)
       right.addSpacer()
     } else {
-      heading(widget, 'Prochaine épreuve', asOf(data))
+      mainHeading(widget, 'Prochaine épreuve', asOf(data))
       widget.addSpacer(8)
       nextExam(widget, list[0], 40, 1)
       widget.addSpacer(14)
@@ -233,10 +301,7 @@ function calendar(parent, data, weeks, cell, gap) {
   const noted = new Set(data.regularite.jours_notes.map(dayNumber))
   const monday = today - weekday(today)
   const size = (count) => count * (cell + gap) - gap
-  const draw = new DrawContext()
-  draw.size = new Size(size(weeks), size(7))
-  draw.opaque = false
-  draw.respectScreenScale = true
+  const draw = canvas(size(weeks), size(7), false)
   for (let w = 0; w < weeks; w++) {
     for (let d = 0; d < 7; d++) {
       const state = mark(data, noted, monday - 7 * (weeks - 1 - w) + d)
@@ -244,7 +309,7 @@ function calendar(parent, data, weeks, cell, gap) {
       const path = new Path()
       path.addRoundedRect(new Rect(w * (cell + gap), d * (cell + gap), cell, cell), 3, 3)
       draw.addPath(path)
-      draw.setFillColor(state ? SOFT : mint(0.18))
+      draw.setFillColor(state ? SAGE : cream(0.16))
       draw.fillPath()
     }
   }
@@ -265,8 +330,8 @@ function lastSevenDays(parent, data, size) {
     if (day > today - 6) line.addSpacer()
     const state = mark(data, noted, day)
     const cell = column(line, 2)
-    text(cell, state === null ? '·' : state ? '●' : '○', plain(size), state === 0 ? mint(0.6) : SOFT)
-    text(cell, 'LMMJVSD'[weekday(day)], plain(size - 3), mint(0.8))
+    text(cell, state === null ? '·' : state ? '●' : '○', plain(size), state === 0 ? cream(0.65) : state ? SAGE : SOFT)
+    text(cell, 'LMMJVSD'[weekday(day)], plain(size - 3), cream(0.85))
   }
 }
 
@@ -274,7 +339,7 @@ const regularity = {
   home(widget, data, family) {
     const [count, words] = rhythm(data)
     if (family === 'small') {
-      heading(widget, 'Régularité', asOf(data))
+      mainHeading(widget, 'Régularité', asOf(data))
       widget.addSpacer()
       text(widget, count, bold(40))
       text(widget, words, semi(14))
@@ -283,7 +348,7 @@ const regularity = {
     } else if (family === 'medium') {
       const body = row(widget)
       const left = column(body)
-      heading(left, 'Régularité')
+      mainHeading(left, 'Régularité')
       left.addSpacer()
       text(left, count, bold(40))
       text(left, words, semi(14))
@@ -291,7 +356,7 @@ const regularity = {
       text(left, asOf(data) || `Record : ${plural(data.regularite.record, 'jour')}`, plain(13), SOFT)
       calendar(body, data, 10, 13, 4)
     } else {
-      heading(widget, 'Régularité', asOf(data))
+      mainHeading(widget, 'Régularité', asOf(data))
       widget.addSpacer(6)
       const line = row(widget, 8)
       line.bottomAlignContent()
@@ -357,7 +422,7 @@ const skills = {
   home(widget, data, family) {
     const list = ranked(data)
     if (list.length === 0) {
-      heading(widget, 'Maîtrise')
+      mainHeading(widget, 'Maîtrise')
       widget.addSpacer()
       text(widget, 'Pas encore de compétence', bold(18), INK, 2)
       widget.addSpacer(4)
@@ -368,7 +433,7 @@ const skills = {
     const solid = sum(data, 'solides')
     const total = sum(data, 'competences')
     if (family === 'small') {
-      heading(widget, 'Compétences')
+      mainHeading(widget, 'Compétences')
       widget.addSpacer()
       const line = row(widget, 4)
       line.bottomAlignContent()
@@ -383,7 +448,7 @@ const skills = {
       return
     }
     const count = family === 'medium' ? 3 : 6
-    heading(widget, family === 'medium' ? 'À consolider d’abord' : 'Maîtrise des chapitres', asOf(data) || `${solid} sur ${total} solides`)
+    mainHeading(widget, family === 'medium' ? 'À consolider d’abord' : 'Maîtrise des chapitres', asOf(data) || `${solid} sur ${total} solides`)
     if (family === 'medium') {
       for (const c of list.slice(0, count)) {
         widget.addSpacer()
@@ -435,6 +500,7 @@ function build(kind, family, { data, problem }) {
   widget.refreshAfterDate = new Date(Math.min(now.getTime() + REFRESH_MINUTES * 60000, midnight.getTime()))
   if (!lock) {
     widget.backgroundColor = GROUND
+    widget.backgroundImage = backdrop(family)
     widget.setPadding(PADDING, PADDING, PADDING, PADDING)
   }
   if (!problem) {
@@ -442,7 +508,7 @@ function build(kind, family, { data, problem }) {
   } else if (lock) {
     text(widget, family === 'accessoryCircular' ? '…' : `Majorant : ${problem[0].toLowerCase()}`, semi(13), INK, 2)
   } else {
-    heading(widget, 'Majorant')
+    mainHeading(widget, 'Majorant')
     widget.addSpacer()
     text(widget, problem[0], bold(18), INK, 2)
     widget.addSpacer(4)

@@ -63,7 +63,7 @@ export function WeekScreen() {
               >
                 <span className={selected ? '' : 'text-muted'}>{weekdayLabels[i]![0]}</span>
                 <span className="text-[17px] leading-6 font-semibold tabular-nums">{Number(date.slice(8))}</span>
-                <span aria-hidden className={`mt-0.5 size-1.5 rounded-full ${exams.length === 0 ? '' : selected ? 'bg-white' : urgent ? 'bg-danger' : 'bg-muted'}`} />
+                <span aria-hidden className={`mt-0.5 size-1.5 rounded-full ${exams.length === 0 ? '' : selected ? 'bg-on-fill' : urgent ? 'bg-danger' : 'bg-muted'}`} />
               </button>
             )
           })}
@@ -114,7 +114,7 @@ const slotIcons: Record<Slot['kind'], LucideIcon> = { cours: BookOpen, td: Penci
 function SlotIcon({ kind, owner, small }: { kind: Slot['kind']; owner?: Subject; small?: boolean }) {
   const Icon = slotIcons[kind]
   return (
-    <span aria-hidden className={`grid shrink-0 place-items-center text-white ${small ? 'size-6 rounded-md' : 'size-10 rounded-xl'}`} style={{ background: owner ? colorHex[owner.color] : kind === 'etude' ? '#7a66f5' : '#5d5a96' }}>
+    <span aria-hidden className={`grid shrink-0 place-items-center text-white ${small ? 'size-6 rounded-md' : 'size-10 rounded-xl'}`} style={{ background: owner ? colorHex[owner.color] : kind === 'etude' ? '#c04a22' : '#7d5a4c' }}>
       <Icon size={small ? 14 : 20} />
     </span>
   )

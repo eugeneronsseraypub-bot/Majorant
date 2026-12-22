@@ -89,7 +89,7 @@ function page({ redirect, state, challenge }: AuthorizationRequest, error = ''):
     .map(([name, value]) => `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`)
     .join('')
   const html = `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Majorant</title>
-<style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;max-width:26rem;margin:12vh auto;padding:0 1rem}input,button{font:inherit;box-sizing:border-box;width:100%;min-height:44px;padding:.5rem .75rem;border-radius:.75rem;border:1px solid #8888}button{margin-top:.75rem;background:#1f5c4a;color:#fff;border:0;font-weight:600}.e{color:#c0392b}</style>
+<style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;max-width:26rem;margin:12vh auto;padding:0 1rem}input,button{font:inherit;box-sizing:border-box;width:100%;min-height:44px;padding:.5rem .75rem;border-radius:.75rem;border:1px solid #8888}button{margin-top:.75rem;background:#a83a13;color:#fff;border:0;font-weight:600}.e{color:light-dark(#a81f4e,#ff8fb0)}</style>
 <h1>Majorant</h1><p>Autoriser Claude à lire tes questions et tes photos, à y répondre et à ajouter des tâches.</p>${error && `<p class="e" role="alert">${error}</p>`}
 <form method="post">${hidden}<label>Code de connexion<input name="code" type="password" autocomplete="off" required autofocus></label><button>Autoriser</button></form></html>`
   const headers = {

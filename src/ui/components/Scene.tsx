@@ -45,7 +45,7 @@ export function Scene({ kind, tall = false, className = '' }: { kind: SceneKind;
       {moon ? (
         <>
           <circle cx={228} cy={104} r={92} fill={`url(#${id}lueur)`} />
-          <path d="M230 66 A36 36 0 1 0 256 120 A30 30 0 0 1 230 66 Z" fill="#cfd4ff" />
+          <path d="M230 66 A36 36 0 1 0 256 120 A30 30 0 0 1 230 66 Z" fill="var(--lune)" />
         </>
       ) : (
         <ellipse cx={camp ? 312 : 205} cy={300} rx={camp ? 130 : 230} ry={camp ? 90 : 105} fill={`url(#${id}lueur)`} />
@@ -56,7 +56,7 @@ export function Scene({ kind, tall = false, className = '' }: { kind: SceneKind;
       <path d="M0 344 Q70 306 150 330 Q240 352 300 326 Q350 310 390 326 V500 H0 Z" fill="var(--crete-3)" />
       {camp && (
         <g>
-          <path d="M296 342 L330 330 M330 342 L296 330" stroke="#3b2a5e" strokeWidth={6} strokeLinecap="round" />
+          <path d="M296 342 L330 330 M330 342 L296 330" stroke="#200c08" strokeWidth={6} strokeLinecap="round" />
           <path d="M313 296 Q328 314 324 328 Q320 338 312 338 Q302 338 300 326 Q300 316 308 310 Q308 318 312 318 Q314 308 313 296 Z" fill="#ffb04d" />
           <path d="M313 316 Q320 324 318 331 Q315 336 311 335 Q306 332 308 325 Q312 324 313 316 Z" fill="#ffe3a6" />
         </g>

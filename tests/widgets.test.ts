@@ -9,7 +9,7 @@ import type { Workspace } from '../src/domain/schema'
 import { syncDossier } from '../src/relay/dossier-service'
 import { connectRelay, disconnectRelay } from '../src/relay/relay-service'
 import { disconnectDevice } from '../src/relay/reminder-service'
-import { createWidgetScript, stopWidgets, widgetAccess } from '../src/relay/widget-service'
+import { createWidgetScript, stopWidgets, widgetAccess, widgetsOutdated } from '../src/relay/widget-service'
 import { attempt, chapter, deadline, errorEntry, skill, subject, workspace } from './factories'
 import { claude, CODE, fakeEnv, RELAY, signIn, SITE } from './fake-relay'
 import { runWidget, texts, type Family, type Phone } from './fake-scriptable'
@@ -168,6 +168,18 @@ describe('script Scriptable', () => {
 
   it('le dit quand Majorant n’a encore rien envoyé', async () => {
     expect(await show(await createWidgetScript(), phone(), 'small', null)).toContain('Presque prêt')
+  })
+
+  it('signale un script d’avant le nouveau dessin, pas celui qui vient d’être fait', async () => {
+    await createWidgetScript()
+    expect(widgetsOutdated((await widgetAccess())!)).toBe(false)
+    expect(widgetsOutdated({ createdAt: '2026-12-22T11:00:00.000Z', readAt: null })).toBe(true)
+  })
+
+  it('dessine un fond sur l’écran d’accueil, jamais sur l’écran verrouillé', async () => {
+    const script = await ready()
+    expect((await runWidget(script, phone(), { family: 'small' })).widget!.props.backgroundImage).toBeTruthy()
+    expect((await runWidget(script, phone(), { family: 'accessoryRectangular' })).widget!.props.backgroundImage).toBeUndefined()
   })
 
   it('demande une nouvelle lecture juste après minuit', async () => {

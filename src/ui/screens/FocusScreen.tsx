@@ -131,7 +131,7 @@ function Running({ timer, onDone, onLeave }: { timer: FocusTimer; onDone: (done:
         </p>
         <div className="mt-6">
           <Ring value={target === null ? 0 : elapsed / target} size={116} stroke={6} tone="soir">
-            <button type="button" aria-label={running ? 'Pause' : 'Continuer'} onClick={() => (running ? pauseFocus() : resumeFocus())} className="grid size-[84px] place-items-center rounded-full bg-white text-[#4a37dd] active:opacity-80">
+            <button type="button" aria-label={running ? 'Pause' : 'Continuer'} onClick={() => (running ? pauseFocus() : resumeFocus())} className="grid size-[84px] place-items-center rounded-full bg-white text-[#a83a13] active:opacity-80">
               {running ? <Pause size={34} fill="currentColor" strokeWidth={0} aria-hidden /> : <Play size={34} fill="currentColor" strokeWidth={0} aria-hidden className="ml-1" />}
             </button>
           </Ring>

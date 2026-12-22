@@ -1,140 +1,138 @@
 @import 'tailwindcss';
 @import '@fontsource-variable/instrument-sans/index.css';
 
-/* Un sens par couleur : violet pour agir, menthe pour ce qui est acquis, or pour les défis, corail pour l'urgent. */
+/* Terre cuite. Un sens par couleur : corail pour agir, sauge pour ce qui est acquis, or pour les défis, framboise pour l'urgent. */
 :root {
   --safe-top: env(safe-area-inset-top, 0px);
-  /* Boutons et sélections : violet plein et texte blanc, dans les deux thèmes. */
-  --fill: #5b46ec;
-  --fill-haut: #6350ec;
-  --fill-bas: #4a37dd;
-  --on-fill: #ffffff;
+  /* Boutons et sélections : corail plein et texte brun, dans les deux thèmes. */
+  --fill: #f27043;
+  --fill-haut: #ff9d70;
+  --fill-bas: #f27043;
+  --on-fill: #2b0d05;
+  /* Interrupteur allumé. */
+  --on: #6c9a3a;
+}
+/* « .nuit » : écrans toujours nocturnes (minuteur, repos), quel que soit le thème. */
+:root,
+.nuit {
   color-scheme: dark;
-  --bg: #0a0a24;
-  --surface: #17173f;
-  --sunken: #252458;
-  --ink: #f1efff;
-  --muted: #aeabd8;
-  --line: #2d2c66;
-  --accent: #ab9dff;
-  --accent-soft: #2c2570;
-  --gain: #4be0b6;
-  --gain-soft: #0f3a37;
-  --gold: #ffc35a;
-  --gold-soft: #3c2c1e;
-  --danger: #ff9d9d;
-  --danger-soft: #431c38;
-  --ciel-1: #0a0a24;
-  --ciel-2: #1f1763;
-  --ciel-3: #4a33b8;
-  --lueur: #7f6bff;
-  --crete-1: #33289a;
-  --crete-2: #211a6b;
-  --crete-3: #141147;
+  --bg: #1a0f0c;
+  --surface: #2e1b16;
+  --sunken: #472b23;
+  --ink: #fff3ea;
+  --muted: #d6b3a4;
+  --line: #523128;
+  --accent: #ffa57f;
+  --accent-soft: #5a2a1e;
+  --gain: #b4e08a;
+  --gain-soft: #2c3a1c;
+  --anneau-1: #cdea96;
+  --anneau-2: #6fbf73;
+  --gold: #ffcf70;
+  --gold-soft: #46321a;
+  --danger: #ff8fb0;
+  --danger-soft: #571d33;
+  --ciel-1: #1a0f0c;
+  --ciel-2: #4d1f1b;
+  --ciel-3: #c4552e;
+  --lueur: #ffc873;
+  --crete-1: #8a3526;
+  --crete-2: #56211c;
+  --crete-3: #301512;
+  --lune: #ffe6cd;
+  --halo-lune: #ff9a5e;
 }
 :root[data-theme='clair'] {
   color-scheme: light;
-  --bg: #f4f2fd;
+  --bg: #fcf4ee;
   --surface: #ffffff;
-  --sunken: #e6e2f7;
-  --ink: #17143a;
-  --muted: #5c5884;
-  --line: #dcd7f0;
-  --accent: #4f3bdc;
-  --accent-soft: #e6e0ff;
-  --gain: #0b7358;
-  --gain-soft: #d6f3e9;
-  --gold: #8a5a00;
-  --gold-soft: #ffefcc;
-  --danger: #b3303a;
-  --danger-soft: #fbe5e7;
-  --ciel-1: #f4f2fd;
-  --ciel-2: #ded6ff;
-  --ciel-3: #bfb2ff;
-  --lueur: #ffffff;
-  --crete-1: #a99bf0;
-  --crete-2: #c3b9f7;
-  --crete-3: #dcd5fb;
+  --sunken: #f5e2d6;
+  --ink: #2b140d;
+  --muted: #73513f;
+  --line: #eed9cb;
+  --accent: #a83a13;
+  --accent-soft: #ffe3d3;
+  --gain: #47691c;
+  --gain-soft: #e6f1d6;
+  --anneau-1: #96bf4f;
+  --anneau-2: #4c8038;
+  --gold: #835400;
+  --gold-soft: #ffedc7;
+  --danger: #a81f4e;
+  --danger-soft: #fde3ea;
+  --ciel-1: #fcf4ee;
+  --ciel-2: #ffd9c2;
+  --ciel-3: #ffb48f;
+  --lueur: #fff3dc;
+  --crete-1: #ec9a75;
+  --crete-2: #f4b797;
+  --crete-3: #f9d3bd;
+  --lune: #ee8f66;
+  --halo-lune: #ffe2b8;
 }
 @media (prefers-color-scheme: light) {
   :root[data-theme='auto'] {
     color-scheme: light;
-    --bg: #f4f2fd;
+    --bg: #fcf4ee;
     --surface: #ffffff;
-    --sunken: #e6e2f7;
-    --ink: #17143a;
-    --muted: #5c5884;
-    --line: #dcd7f0;
-    --accent: #4f3bdc;
-    --accent-soft: #e6e0ff;
-    --gain: #0b7358;
-    --gain-soft: #d6f3e9;
-    --gold: #8a5a00;
-    --gold-soft: #ffefcc;
-    --danger: #b3303a;
-    --danger-soft: #fbe5e7;
-    --ciel-1: #f4f2fd;
-    --ciel-2: #ded6ff;
-    --ciel-3: #bfb2ff;
-    --lueur: #ffffff;
-    --crete-1: #a99bf0;
-    --crete-2: #c3b9f7;
-    --crete-3: #dcd5fb;
+    --sunken: #f5e2d6;
+    --ink: #2b140d;
+    --muted: #73513f;
+    --line: #eed9cb;
+    --accent: #a83a13;
+    --accent-soft: #ffe3d3;
+    --gain: #47691c;
+    --gain-soft: #e6f1d6;
+    --anneau-1: #96bf4f;
+    --anneau-2: #4c8038;
+    --gold: #835400;
+    --gold-soft: #ffedc7;
+    --danger: #a81f4e;
+    --danger-soft: #fde3ea;
+    --ciel-1: #fcf4ee;
+    --ciel-2: #ffd9c2;
+    --ciel-3: #ffb48f;
+    --lueur: #fff3dc;
+    --crete-1: #ec9a75;
+    --crete-2: #f4b797;
+    --crete-3: #f9d3bd;
+    --lune: #ee8f66;
+    --halo-lune: #ffe2b8;
   }
 }
-/* Écrans toujours nocturnes (minuteur, repos), quel que soit le thème. */
 .nuit {
-  color-scheme: dark;
-  --bg: #0a0a24;
-  --surface: #17173f;
-  --sunken: #252458;
-  --ink: #f1efff;
-  --muted: #aeabd8;
-  --line: #2d2c66;
-  --accent: #ab9dff;
-  --accent-soft: #2c2570;
-  --gain: #4be0b6;
-  --gain-soft: #0f3a37;
-  --gold: #ffc35a;
-  --gold-soft: #3c2c1e;
-  --danger: #ff9d9d;
-  --danger-soft: #431c38;
-  --ciel-1: #0a0a24;
-  --ciel-2: #1f1763;
-  --ciel-3: #4a33b8;
-  --lueur: #7f6bff;
-  --crete-1: #33289a;
-  --crete-2: #211a6b;
-  --crete-3: #141147;
   background-color: var(--bg);
   color: var(--ink);
 }
 .scene-bivouac {
-  --lueur: #ff9a5c;
+  --lueur: #ffb25c;
+}
+.scene-lune {
+  --lueur: var(--halo-lune);
 }
 .scene-crepuscule {
-  --ciel-1: #0a0a24;
-  --ciel-2: #43298f;
-  --ciel-3: #d0679f;
-  --lueur: #ffb07c;
-  --crete-1: #5a3a9c;
-  --crete-2: #34257a;
-  --crete-3: #1a1450;
+  --ciel-1: #1a0f0c;
+  --ciel-2: #6a2430;
+  --ciel-3: #ee7d52;
+  --lueur: #ffd48a;
+  --crete-1: #93382f;
+  --crete-2: #5a2120;
+  --crete-3: #2f1412;
 }
 /* Papier clair posé sur la nuit : bulles de Jarvis et carte de la mission. */
 .paper {
   --bg: #ffffff;
   --surface: #ffffff;
-  --sunken: #e2dbff;
-  --ink: #17143a;
-  --muted: #57537f;
-  --line: #d5cdf6;
-  --accent: #4a37d6;
-  --accent-soft: #e3dcff;
-  --gain: #0b7358;
-  --danger: #ad2b36;
-  background: linear-gradient(165deg, #ffffff, #e7e1ff);
-  box-shadow: 0 6px 20px -8px rgb(30 22 90 / 0.45);
+  --sunken: #ffdcc6;
+  --ink: #2b140d;
+  --muted: #73544a;
+  --line: #f6d3bf;
+  --accent: #a83a13;
+  --accent-soft: #ffe3d3;
+  --gain: #3f6117;
+  --danger: #a81f4e;
+  background: linear-gradient(165deg, #fffdfa, #ffe5d3);
+  box-shadow: 0 6px 20px -8px rgb(20 6 2 / 0.5);
   color: var(--ink);
 }
 
@@ -197,12 +195,12 @@
     background: linear-gradient(180deg, var(--fill-haut), var(--fill-bas));
     color: var(--on-fill);
   }
-  /* Tout un bloc violet : ses textes et ses cases suivent. */
+  /* Tout un bloc corail : ses textes et ses cases suivent. */
   .fill-block {
-    --ink: #ffffff;
-    --muted: #eceaff;
-    --accent: #ffffff;
-    --bg: #2c1ea0;
+    --ink: #2b0d05;
+    --muted: #4f1a09;
+    --accent: #2b0d05;
+    --bg: #ffd9c2;
   }
   /* Sur grand écran, le décor se fond sur les côtés. */
   @media (min-width: 48rem) {
@@ -249,7 +247,7 @@
     transition: background-position 0.15s;
   }
   .switch:checked {
-    background: radial-gradient(circle at calc(100% - 1rem) 50%, #fff 0.75rem, transparent 0.8rem), #1f9d7c;
+    background: radial-gradient(circle at calc(100% - 1rem) 50%, #fff 0.75rem, transparent 0.8rem), var(--on);
   }
   /* Le bandeau occupe déjà la zone de l'encoche. */
   .demo-banner ~ * {
@@ -275,7 +273,7 @@
     display: flex;
   }
   .sheet::backdrop {
-    background: rgb(4 6 16 / 0.6);
+    background: rgb(12 5 3 / 0.62);
   }
   @media (min-width: 48rem) {
     .sheet {
@@ -290,7 +288,7 @@
   inset: 0 0 auto;
   z-index: 20;
   height: env(safe-area-inset-top, 0px);
-  background: linear-gradient(#0a0a24 72%, rgb(10 10 36 / 0));
+  background: linear-gradient(#1a0f0c 72%, rgb(26 15 12 / 0));
 }
 
 /* Mouvements courts, transformation et opacité seulement. Coupés par le réglage ou par l'iPhone. */

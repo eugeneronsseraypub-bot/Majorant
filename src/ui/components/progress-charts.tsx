@@ -13,8 +13,8 @@ export function Ring({ value, size, stroke, label, tone = 'gain', children }: { 
       <svg viewBox={`0 0 ${size} ${size}`} width={size} height={size} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true} className="absolute inset-0 -rotate-90">
         <defs>
           <linearGradient id={id} x1="1" y1="0.7" x2="0" y2="0.2">
-            <stop offset="0" stopColor={tone === 'gain' ? '#3fdcae' : '#ffd9a8'} />
-            <stop offset="1" stopColor={tone === 'gain' ? '#4cc4ff' : '#ff9fb0'} />
+            <stop offset="0" stopColor={tone === 'gain' ? 'var(--anneau-1)' : '#ffe6bd'} />
+            <stop offset="1" stopColor={tone === 'gain' ? 'var(--anneau-2)' : '#ffb07f'} />
           </linearGradient>
         </defs>
         <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke={tone === 'gain' ? 'var(--sunken)' : '#ffffff'} strokeOpacity={tone === 'gain' ? 1 : 0.22} strokeWidth={stroke} />
@@ -129,8 +129,8 @@ export function Medal({ won, size = 132 }: { won: boolean; size?: number }) {
           <stop offset="1" stopColor="#c05f12" />
         </linearGradient>
         <linearGradient id={`${id}i`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#3b1f5e" />
-          <stop offset="1" stopColor="#1d1147" />
+          <stop offset="0" stopColor="#5a2619" />
+          <stop offset="1" stopColor="#260f0a" />
         </linearGradient>
       </defs>
       <circle cx={80} cy={78} r={104} fill={`url(#${id}h)`} opacity={won ? 1 : 0.6} />

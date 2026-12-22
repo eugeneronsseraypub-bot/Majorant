@@ -274,7 +274,7 @@ function Composer({ thread }: { thread?: NewQuestion['thread'] }) {
           onChange={(event) => setText(event.target.value)}
           className="field-sizing-content max-h-40 min-h-11 min-w-0 flex-1 resize-none bg-transparent px-2 py-2.5 text-base leading-6 outline-none placeholder:text-muted"
         />
-        <button type="submit" aria-label="Envoyer" disabled={busy || (!text.trim() && photos.length === 0)} className="grid size-11 shrink-0 place-items-center rounded-full fill active:opacity-80 disabled:bg-sunken disabled:text-muted">
+        <button type="submit" aria-label="Envoyer" disabled={busy || (!text.trim() && photos.length === 0)} className="grid size-11 shrink-0 place-items-center rounded-full fill active:opacity-80 disabled:[background:var(--sunken)] disabled:text-muted">
           <ArrowUp size={22} strokeWidth={2.4} aria-hidden />
         </button>
       </div>

@@ -4,7 +4,7 @@ import { Link, NavLink } from 'react-router-dom'
 import type { Subject, SubjectColor } from '../../domain/schema'
 
 const variants = {
-  primary: 'fill shadow-[0_6px_20px_-6px_rgb(75_55_221/0.7)]',
+  primary: 'fill shadow-[0_6px_20px_-6px_rgb(226_94_48/0.6)]',
   secondary: 'bg-sunken text-ink',
   ghost: 'text-accent',
   danger: 'bg-danger-soft text-danger',

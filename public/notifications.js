@@ -9,7 +9,7 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(message.title || 'Majorant', {
       body: message.text || 'Ouvre Majorant pour voir ton programme.',
-      icon: 'icons/icon-192.png',
+      icon: 'icons/jarvis-192.png',
       lang: 'fr',
       // Un nouveau message remplace le précédent au lieu de s'empiler.
       tag: 'programme',

@@ -24,9 +24,9 @@ Cinq onglets : **Accueil** `/` (et `/bilan`, `/recitation`), **Planning** `/sema
 
 - **Accueil** : une mission, lancée par `useMission` (`ui/mission.tsx`), partagée avec Jarvis et Focus. « Autre chose » passe à la suivante sans changer le programme. Journée finie ou après 22 h 30 : l'écran passe au repos, sans enfermer.
 - **Focus** (`data/focus-store.ts`) : garde l'heure de départ et non un décompte, le temps reste donc juste si iOS suspend l'application. Au-delà de trois heures, le minuteur est tenu pour oublié et sa durée n'est pas notée. Il ne sonne pas.
-- **Couleurs** (`ui/styles.css`) : violet pour agir, menthe pour ce qui est acquis, corail pour l'urgent. Sombre d'office ; `data-theme` sur `<html>` vaut `sombre`, `clair` ou `auto` (`ui/appearance.ts`, par appareil).
+- **Couleurs** (`ui/styles.css`) : palette « Terre cuite », choisie par l'étudiant. Corail pour agir, sauge pour ce qui est acquis, or pour les défis, framboise pour l'urgent. Sombre d'office ; `data-theme` sur `<html>` vaut `sombre`, `clair` ou `auto` (`ui/appearance.ts`, par appareil).
 - **Progression** (`pedagogy/history.ts`) : la courbe rejoue la maîtrise à partir des essais datés, sur les compétences d'aujourd'hui. Rien n'est estimé : avant le premier essai, il n'y a ni point ni écart affiché.
-- **Habillage** : ciel de nuit (`components/Scene.tsx`), bulle de Jarvis (`Speech.tsx`), anneau, courbe et médaille (`progress-charts.tsx`). Tout est dessiné en SVG, sans image à charger. Le décor passe par `Page scene`. `.paper` est la carte claire posée sur la nuit, `.fill` le violet plein, `.nuit` un écran nocturne dans les deux thèmes. Police Instrument Sans embarquée (licence OFL).
+- **Habillage** : ciel de nuit (`components/Scene.tsx`), bulle de Jarvis (`Speech.tsx`), anneau, courbe et médaille (`progress-charts.tsx`). Tout est dessiné en SVG, sans image à charger. Le décor passe par `Page scene`. `.paper` est la carte claire posée sur la nuit, `.fill` le corail plein (texte brun), `.nuit` un écran nocturne dans les deux thèmes. Police Instrument Sans embarquée (licence OFL).
 
 ## Circulation des données
 

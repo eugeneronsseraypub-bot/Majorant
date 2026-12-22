@@ -67,20 +67,34 @@ export async function runWidget(script: string, phone: Phone, run: { family: Fam
   class Size { constructor(readonly width: number, readonly height: number) {} }
   class Rect { constructor(readonly x: number, readonly y: number, readonly width: number, readonly height: number) {} }
   class Color { constructor(readonly hex: string, readonly alpha = 1) { if (!/^#[0-9A-F]{6}$/i.test(hex)) throw new Error('couleur') } }
-  class Path { rects: { rect: Rect; radius: number }[] = []; addRoundedRect(rect: Rect, radius: number) { this.rects.push({ rect, radius }) } }
+  class Point { constructor(readonly x: number, readonly y: number) { if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('point') } }
+  /** Gardé en tracé SVG : l'aperçu le redessine tel quel. */
+  class Path {
+    d = ''
+    addRoundedRect({ x, y, width, height }: Rect, radius: number) {
+      const r = Math.min(radius, width / 2, height / 2)
+      this.d += `M${x + r} ${y}H${x + width - r}A${r} ${r} 0 0 1 ${x + width} ${y + r}V${y + height - r}A${r} ${r} 0 0 1 ${x + width - r} ${y + height}H${x + r}A${r} ${r} 0 0 1 ${x} ${y + height - r}V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z`
+    }
+    move(p: Point) { this.d += `M${p.x} ${p.y}` }
+    addLine(p: Point) { this.d += `L${p.x} ${p.y}` }
+    addCurve(p: Point, a: Point, b: Point) { this.d += `C${a.x} ${a.y} ${b.x} ${b.y} ${p.x} ${p.y}` }
+    closeSubpath() { this.d += 'Z' }
+  }
   class DrawContext {
     size = new Size(0, 0); opaque = true; respectScreenScale = false
     private path: Path | null = null
     private color = new Color('#000000')
-    private shapes: object[] = []
+    private shapes: { d: string; color: Color }[] = []
     addPath(path: Path) { this.path = path }
     setFillColor(color: Color) { this.color = color }
-    fillPath() { for (const r of this.path!.rects) this.shapes.push({ ...r.rect, radius: r.radius, color: this.color }) }
+    fillPath() { this.shapes.push({ d: this.path!.d, color: this.color }) }
+    fillRect({ x, y, width, height }: Rect) { this.shapes.push({ d: `M${x} ${y}h${width}v${height}h${-width}Z`, color: this.color }) }
+    fillEllipse({ x, y, width, height }: Rect) { this.shapes.push({ d: `M${x} ${y + height / 2}a${width / 2} ${height / 2} 0 1 0 ${width} 0a${width / 2} ${height / 2} 0 1 0 ${-width} 0Z`, color: this.color }) }
     getImage() { return { size: this.size, shapes: this.shapes } }
   }
   const ListWidget = function () {
     const node = make('widget', { direction: 'column' })
-    const api = element(node, ['backgroundColor', 'refreshAfterDate', 'spacing', 'addAccessoryWidgetBackground'])
+    const api = element(node, ['backgroundColor', 'backgroundImage', 'refreshAfterDate', 'spacing', 'addAccessoryWidgetBackground'])
     widgets.set(api, node)
     return api
   } as unknown as new () => object
@@ -109,7 +123,7 @@ export async function runWidget(script: string, phone: Phone, run: { family: Fam
     constructor(...args: unknown[]) { super(...((args.length ? args : [phone.now.getTime()]) as [number])) }
   }
   const scope: Record<string, unknown> = {
-    Size, Rect, Color, Path, DrawContext, ListWidget, Request, Alert, Date: PhoneDate,
+    Size, Rect, Point, Color, Path, DrawContext, ListWidget, Request, Alert, Date: PhoneDate,
     Font: { boldSystemFont: font('bold'), semiboldSystemFont: font('semibold'), systemFont: font('regular') },
     FileManager: { local: () => manager },
     Script: { setWidget: (widget: object) => void (shown = widgets.get(widget)!), complete: () => undefined },

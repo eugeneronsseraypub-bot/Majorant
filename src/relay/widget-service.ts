@@ -9,6 +9,10 @@ export interface WidgetAccess {
   readAt: string | null
 }
 
+/** Dernier changement de dessin du script. À avancer avec lui : un script plus ancien reste valable, mais garde l'ancien aspect. */
+const DESIGNED_AT = '2026-12-22T15:05:09.992Z'
+export const widgetsOutdated = (access: WidgetAccess) => Date.parse(access.createdAt) < Date.parse(DESIGNED_AT)
+
 async function currentLink() {
   const link = await relayDb.link.get('app')
   if (!link) throw new RelayError('Aucun relais connecté.')

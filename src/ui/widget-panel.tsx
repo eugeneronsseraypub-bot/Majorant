@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useRelayLink } from '../data/relay-db'
 import { RelayError } from '../relay/relay-service'
-import { createWidgetScript, stopWidgets, widgetAccess, type WidgetAccess } from '../relay/widget-service'
+import { createWidgetScript, stopWidgets, widgetAccess, widgetsOutdated, type WidgetAccess } from '../relay/widget-service'
 import { Button, Card, ConfirmButton, Notice } from './components/primitives'
 
 const SCRIPTABLE = 'https://apps.apple.com/fr/app/scriptable/id1405459188'
@@ -76,6 +76,7 @@ export function WidgetPanel() {
         </span>
       </p>
       {!/iPhone|iPad/.test(navigator.userAgent) && <Notice>Fais-le depuis ton iPhone : les widgets montrent les données de l’appareil qui prépare le script.</Notice>}
+      {access && !script && widgetsOutdated(access) && <Notice>Les widgets ont de nouvelles couleurs. Refais le script (étape 2), puis colle-le à la place de l’ancien dans Scriptable.</Notice>}
       {message && <Notice tone={message.tone}>{message.text}</Notice>}
 
       <ol className="space-y-4">
@@ -100,7 +101,7 @@ export function WidgetPanel() {
           </div>
         </Step>
         <Step number={3} title="Colle-le dans Scriptable">
-          Appuie sur +, colle, puis renomme le script « Majorant ». Le bouton ▶ montre chaque widget : c’est ton essai.
+          Appuie sur +, colle, puis renomme le script « Majorant ». S’il existe déjà, ouvre-le, efface tout et colle le nouveau : tes widgets suivront. Le bouton ▶ montre chaque widget : c’est ton essai.
         </Step>
         <Step number={4} title="Pose le widget">
           Appui long sur l’écran d’accueil, Modifier, Ajouter un widget, Scriptable, puis choisis la taille.
