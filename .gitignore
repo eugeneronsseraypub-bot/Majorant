@@ -27,3 +27,6 @@ node_modules/
 dist/
 public/pdfjs/
 *.log
+
+# Widgets de l’iPhone : leur code est dans les artefacts Claude
+/widgets/
