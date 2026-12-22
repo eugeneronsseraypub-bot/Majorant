@@ -36,7 +36,7 @@ export async function readWidgets(request: Request, env: Env): Promise<WidgetDat
 }
 
 /** Liste explicite : un champ ajouté plus tard au dossier ne part pas dans les widgets. */
-function widgetData(d: Dossier, sentAt: string): WidgetData {
+function widgetData(d: Omit<Dossier, 'widgets'> & Partial<Pick<Dossier, 'widgets'>>, sentAt: string): WidgetData {
   return {
     envoye_le: sentAt,
     jour: d.aujourdhui,
@@ -54,5 +54,8 @@ function widgetData(d: Dossier, sentAt: string): WidgetData {
       erreurs: d.erreurs_en_cours.filter((e) => e.chapitre === c.titre).length,
     })),
     erreurs: d.erreurs_en_cours.length,
+    // Absents tant que l'iPhone n'a pas ouvert la version de Majorant qui les envoie.
+    jours: d.widgets?.jours.map(({ date, mission, minutes_faites, minutes_restantes, mots }) => ({ date, mission, minutes_faites, minutes_restantes, mots })) ?? null,
+    progression: d.widgets?.progression ?? null,
   }
 }

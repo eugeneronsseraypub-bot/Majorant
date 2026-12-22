@@ -12,6 +12,7 @@ import { balanceAdvice, balanceOf } from './balance'
 import { buildDayPlan } from './engine'
 import { aboutOf, formLabels, formOn, onHoliday, questions, type FactId } from '../pedagogy/acquaintance'
 import { slotsOn } from './timetable'
+import { overallProgress, widgetDays } from './widget-days'
 
 const RECENT_ATTEMPTS = 15
 const DEADLINE_DAYS = 30
@@ -63,6 +64,7 @@ export function buildDossier(ws: Workspace, now: Date, today: ISODate, tone?: Re
       minutes_faites: plan.doneMinutes,
       minutes_disponibles: plan.capacityMinutes,
     },
+    widgets: { jours: widgetDays(ws, now), progression: overallProgress(ws, today) },
     emploi_du_temps: { [today]: day(today), [tomorrow]: day(tomorrow) },
     echeances: ws.deadlines
       .filter((d) => d.date >= today && d.date <= addDays(today, DEADLINE_DAYS))

@@ -10,7 +10,7 @@ export interface WidgetAccess {
 }
 
 /** Dernier changement de dessin du script. À avancer avec lui : un script plus ancien reste valable, mais garde l'ancien aspect. */
-const DESIGNED_AT = '2026-12-22T15:05:09.992Z'
+const DESIGNED_AT = '2026-12-22T21:01:19.156Z'
 export const widgetsOutdated = (access: WidgetAccess) => Date.parse(access.createdAt) < Date.parse(DESIGNED_AT)
 
 async function currentLink() {
@@ -29,7 +29,9 @@ export async function createWidgetScript(): Promise<string> {
   const link = await currentLink()
   const { jeton } = await signedCall(link, 'POST', '/widgets', '{}')
   if (typeof jeton !== 'string' || !/^[0-9a-f]{64}$/.test(jeton)) throw new RelayError('Le relais ne répond pas correctement.')
-  return script.replace('__ADRESSE__', link.url).replace('__JETON__', jeton)
+  // Les images ne servent qu'ici : chargées à la demande.
+  const { default: images } = await import('../widgets/fonds.json')
+  return script.replace('__IMAGES__', JSON.stringify(images)).replace('__ADRESSE__', link.url).replace('__JETON__', jeton)
 }
 
 export async function stopWidgets(): Promise<void> {

@@ -27,11 +27,11 @@ function element(node: Node, settable: string[]): object {
     addSpacer: (length?: number) => add(make('spacer', { length: length ?? null }), {}),
     addStack: () => {
       const child = make('stack', { direction: 'row', align: 'top' })
-      return add(child, element(child, ['spacing', 'size', 'backgroundColor', 'cornerRadius']))
+      return add(child, element(child, ['spacing', 'size', 'backgroundColor', 'backgroundImage', 'cornerRadius']))
     },
     addImage: (image: object) => {
       const child = make('image', { image })
-      return add(child, element(child, ['imageSize', 'resizable']))
+      return add(child, element(child, ['imageSize', 'resizable', 'tintColor']))
     },
     setPadding: (top: number, leading: number, bottom: number, trailing: number) => void (node.props.padding = [top, leading, bottom, trailing]),
   }
@@ -124,7 +124,10 @@ export async function runWidget(script: string, phone: Phone, run: { family: Fam
   }
   const scope: Record<string, unknown> = {
     Size, Rect, Point, Color, Path, DrawContext, ListWidget, Request, Alert, Date: PhoneDate,
-    Font: { boldSystemFont: font('bold'), semiboldSystemFont: font('semibold'), systemFont: font('regular') },
+    Font: { boldSystemFont: font('bold'), semiboldSystemFont: font('semibold'), systemFont: font('regular'), italicSystemFont: font('italic') },
+    Data: { fromBase64String: (base64: string) => ({ base64 }) },
+    Image: { fromData: ({ base64 }: { base64: string }) => ({ base64 }) },
+    SFSymbol: { named: (symbol: string) => ({ image: { symbol } }) },
     FileManager: { local: () => manager },
     Script: { setWidget: (widget: object) => void (shown = widgets.get(widget)!), complete: () => undefined },
     config: { runsInWidget: inWidget, runsInAccessoryWidget: inWidget && run.family.startsWith('accessory'), widgetFamily: inWidget ? run.family : null },

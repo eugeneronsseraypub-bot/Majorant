@@ -151,4 +151,7 @@ export interface WidgetData {
   defi: { titre: string; fait: number; but: number }
   chapitres: { titre: string; matiere: string | null; maitrise: number | null; competences: number; testees: number; solides: number; erreurs: number }[]
   erreurs: number
+  /** Aujourd'hui et la suite, calculés d'avance. Null : dossier d'une version plus ancienne. */
+  jours: { date: string; mission: { quoi: string; minutes: number; matiere: string | null } | null; minutes_faites: number; minutes_restantes: number; mots: string[] }[] | null
+  progression: { pct: number; semaine: number } | null
 }

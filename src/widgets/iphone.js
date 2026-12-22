@@ -1,13 +1,19 @@
 // Majorant : widgets de l’iPhone. Colle ce script entier dans l’app Scriptable.
 // Il contient ton accès en lecture : garde-le pour toi. Pour le couper : Majorant, Réglages, Widgets de l’iPhone.
 //
-// Un seul script pour les trois widgets. Le champ « Parameter » du widget choisit lequel :
+// Un seul script pour tous les widgets. Le champ « Parameter » du widget choisit lequel :
+//   bonjour      le robot et la date (taille moyenne)
+//   mission      ta mission du jour (moyenne)
+//   progression  maîtrise des chapitres commencés (petite)
+//   echeance     la prochaine échéance (petite)
+//   citation     le mot de Jarvis (moyenne)
 //   epreuves     prochaines épreuves
 //   regularite   jours où quelque chose est noté
 //   maitrise     maîtrise des chapitres
 
 const ADDRESS = '__ADRESSE__'
 const TOKEN = '__JETON__'
+const IMAGES = __IMAGES__
 
 // Palette « Terre cuite » de Majorant : corail pour ce qui approche, sauge pour ce qui est acquis.
 const GROUND = new Color('#1A0F0C')
@@ -15,6 +21,7 @@ const INK = new Color('#FFF3EA')
 const SOFT = new Color('#F3CDBB')
 const CORAL = new Color('#FFA57F')
 const SAGE = new Color('#B4E08A')
+const ORANGE = new Color('#FF9A3D')
 const cream = (opacity) => new Color('#FFE5D3', opacity)
 
 const PADDING = 16
@@ -166,7 +173,7 @@ function backdrop(family) {
   hill('#2A120E', 12, 18, 14)
   return draw.getImage()
 }
-function bar(parent, share, width, height = 6) {
+function bar(parent, share, width, height = 6, color = SAGE) {
   const draw = canvas(width, height, false)
   const strip = (length, color) => {
     const path = new Path()
@@ -176,7 +183,7 @@ function bar(parent, share, width, height = 6) {
     draw.fillPath()
   }
   strip(width, cream(0.2))
-  if (share > 0) strip(Math.max(height, width * Math.min(1, share)), SAGE)
+  if (share > 0) strip(Math.max(height, width * Math.min(1, share)), color)
   const image = parent.addImage(draw.getImage())
   image.imageSize = new Size(width, height)
 }
@@ -479,6 +486,192 @@ const skills = {
   },
 }
 
+// --- Les cinq widgets au robot ------------------------------------------------------
+
+const LONG_DAYS = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi']
+const LONG_MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
+const longDate = () => `${LONG_DAYS[now.getDay()]} ${now.getDate() === 1 ? '1er' : now.getDate()} ${LONG_MONTHS[now.getMonth()]}`
+/** Prévu d’avance par Majorant ; rien au-delà de deux jours sans l’ouvrir. */
+const dayOf = (data) => (data.jours || []).find((d) => dayNumber(d.date) === today)
+const STALE = 'Ouvre Majorant : je n’ai plus de nouvelles récentes.'
+
+function symbol(parent, name, size, color = ORANGE) {
+  const image = parent.addImage(SFSymbol.named(name).image)
+  image.imageSize = new Size(size, size)
+  image.tintColor = color
+}
+function titled(parent, icon, title, color = SOFT) {
+  const line = row(parent, 6)
+  symbol(line, icon, 17)
+  text(line, title, semi(13), color)
+}
+/** Anneau du travail noté aujourd’hui ; au milieu, les minutes. */
+function ring(parent, done, total, size) {
+  const thick = 8
+  const middle = size / 2
+  const radius = middle - thick / 2
+  const box = parent.addStack()
+  box.size = new Size(size, size)
+  box.layoutVertically()
+  const draw = canvas(size, size, false)
+  const at = (angle, r) => [middle + r * Math.sin(angle), middle - r * Math.cos(angle)]
+  const arc = (share, color) => {
+    const end = share * 2 * Math.PI
+    const steps = 72
+    const edge = (r) => Array.from({ length: steps + 1 }, (_, i) => at((end * i) / steps, r))
+    const points = [...edge(middle), ...edge(middle - thick).reverse()]
+    fillShape(draw, color, points.map(([x, y], i) => [i ? 'L' : 'M', x, y]))
+    if (share < 1) for (const angle of [0, end]) {
+      const [x, y] = at(angle, radius)
+      draw.fillEllipse(new Rect(x - thick / 2, y - thick / 2, thick, thick))
+    }
+  }
+  arc(1, new Color('#5B443B'))
+  if (done > 0 && total > 0) arc(Math.min(1, done / total), ORANGE)
+  box.backgroundImage = draw.getImage()
+  box.addSpacer()
+  for (const [value, font, color] of [[done, bold(20), INK], [`/ ${total} min`, plain(10), SOFT]]) {
+    const line = row(box)
+    line.size = new Size(size, 0)
+    line.addSpacer()
+    text(line, value, font, color)
+    line.addSpacer()
+  }
+  box.addSpacer()
+}
+
+const hello = {
+  image: 'bonjour',
+  home(widget, data, family) {
+    widget.addSpacer()
+    text(widget, longDate(), semi(13), SOFT)
+    widget.addSpacer(2)
+    text(widget, now.getHours() >= 18 || now.getHours() < 5 ? 'Bonsoir !' : 'Bonjour !', bold(family === 'small' ? 24 : 32))
+    widget.addSpacer(2)
+    text(widget, 'On avance ? 💪', plain(15), SOFT)
+    widget.addSpacer()
+  },
+  lock: (widget) => text(widget, longDate(), semi(14)),
+}
+
+const mission = {
+  image: 'mission',
+  home(widget, data, family) {
+    const day = dayOf(data)
+    const first = day && day.mission
+    titled(widget, 'target', 'Mission du jour', ORANGE)
+    widget.addSpacer()
+    const body = row(widget, 10)
+    const words = column(body, 4)
+    text(words, first ? first.quoi : day ? 'Rien de prévu aujourd’hui' : 'Mission inconnue', bold(family === 'small' ? 15 : 18), INK, family === 'large' ? 4 : 2)
+    if (first) {
+      const line = row(words, 5)
+      symbol(line, 'clock', 13, SOFT)
+      text(line, [duration(first.minutes), family !== 'small' && first.matiere].filter(Boolean).join(' • '), plain(13), SOFT)
+    } else if (!day) text(words, 'Ouvre Majorant pour la recevoir.', plain(13), SOFT, 2)
+    body.addSpacer()
+    const total = day ? day.minutes_faites + day.minutes_restantes : 0
+    if (family !== 'small' && total > 0) ring(body, day.minutes_faites, total, 70)
+    widget.addSpacer()
+    // Pas de faux bouton : iOS n’ouvre pas Majorant depuis un widget.
+    if (family === 'small') return
+    const band = row(widget)
+    band.backgroundColor = new Color('#BF5A0C')
+    band.cornerRadius = 13
+    band.size = new Size(0, 26)
+    band.addSpacer()
+    text(band, first ? 'À lancer dans Majorant' : 'À voir dans Majorant', semi(13), new Color('#FFFFFF'))
+    band.addSpacer()
+  },
+  lock(widget, data, family) {
+    const day = dayOf(data)
+    const first = day && day.mission
+    if (family === 'accessoryCircular') return centeredPair(widget, first ? first.minutes : '–', first ? 'min' : '')
+    text(widget, first ? first.quoi : day ? 'Rien de prévu aujourd’hui' : 'Mission : ouvre Majorant', semi(14), INK, family === 'accessoryInline' ? 1 : 2)
+    if (first && family === 'accessoryRectangular') text(widget, [duration(first.minutes), first.matiere].filter(Boolean).join(' • '), plain(12))
+  },
+}
+
+const points = (n) => (n === 0 ? 'Stable cette semaine' : `${n > 0 ? '+' : '−'}${plural(Math.abs(n), 'point')} en 7 jours`)
+const progress = {
+  image: 'progression',
+  small: true,
+  home(widget, data, family) {
+    const p = data.progression
+    titled(widget, 'chart.bar.fill', 'Ma progression')
+    widget.addSpacer()
+    text(widget, p ? `${p.pct} %` : 'À venir', bold(p ? 34 : 24))
+    widget.addSpacer(6)
+    bar(widget, p ? p.pct / 100 : 0, family === 'small' ? 122 : 300, 8, ORANGE)
+    widget.addSpacer(8)
+    text(widget, p ? asOf(data) || points(p.semaine) : 'Dès ton premier exercice noté', plain(12), SOFT, 2)
+    widget.addSpacer()
+  },
+  lock(widget, data, family) {
+    const p = data.progression
+    if (family === 'accessoryCircular') return centeredPair(widget, p ? `${p.pct}%` : '–', 'maîtrise')
+    text(widget, p ? `Maîtrise : ${p.pct} %` : 'Pas encore d’exercice noté', semi(14))
+    if (p && family === 'accessoryRectangular') text(widget, points(p.semaine), plain(12))
+  },
+}
+
+const nextDate = {
+  image: 'echeance',
+  small: true,
+  home(widget, data) {
+    const [first] = upcoming(data)
+    titled(widget, 'calendar', 'Échéance')
+    widget.addSpacer()
+    if (first) {
+      const left = first.day - today
+      text(widget, daysLeft(left), bold(left === 0 ? 21 : left === 1 ? 26 : 34))
+      widget.addSpacer(4)
+      text(widget, first.quoi, semi(14), INK, 2)
+      widget.addSpacer(2)
+      text(widget, when(first), plain(12), SOFT)
+    } else {
+      text(widget, 'Rien de prévu', bold(18), INK, 2)
+      widget.addSpacer(4)
+      text(widget, 'Dans les 30 jours notés.', plain(12), SOFT, 2)
+    }
+    widget.addSpacer()
+  },
+  lock: (widget, data, family) => exams.lock(widget, data, family),
+}
+
+const quote = {
+  image: 'citation',
+  home(widget, data, family) {
+    const day = dayOf(data)
+    const moment = now.getHours() < 12 ? 0 : now.getHours() < 18 ? 1 : 2
+    symbol(widget, 'quote.opening', 20)
+    widget.addSpacer(6)
+    const line = row(widget)
+    const words = column(line, 6)
+    if (family !== 'small') words.size = new Size(196, 0)
+    text(words, day ? day.mots[moment] : STALE, Font.italicSystemFont(family === 'small' ? 13 : 14), INK, family === 'large' ? 10 : 5)
+    text(words, '— Jarvis', plain(12), SOFT)
+    widget.addSpacer()
+  },
+  lock(widget, data, family) {
+    if (family === 'accessoryCircular') return centeredPair(widget, 'J', 'Jarvis')
+    const day = dayOf(data)
+    text(widget, day ? day.mots[now.getHours() < 12 ? 0 : now.getHours() < 18 ? 1 : 2] : STALE, plain(12), INK, family === 'accessoryInline' ? 1 : 4)
+  },
+}
+
+/** Mot du champ « Parameter », nom dans le menu, dessin. Un mot vide donne le premier. */
+const KINDS = [
+  ['epreuves', 'Prochaines épreuves', exams],
+  ['regularite', 'Ma régularité', regularity],
+  ['maitrise', 'Maîtrise des chapitres', skills],
+  ['bonjour', 'Bonjour', hello],
+  ['mission', 'Mission du jour', mission],
+  ['progression', 'Ma progression', progress],
+  ['echeance', 'Prochaine échéance', nextDate],
+  ['citation', 'Le mot de Jarvis', quote],
+]
+
 // --- Assemblage ------------------------------------------------------------------
 
 function centeredPair(widget, value, label) {
@@ -500,7 +693,9 @@ function build(kind, family, { data, problem }) {
   widget.refreshAfterDate = new Date(Math.min(now.getTime() + REFRESH_MINUTES * 60000, midnight.getTime()))
   if (!lock) {
     widget.backgroundColor = GROUND
-    widget.backgroundImage = backdrop(family)
+    // En petit, le robot et la montagne seraient coupés : fond uni.
+    const image = family === 'small' && !kind.small ? 'echeance' : kind.image
+    widget.backgroundImage = kind.image && !problem ? Image.fromData(Data.fromBase64String(IMAGES[image])) : backdrop(family)
     widget.setPadding(PADDING, PADDING, PADDING, PADDING)
   }
   if (!problem) {
@@ -520,16 +715,20 @@ function build(kind, family, { data, problem }) {
 
 const loaded = await load()
 if (config.runsInWidget || config.runsInAccessoryWidget) {
-  const asked = String(args.widgetParameter || '').trim().toLowerCase()
-  const kind = asked.startsWith('r') ? regularity : asked.startsWith('m') ? skills : exams
+  const asked = String(args.widgetParameter || '').trim().toLowerCase().normalize('NFD').replace(/[^a-z]/g, '')
+  const kind = (KINDS.find(([word]) => asked && (asked.startsWith(word) || word.startsWith(asked))) || KINDS[0])[2]
   Script.setWidget(build(kind, config.widgetFamily || 'medium', loaded))
 } else {
   const menu = new Alert()
   menu.title = 'Majorant'
   menu.message = loaded.problem ? loaded.problem.join('. ') : 'Quel widget veux-tu voir ?'
-  for (const name of ['Prochaines épreuves', 'Ma régularité', 'Maîtrise des chapitres']) menu.addAction(name)
+  for (const [, name] of KINDS) menu.addAction(name)
   menu.addCancelAction('Fermer')
   const choice = await menu.presentSheet()
-  if (choice >= 0) await build([exams, regularity, skills][choice], 'medium', loaded).presentMedium()
+  if (choice >= 0) {
+    const [, , kind] = KINDS[choice]
+    if (kind.small) await build(kind, 'small', loaded).presentSmall()
+    else await build(kind, 'medium', loaded).presentMedium()
+  }
 }
 Script.complete()

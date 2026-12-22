@@ -10,7 +10,10 @@ import { syncDossier } from '../src/relay/dossier-service'
 import { connectRelay, disconnectRelay } from '../src/relay/relay-service'
 import { disconnectDevice } from '../src/relay/reminder-service'
 import { createWidgetScript, stopWidgets, widgetAccess, widgetsOutdated } from '../src/relay/widget-service'
-import { attempt, chapter, deadline, errorEntry, skill, subject, workspace } from './factories'
+import { aboutOf } from '../src/pedagogy/acquaintance'
+import { overallProgress, widgetDays } from '../src/planning/widget-days'
+import { cheerFor } from '../src/planning/word'
+import { attempt, chapter, deadline, errorEntry, skill, subject, task, workspace } from './factories'
 import { claude, CODE, fakeEnv, RELAY, signIn, SITE } from './fake-relay'
 import { runWidget, texts, type Family, type Phone } from './fake-scriptable'
 
@@ -63,7 +66,7 @@ describe('accès des widgets', () => {
     await call('retenir', { sujet: 'difficulte', texte: 'Souvenir secret' })
     await syncDossier(ws(), now, today)
     const body = await (await read(tokenIn(await createWidgetScript()))).text()
-    expect(Object.keys(JSON.parse(body) as object).sort()).toEqual(['chapitres', 'defi', 'echeances', 'envoye_le', 'erreurs', 'jour', 'regularite', 'semaine'])
+    expect(Object.keys(JSON.parse(body) as object).sort()).toEqual(['chapitres', 'defi', 'echeances', 'envoye_le', 'erreurs', 'jour', 'jours', 'progression', 'regularite', 'semaine'])
     expect(body).not.toMatch(/Souvenir secret|très personnelle|note privée|Prolonger/)
     expect(JSON.parse(body)).toMatchObject({ jour: today, erreurs: 1, regularite: { serie: 3 }, chapitres: [{ titre: 'Limites et continuité', competences: 1, testees: 1, erreurs: 1 }, { titre: 'Suites réelles', testees: 0 }] })
   })
@@ -149,9 +152,9 @@ describe('script Scriptable', () => {
 
   it.each(['small', 'medium', 'large', 'accessoryCircular', 'accessoryRectangular', 'accessoryInline'] as const)('s’affiche en %s, avec et sans données', async (family) => {
     const script = await ready()
-    for (const word of ['epreuves', 'regularite', 'maitrise']) expect((await show(script, phone(), family, word)).length).toBeGreaterThan(0)
+    for (const word of ['epreuves', 'regularite', 'maitrise', 'bonjour', 'mission', 'progression', 'echeance', 'citation']) expect((await show(script, phone(), family, word)).length).toBeGreaterThan(0)
     await syncDossier(workspace({}), now, today)
-    for (const word of ['epreuves', 'regularite', 'maitrise']) expect((await show(script, phone(), family, word)).length).toBeGreaterThan(0)
+    for (const word of ['epreuves', 'regularite', 'maitrise', 'bonjour', 'mission', 'progression', 'echeance', 'citation']) expect((await show(script, phone(), family, word)).length).toBeGreaterThan(0)
   })
 
   it('garde la dernière copie hors ligne, et l’efface quand l’accès est coupé', async () => {
@@ -182,14 +185,52 @@ describe('script Scriptable', () => {
     expect((await runWidget(script, phone(), { family: 'accessoryRectangular' })).widget!.props.backgroundImage).toBeUndefined()
   })
 
+  it('montre la vraie mission, prévue deux jours d’avance, puis avoue ne plus savoir', async () => {
+    const script = await ready(ws({ tasks: [task({ title: 'Revoir les suites', subjectId: 'm', plannedFor: today, estimatedMinutes: 20 })] }))
+    const shown = await show(script, phone(), 'medium', 'mission')
+    expect(shown).toContain('Mission du jour')
+    expect(shown.join(' ')).toMatch(/\d+ min/)
+    expect(await show(script, phone(new Date(2027, 0, 7, 7, 0)), 'medium', 'mission')).not.toContain('Mission inconnue')
+    expect(await show(script, phone(new Date(2027, 0, 8, 7, 0)), 'medium', 'mission')).toContain('Mission inconnue')
+    expect((await show(script, phone(new Date(2027, 0, 8, 7, 0)), 'medium', 'citation')).join(' ')).toContain('plus de nouvelles')
+  })
+
+  it('calcule la progression sur les chapitres commencés, sans rien inventer', async () => {
+    expect(overallProgress(ws(), today)).toEqual({ pct: 25, semaine: 25 })
+    expect(overallProgress(ws(), addDays(today, 10))).toEqual({ pct: 25, semaine: 0 })
+    expect(overallProgress(ws({ attempts: [] }), today)).toBeNull()
+    expect(await show(await ready(), phone(), 'small', 'progression')).toEqual(['Ma progression', '25 %', '+25 points en 7 jours'])
+    await syncDossier(ws({ attempts: [] }), now, today)
+    expect((await show(await createWidgetScript(), phone(), 'small', 'progression')).join(' ')).not.toContain('%')
+  })
+
+  it('n’affiche jamais une confidence dans le mot de Jarvis', () => {
+    const base = ws()
+    const about = { ...aboutOf(base), facts: [{ id: 'obstacle', text: 'peur secrète', date: today }] }
+    const told = { ...base, settings: { ...base.settings, about } }
+    expect(cheerFor(told, today, 0) + cheerFor(told, today, 1) + cheerFor(told, today, 2)).toBeTruthy()
+    expect(JSON.stringify(widgetDays(told, now))).not.toContain('peur secrète')
+  })
+
+  it('reste lisible avec un relais ou une application plus ancienne', async () => {
+    const script = await ready()
+    const old: Phone = { ...phone(), fetch: async (url, headers) => {
+      const { status, text } = await phone().fetch(url, headers)
+      const { jours: _, progression: __, ...rest } = JSON.parse(text) as Record<string, unknown>
+      return { status, text: JSON.stringify(rest) }
+    } }
+    expect(await show(script, old, 'medium', 'mission')).toContain('Mission inconnue')
+    expect(await show(script, old, 'small', 'progression')).toContain('À venir')
+  })
+
   it('demande une nouvelle lecture juste après minuit', async () => {
     const { refreshAfter } = await runWidget(await ready(), phone(new Date(2027, 0, 5, 23, 50)), { family: 'small' })
     expect(refreshAfter).toEqual(new Date(2027, 0, 6, 0, 1))
   })
 
-  it('propose un essai des trois widgets dans Scriptable', async () => {
+  it('propose un essai de chaque widget dans Scriptable', async () => {
     const { menu, widget } = await runWidget(await ready(), phone(), { choice: 2 })
-    expect(menu).toEqual(['Quel widget veux-tu voir ?', 'Prochaines épreuves', 'Ma régularité', 'Maîtrise des chapitres'])
+    expect(menu).toEqual(['Quel widget veux-tu voir ?', 'Prochaines épreuves', 'Ma régularité', 'Maîtrise des chapitres', 'Bonjour', 'Mission du jour', 'Ma progression', 'Prochaine échéance', 'Le mot de Jarvis'])
     expect(texts(widget)).toContain('À consolider d’abord')
   })
 })

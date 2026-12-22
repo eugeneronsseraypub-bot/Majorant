@@ -70,13 +70,13 @@ export function WidgetPanel() {
   return (
     <Card className="space-y-4">
       <p className="text-[15px]">
-        Prochaines épreuves, régularité et maîtrise des chapitres, sur ton écran d’accueil ou verrouillé.
+        Bonjour, mission du jour, progression, échéances, mot de Jarvis : huit widgets, sur ton écran d’accueil ou verrouillé.
         <span className="block text-sm text-muted">
           {access ? (access.readAt ? `Dernière lecture par un widget : ${moment(access.readAt)}.` : 'Script préparé, mais aucun widget ne l’a encore utilisé.') : 'Ils passent par Scriptable, une app gratuite de l’App Store.'}
         </span>
       </p>
       {!/iPhone|iPad/.test(navigator.userAgent) && <Notice>Fais-le depuis ton iPhone : les widgets montrent les données de l’appareil qui prépare le script.</Notice>}
-      {access && !script && widgetsOutdated(access) && <Notice>Les widgets ont de nouvelles couleurs. Refais le script (étape 2), puis colle-le à la place de l’ancien dans Scriptable.</Notice>}
+      {access && !script && widgetsOutdated(access) && <Notice>Cinq nouveaux widgets sont arrivés. Refais le script (étape 2), puis colle-le à la place de l’ancien dans Scriptable.</Notice>}
       {message && <Notice tone={message.tone}>{message.text}</Notice>}
 
       <ol className="space-y-4">
@@ -107,9 +107,9 @@ export function WidgetPanel() {
           Appui long sur l’écran d’accueil, Modifier, Ajouter un widget, Scriptable, puis choisis la taille.
         </Step>
         <Step number={5} title="Choisis son contenu">
-          Appui long sur le widget, Modifier le widget. Script : Majorant. Parameter : l’un de ces trois mots.
+          Appui long sur le widget, Modifier le widget. Script : Majorant. Parameter : l’un de ces mots. Taille moyenne pour bonjour, mission et citation ; petite pour progression et echeance.
           <span className="mt-2 flex flex-wrap gap-2">
-            {['epreuves', 'regularite', 'maitrise'].map((word) => (
+            {['bonjour', 'mission', 'progression', 'echeance', 'citation', 'epreuves', 'regularite', 'maitrise'].map((word) => (
               <code key={word} className="rounded-lg bg-sunken px-2.5 py-1 text-ink">{word}</code>
             ))}
           </span>
@@ -117,7 +117,7 @@ export function WidgetPanel() {
       </ol>
 
       <p className="text-sm text-muted">
-        Le script lit tes échéances, tes jours notés, les chiffres de ta semaine, la maîtrise de tes chapitres et ton nombre d’erreurs. Il ne peut rien modifier. Ne le partage pas. Les widgets reprennent ce que Majorant savait à sa dernière ouverture.
+        Le script lit ta mission et ton temps de travail du jour, les phrases de Jarvis, tes échéances, tes jours notés, les chiffres de ta semaine, la maîtrise de tes chapitres et ton nombre d’erreurs. Il ne peut rien modifier. Ne le partage pas. Les widgets reprennent ce que Majorant savait à sa dernière ouverture, et prévoient deux jours d’avance. Toucher un widget ouvre Scriptable : iOS ne permet pas d’ouvrir Majorant de là.
       </p>
       {access && <ConfirmButton className="w-full" label="Couper l’accès des widgets" confirmLabel="Confirmer ?" onConfirm={() => void stop()} />}
     </Card>
