@@ -9,6 +9,7 @@ import { aboutOf, classesOn, isDayOff } from '../pedagogy/acquaintance'
 import { closing, moodOf, morningTitle, nudgeTitle, reviewTitle, visitTitle, type Humor } from './cheer'
 import { buildDayPlan } from './engine'
 import { EVENING_DAYS } from './evening'
+import type { Voice } from './voice'
 import { cheerFor, notedOn, whenSentence, whySentence } from './word'
 
 /** Minutes après le début de séance. À fond : trois relances, puis Jarvis se tait. */
@@ -68,7 +69,7 @@ const MAX_MESSAGES = 40 - EVENING_DAYS
  * `launched` : un départ a été mené au bout aujourd'hui, plus rien à relancer. `quietMinutes` : un
  * minuteur tourne, aucune relance avant ce délai ; les suivantes restent si l'étudiant décroche.
  */
-export function coachMessages(ws: Workspace, now: Date, eveningTime: string, coach: CoachSettings, humor: Humor = 1, { launched = false, quietMinutes = 0 }: { launched?: boolean; quietMinutes?: number } = {}): Message[] {
+export function coachMessages(ws: Workspace, now: Date, eveningTime: string, coach: CoachSettings, humor: Humor = 1, { launched = false, quietMinutes = 0, voice = null }: { launched?: boolean; quietMinutes?: number; voice?: Voice | null } = {}): Message[] {
   const today = toISODate(now)
   const { name } = aboutOf(ws)
   const messages: Message[] = []
@@ -95,7 +96,7 @@ export function coachMessages(ws: Workspace, now: Date, eveningTime: string, coa
         evening ? `Objectif du soir : ${evening}.` : null,
         when ?? why,
       ].filter((l): l is string => Boolean(l))
-      if (lines.length > 0) messages.push({ date, time: coach.morning, title: morningTitle(date, mood, name), text: [...lines, mood === 'normal' ? cheerFor(ws, date, 0, true) : null, closing('matin', date, humor, mood)].filter(Boolean).join('\n') })
+      if (lines.length > 0) messages.push({ date, time: coach.morning, title: morningTitle(date, mood, name), text: [...lines, mood === 'normal' ? cheerFor(ws, date, 0, true, started, voice) : null, closing('matin', date, humor, mood)].filter(Boolean).join('\n') })
     }
 
     if (coach.visits !== false && i < VISIT_DAYS && (first || started) && mood !== 'examen') {
@@ -105,7 +106,7 @@ export function coachMessages(ws: Workspace, now: Date, eveningTime: string, coa
         if (!later(time) || (started && rank < times.length - 1)) return
         const text = started
           ? [noted ? `Déjà noté aujourd’hui : ${noted}.` : 'Tes cinq minutes sont faites, c’était le plus dur.', evening ? `Il reste pour ce soir : ${evening}. D’ici là, souffle.` : 'Ton programme du jour est terminé : la soirée est à toi.']
-          : [rank === 0 ? `Cinq minutes maintenant, et ta soirée sera plus légère : ${evening}.` : `Ta journée avance. Si tu as travaillé, note-le, que je suive. Sinon, on commence petit : ${evening}.`, when ?? why, cheerFor(ws, date, 1 + rank, true)]
+          : [rank === 0 ? `Cinq minutes maintenant, et ta soirée sera plus légère : ${evening}.` : `Ta journée avance. Si tu as travaillé, note-le, que je suive. Sinon, on commence petit : ${evening}.`, when ?? why, cheerFor(ws, date, 1 + rank, true, started, voice)]
         messages.push({ date, time, title: visitTitle(date, rank, started, name), text: text.filter(Boolean).join('\n') })
       })
     }
@@ -115,7 +116,7 @@ export function coachMessages(ws: Workspace, now: Date, eveningTime: string, coa
     nudges.forEach((delay, rank) => {
       const minutes = toMinutes(eveningTime) + delay
       if (!coach.nudge || !evening || started || minutes >= 24 * 60 || !later(toClock(minutes))) return
-      messages.push({ date, time: toClock(minutes), title: nudgeTitle(date, rank, name), text: nudgeText(rank, evening, mood === 'normal' ? cheerFor(ws, date, 2, true) : when ?? '', closing('relance', date, humor, mood)).replace(/\n\n+/g, '\n') })
+      messages.push({ date, time: toClock(minutes), title: nudgeTitle(date, rank, name), text: nudgeText(rank, evening, mood === 'normal' ? cheerFor(ws, date, 2, true, started, voice) : when ?? '', closing('relance', date, humor, mood)).replace(/\n\n+/g, '\n') })
     })
 
     if (coach.review && at(date, coach.review) > now && (first || noted !== null)) {

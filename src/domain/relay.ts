@@ -58,8 +58,8 @@ export const MAX_PHOTO_LENGTH = 1_400_000
 export const relayQuestionSchema = z
   .object({
     id: z.uuid(),
-    /** « analyse » : relever les compétences, le cours et les exercices des pages jointes. */
-    kind: z.enum(['question', 'analyse']).default('question'),
+    /** « analyse » : relever les compétences, le cours et les exercices des pages jointes. « mots » : écrire ce que Jarvis dira ces jours-ci. */
+    kind: z.enum(['question', 'analyse', 'mots']).default('question'),
     /** Conversation : vide pour la générale, sinon propre à une chose à faire. */
     thread: z.string().max(80).default(''),
     /** Tâche et exercice concernés ; vide pour une question libre. */
@@ -73,6 +73,15 @@ export const relayAnswerSchema = z.object({ seq: z.number().int().positive(), qu
 
 export type RelayQuestion = z.infer<typeof relayQuestionSchema>
 export type RelayAnswer = z.infer<typeof relayAnswerSchema>
+
+/** Mots de Jarvis pour un jour. Ils servent aussi aux notifications : rien d'intime, l'écran peut être vu. */
+const spokenWord = z.string().trim().min(5).max(120)
+/** Le widget montre la citation et cette phrase en entier. */
+export const QUOTE_LINE_MAX = 64
+export const relayWordsSchema = z.array(
+  z.object({ date: calendarDate, morning: spokenWord, afternoon: spokenWord, evening: spokenWord, /** Dès que du travail est noté. */ done: spokenWord, /** Sous la citation du widget. */ quote: z.string().trim().min(5).max(QUOTE_LINE_MAX) }),
+).min(1).max(4)
+export type RelayWords = z.infer<typeof relayWordsSchema>
 
 const key = z.string().trim().min(1).max(40)
 /** Numéro de la page envoyée, de 1 à `photos` ; null si le contenu ne vient d'aucune page. */

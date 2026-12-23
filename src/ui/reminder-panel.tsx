@@ -5,6 +5,7 @@ import { useFocus } from '../data/focus-store'
 import { useMascotPrefs } from '../data/jarvis-store'
 import { launchedOn, useLaunches } from '../data/launch-store'
 import { useRelayLink } from '../data/relay-db'
+import { useVoiceState } from '../data/voice-store'
 import { defaultCoach, type CoachSettings } from '../domain/relay'
 import { changeCoach, changeReminderTime, declineReminder, DEFAULT_TIME, disableReminder, enableReminder, eveningsReady, reminderSupport, syncReminder, testReminder } from '../relay/reminder-service'
 import { RelayError } from '../relay/relay-service'
@@ -22,6 +23,7 @@ export function useReminderSync() {
   // Un départ mené au bout annule les relances du soir ; un minuteur en marche aussi.
   const launched = launchedOn(today, useLaunches())
   const working = useFocus() !== null
+  const { voice } = useVoiceState()
   useEffect(() => {
     if (!active) return
     const sync = () => {
@@ -33,7 +35,7 @@ export function useReminderSync() {
       clearTimeout(timer)
       window.removeEventListener('online', sync)
     }
-  }, [active, ws, today, humor, launched, working])
+  }, [active, ws, today, humor, launched, working, voice])
 }
 
 export function ReminderPanel() {

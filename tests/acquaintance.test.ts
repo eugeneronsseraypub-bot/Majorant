@@ -104,7 +104,6 @@ describe('le mot du jour', () => {
     expect(word.recap).toBe('Aujourd’hui, déjà : 1 exercice réussi sans aide (« Exercice 4 »), 1 point de cours récité (« Définition »), 25 min de travail.')
     expect(word.when).toBe('Pour « Khôlle de maths », dimanche 10 janvier, dans 19 jours.')
     expect(word.why).toMatch(/« Limites »\.$/)
-    expect(word.goal).toBe('Plus loin, ton but : « une école d’aéronautique ».')
   })
 
   it('ne prend pas l’absence de note pour une absence de travail', () => {
@@ -180,8 +179,7 @@ describe('des nouvelles dans la journée', () => {
     const messages = [...eveningMessages(ws, morning, '20:00'), ...coachMessages(ws, morning, '20:00', coach)]
     expect(messages.filter((m) => m.title.includes('Camille')).length).toBe(messages.length)
     const all = messages.map((m) => `${m.title}\n${m.text}`).join('\n')
-    expect(all).toContain('une école d’aéronautique')
-    for (const secret of ['téléphone', 'comprendre le vol', 'premier 18', 'stress', 'à plat']) expect(all).not.toContain(secret)
+    for (const secret of ['aéronautique', 'téléphone', 'comprendre le vol', 'premier 18', 'stress', 'à plat']) expect(all).not.toContain(secret)
   })
 
   it('reste dans ce que le relais accepte', () => {

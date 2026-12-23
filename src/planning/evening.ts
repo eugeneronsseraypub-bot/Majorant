@@ -4,6 +4,7 @@ import type { Workspace } from '../domain/schema'
 import { closing, moodOf, type Humor } from './cheer'
 import { aboutOf } from '../pedagogy/acquaintance'
 import { buildDayPlan, type DayPlan } from './engine'
+import type { Voice } from './voice'
 import { cheerFor, whySentence } from './word'
 
 export interface EveningMessage {
@@ -30,7 +31,7 @@ function nextExam(ws: Workspace, date: ISODate): string | null {
 }
 
 /** Null s'il n'y a rien à faire : mieux vaut aucune notification qu'une notification vide. */
-export function eveningMessage(ws: Workspace, plan: DayPlan, date: ISODate, humor: Humor = 1): EveningMessage | null {
+export function eveningMessage(ws: Workspace, plan: DayPlan, date: ISODate, humor: Humor = 1, voice: Voice | null = null): EveningMessage | null {
   const planned = plan.today.length > 0
   const items = planned ? plan.today : plan.later.slice(0, OPTIONAL)
   if (items.length === 0) return null
@@ -41,7 +42,7 @@ export function eveningMessage(ws: Workspace, plan: DayPlan, date: ISODate, humo
   const mood = moodOf(ws, date)
   const why = exam ?? whySentence(ws, items[0])
   if (why) lines.push(why)
-  if (planned && mood === 'normal') lines.push(cheerFor(ws, date, 2, true))
+  if (planned && mood === 'normal') lines.push(cheerFor(ws, date, 2, true, undefined, voice))
   lines.push(closing('soir', date, humor, mood))
   const { name } = aboutOf(ws)
   const title = planned ? `e soir : ${formatMinutes(plan.plannedMinutes)} de travail` : 'e soir, si tu veux avancer'
@@ -56,13 +57,13 @@ const outdated = (days: number) => (days === 0 ? null : `Programme calculé ${da
  * Chaque ouverture de l'application les remplace : un message d'un autre jour que le premier
  * ne part que si elle est restée fermée, et il le dit.
  */
-export function eveningMessages(ws: Workspace, now: Date, time: string, humor: Humor = 1): EveningMessage[] {
+export function eveningMessages(ws: Workspace, now: Date, time: string, humor: Humor = 1, voice: Voice | null = null): EveningMessage[] {
   const today = toISODate(now)
   const [hours = 18, minutes = 0] = time.split(':').map(Number)
   return Array.from({ length: EVENING_DAYS }, (_, i) => addDays(today, i)).flatMap((date, i) => {
     const [year = 0, month = 1, day = 1] = date.split('-').map(Number)
     const at = new Date(year, month - 1, day, hours, minutes)
-    const message = at < now ? null : eveningMessage(ws, buildDayPlan(ws, at), date, humor)
+    const message = at < now ? null : eveningMessage(ws, buildDayPlan(ws, at), date, humor, voice)
     return message ? [{ ...message, text: [message.text, outdated(i)].filter(Boolean).join('\n') }] : []
   })
 }

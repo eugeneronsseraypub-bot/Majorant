@@ -6,6 +6,7 @@ import { quietMinutes } from '../data/focus-store'
 import { loadMemory, loadPrefs } from '../data/jarvis-store'
 import { launchedOn } from '../data/launch-store'
 import { relayDb, type RelayLink } from '../data/relay-db'
+import { emptyVoice, loadVoiceState, saveVoiceState } from '../data/voice-store'
 import { addDays, toISODate } from '../domain/dates'
 import { defaultCoach, type CoachSettings, type RelayReminder } from '../domain/relay'
 import type { Workspace } from '../domain/schema'
@@ -49,12 +50,13 @@ async function subscribe(link: RelayLink): Promise<PushSubscription> {
 async function upload(link: RelayLink, subscription: PushSubscription, ws: Workspace, time: string, coach = link.reminder?.coach ?? defaultCoach): Promise<void> {
   const now = new Date()
   const humor = wantedHumor(loadPrefs(), loadMemory())
+  const { voice } = loadVoiceState()
   const { endpoint, keys } = subscription.toJSON()
   if (!endpoint || !keys?.p256dh || !keys.auth) throw new RelayError('Ce navigateur n’a pas pu activer les notifications.')
   const reminder: RelayReminder = {
     address: endpoint, p256dh: keys.p256dh, auth: keys.auth, time,
     until: addDays(toISODate(now), EVENING_DAYS - 1),
-    messages: [...eveningMessages(ws, now, time, humor), ...coachMessages(ws, now, time, coach, humor, { launched: launchedOn(toISODate(now)), quietMinutes: quietMinutes(now.getTime()) })],
+    messages: [...eveningMessages(ws, now, time, humor, voice), ...coachMessages(ws, now, time, coach, humor, { launched: launchedOn(toISODate(now)), quietMinutes: quietMinutes(now.getTime()), voice })],
   }
   const sent = JSON.stringify(reminder)
   if (sent !== link.reminder?.sent) await signedCall(link, 'POST', '/rappels', sent)
@@ -116,5 +118,6 @@ export const declineReminder = () => relayDb.link.update('app', { reminderDeclin
 export async function disconnectDevice(): Promise<void> {
   if ((await relayDb.link.get('app'))?.reminder) await disableReminder().catch(() => undefined)
   await stopWidgets().catch(() => undefined)
+  saveVoiceState(emptyVoice)
   await disconnectRelay()
 }

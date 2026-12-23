@@ -1,5 +1,5 @@
 /**
- * Ce que Jarvis sait de l'étudiant : uniquement ce qu'il a raconté, avec ses mots.
+ * Ce que Jarvis sait de l'étudiant : uniquement ce qu'il a raconté. Il s'en sert, il ne le récite pas.
  * Une question à la fois, une seule par jour après les deux premières. Fonctions pures.
  */
 import { addDays, daysBetween, weekdayOf, type ISODate } from '../domain/dates'
@@ -26,12 +26,12 @@ export const questions: Record<QuestionId, Question> = {
   prenom: { id: 'prenom', text: 'Comment je t’appelle ?', use: 'Prénom ou surnom, comme tu préfères.', placeholder: 'Ton prénom', label: 'Je t’appelle' },
   forme: { id: 'forme', text: 'Et toi, comment ça va aujourd’hui ?', use: 'J’adapte mon ton, et la taille du premier pas.', placeholder: '', label: 'Ta forme' },
   vacances: { id: 'vacances', text: 'Rien dans ton emploi du temps aujourd’hui. Tu es en vacances jusqu’à quand ?', use: 'En vacances, je te donne des nouvelles en journée, pas seulement le soir.', placeholder: '', label: 'Vacances' },
-  but: { id: 'but', text: 'Tu vises quoi, après la prépa ? Une école, un métier, une envie, même floue.', use: 'Je te le rappellerai les soirs où tu ne sais plus pourquoi tu fais tout ça.', placeholder: 'Une école d’aéronautique, par exemple', label: 'Ton but' },
-  pourquoi: { id: 'pourquoi', text: 'Qu’est-ce qui te plaît assez là-dedans pour tenir ?', use: 'C’est ta raison à toi, pas la mienne.', placeholder: 'Comprendre comment les choses volent', label: 'Ta raison' },
-  obstacle: { id: 'obstacle', text: 'Qu’est-ce qui t’empêche le plus souvent de t’y mettre ?', use: 'Je t’aiderai à passer ce moment-là.', placeholder: 'Mon téléphone, la fatigue…', label: 'Ce qui te freine' },
-  passion: { id: 'passion', text: 'En dehors de la prépa, tu aimes faire quoi ?', use: 'Il y a une vie après les exercices, et je ne veux pas l’oublier.', placeholder: 'Du sport, de la musique…', label: 'Ce que tu aimes' },
-  recharge: { id: 'recharge', text: 'Qu’est-ce qui te remet d’aplomb après une grosse journée ?', use: 'Je te le proposerai les soirs difficiles.', placeholder: 'Un film, une balade…', label: 'Ce qui te recharge' },
-  fierte: { id: 'fierte', text: 'Raconte-moi une réussite dont tu te souviens avec plaisir. Scolaire ou pas.', use: 'Je te la rappellerai un jour où tu douteras.', placeholder: 'Le jour où…', label: 'Une réussite' },
+  but: { id: 'but', text: 'Tu vises quoi, après la prépa ? Une école, un métier, une envie, même floue.', use: 'Pour te parler de ce qui compte pour toi, pas de réussite en général.', placeholder: 'Une école d’aéronautique, par exemple', label: 'Ton but' },
+  pourquoi: { id: 'pourquoi', text: 'Qu’est-ce qui te plaît assez là-dedans pour tenir ?', use: 'Ça m’aide à trouver les mots les jours où c’est long.', placeholder: 'Comprendre comment les choses volent', label: 'Ta raison' },
+  obstacle: { id: 'obstacle', text: 'Qu’est-ce qui t’empêche le plus souvent de t’y mettre ?', use: 'Je choisirai mes conseils d’après ça.', placeholder: 'Mon téléphone, la fatigue…', label: 'Ce qui te freine' },
+  passion: { id: 'passion', text: 'En dehors de la prépa, tu aimes faire quoi ?', use: 'Il y a une vie après les exercices : je veux qu’il lui reste du temps.', placeholder: 'Du sport, de la musique…', label: 'Ce que tu aimes' },
+  recharge: { id: 'recharge', text: 'Qu’est-ce qui te remet d’aplomb après une grosse journée ?', use: 'Les soirs difficiles, je te pousserai à t’arrêter à temps.', placeholder: 'Un film, une balade…', label: 'Ce qui te recharge' },
+  fierte: { id: 'fierte', text: 'Raconte-moi une réussite dont tu te souviens avec plaisir. Scolaire ou pas.', use: 'Je veux savoir ce qui marche chez toi, pas seulement ce qui coince.', placeholder: 'Le jour où…', label: 'Une réussite' },
   matiere: { id: 'matiere', text: 'Quelle matière te donne le plus de mal en ce moment, et pourquoi à ton avis ?', use: 'Je serai plus attentif avec celle-là.', placeholder: 'La physique, parce que…', label: 'La matière qui résiste' },
   soutien: { id: 'soutien', text: 'Quand un exercice te résiste, tu préfères que je te pousse ou que je te rassure ?', use: 'Je m’y tiendrai.', placeholder: 'Que tu me pousses', label: 'Comment t’aider' },
   moment: { id: 'moment', text: 'À quel moment de la journée tu te concentres le mieux ?', use: 'Utile les jours sans cours.', placeholder: 'Le matin, après le café', label: 'Ton meilleur moment' },
@@ -54,6 +54,29 @@ export function classesOn(ws: Pick<Workspace, 'settings' | 'slots'>, date: ISODa
 export function isDayOff(ws: Pick<Workspace, 'settings' | 'slots'>, date: ISODate): boolean {
   if (onHoliday(aboutOf(ws), date)) return true
   return classesOn(ws, date).length === 0 && (weekdayOf(date) >= 6 || ws.slots.some((s) => s.kind !== 'etude'))
+}
+
+/** Ce dont l'étudiant a besoin, deviné par mots-clés dans ses réponses. Claude, lui, lit et comprend vraiment. */
+export type Need = 'ecran' | 'fatigue' | 'choix' | 'peur' | 'envie' | 'entraide' | 'soiree' | 'apres' | 'pousser' | 'rassurer' | 'bonne_heure'
+const clues: [FactId, RegExp, Need][] = [
+  ['obstacle', /t[ée]l[ée]phone|portable|[ée]cran|r[ée]seaux|tiktok|insta|youtube|vid[ée]o|\bjeux?\b/i, 'ecran'],
+  ['obstacle', /fatigu|sommeil|dormir|[ée]puis|crev/i, 'fatigue'],
+  ['obstacle', /par o[uù]|commencer|trop de|organis|m[’']y mettre/i, 'choix'],
+  ['obstacle', /peur|stress|rater|[ée]chou|nul|angoiss|niveau/i, 'peur'],
+  ['obstacle', /envie|flemme|ennu|motiv|paress/i, 'envie'],
+  ['pourquoi', /\bamis?\b|\bamies?\b|copains|potes|classe|camarade/i, 'entraide'],
+  ['pourquoi', /famille|parents|m[èe]re|p[èe]re|fr[èe]re|s(?:œ|oe)ur|copine|copain\b/i, 'soiree'],
+  ['passion', /./, 'apres'],
+  ['recharge', /./, 'apres'],
+  ['soutien', /pouss|secou|exige/i, 'pousser'],
+  ['soutien', /rassur|calm|douce/i, 'rassurer'],
+]
+const bestMoments = [/matin|r[ée]veil/i, /apr[èe]s[- ]midi|midi/i, /soir|nuit/i]
+
+export function needsOf(about: About, moment: number): Need[] {
+  const needs = clues.filter(([id, clue]) => clue.test(factOf(about, id) ?? '')).map(([, , need]) => need)
+  if (bestMoments[moment]?.test(factOf(about, 'moment') ?? '')) needs.unshift('bonne_heure')
+  return [...new Set(needs)]
 }
 
 /** La question du moment, ou null : jamais plus d'une à la fois, et pas de questionnaire. */

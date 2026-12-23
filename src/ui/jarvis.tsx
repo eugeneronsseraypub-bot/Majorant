@@ -1,15 +1,19 @@
 /** Jarvis dans l'application : envoi du dossier, souvenirs. */
 import { ClipboardCheck, Timer, Zap } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { launchedOn, useLaunches } from '../data/launch-store'
 import { loadMemory, rateTone, resetJarvis, saveMemory, savePrefs, useMascotPrefs } from '../data/jarvis-store'
 import { accessoriesOf, acknowledge, earnedBadges, mascotReaction, type MascotPrefs, type Place, type Reaction } from '../pedagogy/mascot'
 import { Mascot } from './components/Mascot'
 import { useRelayLink } from '../data/relay-db'
-import { daysBetween, formatMinutes } from '../domain/dates'
+import { emptyVoice, saveVoiceState, useVoiceState } from '../data/voice-store'
+import { daysBetween, formatMinutes, formatShortDate } from '../domain/dates'
+import { aboutOf } from '../pedagogy/acquaintance'
 import { buildDayPlan } from '../planning/engine'
+import { basisOf } from '../planning/voice'
 import { dailyWord } from '../planning/welcome'
 import { sendQuestion } from '../relay/chat-service'
+import { syncVoice } from '../relay/voice-service'
 import { JARVIS, JARVIS_CONTEXT } from '../relay/threads'
 import { forgetMemory, loadMemories, syncDossier, type Memory } from '../relay/dossier-service'
 import { bigButton, Button, ButtonLink, Card, ConfirmButton, FoldedSection, List, Notice } from './components/primitives'
@@ -24,6 +28,7 @@ const REFRESH_MS = 30 * 60_000
 export function useDossierSync() {
   const { ws, today } = useWorkspace()
   const connected = Boolean(useRelayLink())
+  const { voice } = useVoiceState()
   useEffect(() => {
     if (!connected) return
     const sync = () => {
@@ -37,7 +42,39 @@ export function useDossierSync() {
       clearInterval(refresh)
       window.removeEventListener('online', sync)
     }
-  }, [ws, today, connected])
+  }, [ws, today, connected, voice])
+}
+
+/** L'étudiant répond souvent à plusieurs questions de suite : une seule demande pour toutes. */
+const VOICE_DELAY_MS = 45_000
+const VOICE_FIRST_DELAY_MS = 4000
+const VOICE_CHECK_MS = 15_000
+
+/** Fait écrire par Claude les mots de Jarvis pour les prochains jours, et relève sa réponse. */
+export function useVoiceSync() {
+  const { ws, today } = useWorkspace()
+  const connected = Boolean(useRelayLink())
+  const wanted = useMascotPrefs().ownWords !== false
+  const { pending, date } = useVoiceState()
+  const waiting = pending !== null
+  const basis = basisOf(ws, today)
+  const latest = useRef(ws)
+  useEffect(() => {
+    latest.current = ws
+  })
+  useEffect(() => {
+    // Rien à écrire pour une application encore vide.
+    if (!connected || !wanted || !aboutOf(latest.current).name) return
+    const sync = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) void syncVoice(latest.current, new Date(), today).catch(() => undefined)
+    }
+    const timer = setTimeout(sync, date === today && !waiting ? VOICE_DELAY_MS : VOICE_FIRST_DELAY_MS)
+    const check = setInterval(sync, waiting ? VOICE_CHECK_MS : REFRESH_MS)
+    return () => {
+      clearTimeout(timer)
+      clearInterval(check)
+    }
+  }, [basis, today, connected, wanted, waiting, date])
 }
 
 const QUICK_QUESTIONS = ['Qu’est-ce que je dois faire maintenant ?', 'Fais le point sur ma semaine.', 'Je n’ai pas envie de travailler.']
@@ -79,9 +116,10 @@ export function JarvisHeader() {
   const first = queue[0]
   const short = queue.find((i) => i.minutes <= SHORT_MINUTES && i !== first)
   const { reaction, accessories, prefs } = useMascot('jarvis')
+  const { voice } = useVoiceState()
   const launched = launchedOn(today, useLaunches())
   const cold = !launched && plan.doneMinutes === 0
-  const word = useMemo(() => dailyWord(ws, new Date(), first, launched, prefs.humor), [ws, first, launched, prefs.humor])
+  const word = useMemo(() => dailyWord(ws, new Date(), first, launched, prefs.humor, voice), [ws, first, launched, prefs.humor, voice])
   const event = reaction.line && !['mission', 'matin', 'libre'].includes(reaction.situation)
   const [rated, setRated] = useState<string | null>(null)
   const exams = ws.deadlines.filter((d) => d.date >= today && daysBetween(today, d.date) <= SOON_DAYS && d.kind !== 'autre' && !reaction.line?.includes(d.title))
@@ -112,7 +150,7 @@ export function JarvisHeader() {
           {reaction.line && rated === reaction.line && <p className="-mb-2 flex min-h-11 items-center text-sm text-muted">Noté. J’ajuste mon ton.</p>}
         </div>
       </section>
-      <DailyPoint word={word} full />
+      <DailyPoint word={word} />
       <section aria-label="Tout de suite" className="mb-6">
         {first && (
           <Button variant="primary" className={`${bigButton} px-5`} onClick={() => (cold ? mission.launch(first) : mission.start(first))}>
@@ -200,14 +238,14 @@ function Slider<T extends string | number>({ label, value, options, onChange }: 
   )
 }
 
-function Switch({ label, detail, checked, onChange }: { label: string; detail?: string; checked: boolean; onChange: () => void }) {
+function Switch({ label, detail, disabled, checked, onChange }: { label: string; detail?: string; disabled?: boolean; checked: boolean; onChange: () => void }) {
   return (
     <label className="flex min-h-12 items-center gap-3 py-1.5 text-[15px]">
       <span className="min-w-0 flex-1">
         <span className="block font-medium">{label}</span>
         {detail && <span className="block text-sm text-muted">{detail}</span>}
       </span>
-      <input type="checkbox" className="switch" aria-label={label} checked={checked} onChange={onChange} />
+      <input type="checkbox" className="switch" aria-label={label} disabled={disabled} checked={checked} onChange={onChange} />
     </label>
   )
 }
@@ -216,6 +254,14 @@ function Switch({ label, detail, checked, onChange }: { label: string; detail?: 
 export function MascotSettings() {
   const prefs = useMascotPrefs()
   const set = (change: Partial<MascotPrefs>) => savePrefs({ ...prefs, ...change })
+  const connected = Boolean(useRelayLink())
+  const { voice, pending } = useVoiceState()
+  const ownWords = connected && prefs.ownWords !== false
+  const writing = !connected ? 'Il faut ton relais. Sans lui, il choisit parmi des phrases préparées.'
+    : !ownWords ? 'Il choisit parmi des phrases préparées, sans IA.'
+    : pending ? 'Claude est en train d’écrire. D’ici là, des phrases préparées.'
+    : voice ? `Écrits le ${formatShortDate(voice.date)}. Une demande par jour en général, trois au plus, sur ton abonnement.`
+    : 'Pas encore écrits. D’ici là, des phrases préparées.'
   return (
     <>
       <Card className="mb-3 space-y-1">
@@ -225,6 +271,7 @@ export function MascotSettings() {
         <Slider label="Fréquence" value={prefs.frequency} onChange={(frequency) => set({ frequency })} options={[{ value: 'silencieux', label: 'Silence' }, { value: 'important', label: 'L’important' }, { value: 'souvent', label: 'Souvent' }]} />
       </Card>
       <Card className="mb-3 divide-y divide-line py-1.5">
+        <Switch label="Ses mots écrits par Claude" detail={writing} disabled={!connected} checked={ownWords} onChange={() => { set({ ownWords: !ownWords }); if (ownWords) saveVoiceState(emptyVoice) }} />
         <Switch label="Discret en cours" detail="Il se tait pendant ton emploi du temps." checked={prefs.discreetInClass} onChange={() => set({ discreetInClass: !prefs.discreetInClass })} />
         <Switch label="Animations" checked={prefs.animations} onChange={() => set({ animations: !prefs.animations })} />
       </Card>

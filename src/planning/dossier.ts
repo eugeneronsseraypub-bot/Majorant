@@ -12,6 +12,7 @@ import { balanceAdvice, balanceOf } from './balance'
 import { buildDayPlan } from './engine'
 import { aboutOf, formLabels, formOn, onHoliday, questions, type FactId } from '../pedagogy/acquaintance'
 import { slotsOn } from './timetable'
+import type { Voice } from './voice'
 import { overallProgress, widgetDays } from './widget-days'
 
 const RECENT_ATTEMPTS = 15
@@ -30,7 +31,7 @@ export const jarvisTone = (prefs: MascotPrefs, memory: MascotMemory) => ({
   retours: memory.feedback,
 })
 
-export function buildDossier(ws: Workspace, now: Date, today: ISODate, tone?: ReturnType<typeof jarvisTone>, challenge: ChallengeId | null = null) {
+export function buildDossier(ws: Workspace, now: Date, today: ISODate, tone?: ReturnType<typeof jarvisTone>, challenge: ChallengeId | null = null, voice: Voice | null = null) {
   const subjectName = (id: string | null) => ws.subjects.find((s) => s.id === id)?.name ?? null
   const chapterTitle = (id: string | null) => ws.chapters.find((c) => c.id === id)?.title ?? null
   const plan = buildDayPlan(ws, now)
@@ -64,7 +65,7 @@ export function buildDossier(ws: Workspace, now: Date, today: ISODate, tone?: Re
       minutes_faites: plan.doneMinutes,
       minutes_disponibles: plan.capacityMinutes,
     },
-    widgets: { jours: widgetDays(ws, now), progression: overallProgress(ws, today) },
+    widgets: { jours: widgetDays(ws, now, voice), progression: overallProgress(ws, today) },
     emploi_du_temps: { [today]: day(today), [tomorrow]: day(tomorrow) },
     echeances: ws.deadlines
       .filter((d) => d.date >= today && d.date <= addDays(today, DEADLINE_DAYS))

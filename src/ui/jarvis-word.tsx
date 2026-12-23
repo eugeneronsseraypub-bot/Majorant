@@ -1,5 +1,5 @@
 /** Jarvis donne des nouvelles et en demande : le point du jour, sa question, et ce qu'il sait de l'étudiant. */
-import { CalendarClock, CheckCircle2, Flag, Mountain } from 'lucide-react'
+import { CalendarClock, CheckCircle2, Flag } from 'lucide-react'
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { tellJarvis } from '../data/repositories'
@@ -18,8 +18,8 @@ const Fact = ({ icon, children }: { icon: ReactNode; children: ReactNode }) => (
   </li>
 )
 
-/** Ce qui est fait, pour quand, et dans quel but. La mission elle-même est juste en dessous. */
-export function DailyPoint({ word, full = false }: { word: DailyWord; /** Avec le but à long terme. À l'accueil, la mission doit rester visible. */ full?: boolean }) {
+/** Ce qui est fait, pour quand, et à quoi ça sert. La mission elle-même est juste en dessous. */
+export function DailyPoint({ word }: { word: DailyWord }) {
   return (
     <section aria-label="Où tu en es" className="mb-3 rounded-2xl bg-surface px-3.5 py-2.5">
       <ul className="space-y-1 text-[15px] leading-snug">
@@ -28,7 +28,6 @@ export function DailyPoint({ word, full = false }: { word: DailyWord; /** Avec l
           {word.when ? bindPunctuation(word.when) : <>Je ne connais aucune date d’épreuve. <Link to="/travail/echeances" className="font-semibold text-accent underline-offset-2 hover:underline">Ajoute la prochaine</Link></>}
         </Fact>
         {word.why && <Fact icon={<Flag size={18} />}>{bindPunctuation(word.why)}</Fact>}
-        {full && word.goal && <Fact icon={<Mountain size={18} />}>{bindPunctuation(word.goal)}</Fact>}
       </ul>
     </section>
   )
@@ -37,9 +36,9 @@ export function DailyPoint({ word, full = false }: { word: DailyWord; /** Avec l
 const replyTo = (id: QuestionId, text: string) =>
   id === 'prenom' ? `Enchanté, ${text}. Moi, c’est Jarvis, et je suis là toute l’année.`
   : id === 'forme' ? formReplies[text as DayForm]
-  : id === 'but' ? 'C’est noté. Je m’en souviendrai les soirs où ce sera long.'
+  : id === 'but' ? 'Merci. Je ne vais pas te le réciter : je vais m’en servir.'
   : id === 'vacances' ? 'Noté. Je passerai te voir en journée, sans envahir tes vacances.'
-  : 'Merci de me l’avoir raconté. Je m’en souviendrai.'
+  : 'Merci de me l’avoir raconté. J’en tiendrai compte.'
 
 /** Une seule question à la fois. Y répondre ou la passer, sans insistance. */
 export function QuestionCard() {
@@ -138,7 +137,7 @@ export function AboutList() {
           </div>
         </>
       )}
-      <p className="mt-3 px-1 text-sm text-muted">Ces réponses sont dans tes sauvegardes. Si ton relais est connecté, Claude les lit pour te répondre. Tes confidences ne s’affichent jamais dans une notification.</p>
+      <p className="mt-3 px-1 text-sm text-muted">Ces réponses sont dans tes sauvegardes. Si ton relais est connecté, Claude les lit pour te parler juste. Jarvis ne te les récite pas, et elles ne s’affichent jamais dans une notification.</p>
     </FoldedSection>
   )
 }

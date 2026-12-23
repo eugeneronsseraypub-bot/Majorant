@@ -1,14 +1,16 @@
 /**
  * Ce que Jarvis dit de la journée : ce qui est noté, ce qui vient, pour quand, dans quel but.
- * Chaque phrase s'appuie sur une donnée de Majorant ou sur ce que l'étudiant lui a raconté.
+ * Chaque phrase s'appuie sur une donnée de Majorant. Ce que l'étudiant a confié oriente le choix
+ * des mots, mais ne lui est jamais récité.
  * Ce qui n'est pas noté est inconnu : il le dit, sans reproche. Fonctions pures.
  */
 import { daysBetween, formatLongDate, formatMinutes, toISODate, type ISODate } from '../domain/dates'
 import type { Attempt, Deadline, Workspace } from '../domain/schema'
-import { aboutOf, factOf, formOn } from '../pedagogy/acquaintance'
+import { aboutOf, factOf, formOn, needsOf, type Need } from '../pedagogy/acquaintance'
 import { streak, weekRecap } from '../pedagogy/mascot'
 import { isProof, skillMastery } from '../pedagogy/mastery'
 import type { WorkItem } from './engine'
+import { writtenWord, type Voice } from './voice'
 
 /** Au-delà, une épreuve est trop loin pour dire « pour quand ». */
 const EXAM_DAYS = 45
@@ -72,10 +74,9 @@ export function whenSentence(ws: Workspace, item: WorkItem | undefined, today: I
   return `${linked ? 'Pour' : 'Prochaine épreuve notée :'} ${quoted(exam.title)}, ${days <= 1 ? inDays(days) : `${lower(formatLongDate(exam.date))}, ${inDays(days)}`}.`
 }
 
-/** À quoi sert la mission dans le chapitre. Sans chapitre, le but que l'étudiant a donné. */
+/** À quoi sert la mission dans le chapitre. */
 export function whySentence(ws: Workspace, item: WorkItem | undefined): string | null {
   const chapter = item && ws.chapters.find((c) => c.id === chapterIdOf(ws, item))
-  const goal = factOf(aboutOf(ws), 'but')
   if (chapter) {
     const skills = ws.skills.filter((s) => s.chapterId === chapter.id)
     const solid = skills.filter((s) => skillMastery(s.id, ws.attempts).level >= 3).length
@@ -85,7 +86,7 @@ export function whySentence(ws: Workspace, item: WorkItem | undefined): string |
     if (solid === 0) return `Pour rendre solides les compétences de ${name}.`
     return `Déjà ${solid} compétence${solid > 1 ? 's' : ''} solide${solid > 1 ? 's' : ''} sur ${skills.length} dans ${name}.`
   }
-  return goal ? `Ton but : ${quoted(goal)}.` : null
+  return null
 }
 
 /** Tourne avec le jour et le moment. Le décalage évite de retomber chaque jour sur la même phrase quand la liste en compte 3, 6 ou 9. */
@@ -110,38 +111,47 @@ const wellDone = [
   'Encore un peu, ou pause ? Les deux réponses sont bonnes.',
 ]
 
+/** Un conseil par besoin deviné. Jarvis en tient compte ; il ne dit pas d'où il le tient. */
+const advice: Record<Need, string> = {
+  ecran: 'Petite expérience : l’écran dans la pièce d’à côté, cinq minutes. Il survivra.',
+  fatigue: 'On prend la question la plus facile d’abord. L’énergie vient souvent en route.',
+  choix: 'Ne choisis rien, c’est déjà fait. Ouvre, et lis la première ligne.',
+  peur: 'Ce brouillon, personne ne le notera. Rature autant que tu veux.',
+  envie: 'L’envie est en retard, comme d’habitude. On commence sans elle, elle nous rejoindra.',
+  entraide: 'Envoie une question du chapitre à quelqu’un de ta classe, et demande-lui la sienne. À deux, ça va plus vite.',
+  soiree: 'Fixe l’heure où tu t’arrêtes, et tiens-la. La soirée appartient aussi aux gens que tu aimes.',
+  apres: 'Choisis maintenant ce que tu feras de bien après. On commence mieux quand on connaît la fin.',
+  pousser: 'Aujourd’hui, prends la question que tu aurais laissée pour la fin. Oui, celle-là.',
+  rassurer: 'Prends ton temps. Comprendre une seule ligne pour de bon, c’est déjà avancer.',
+  bonne_heure: 'C’est ton meilleur créneau de la journée. On lui donne le plus dur ?',
+}
+
 /**
- * Le mot d'un ami, tiré de ce qui est vrai pour l'étudiant : ses progrès, son dernier essai, ce
- * qu'il a raconté, en alternance avec des encouragements simples. Pour l'accueil et les
+ * Le mot d'un ami : celui que Claude a écrit pour ce moment, sinon une phrase préparée, choisie
+ * d'après ses progrès, son dernier essai et ce dont il a besoin. Pour l'accueil et les
  * notifications ; la citation du widget vient de `quotes.ts` et n'est jamais la même.
  * `shown` : la phrase s'affichera sur un écran verrouillé, que d'autres peuvent lire. Ce qu'il a
  * confié (forme, ce qui le freine, ses raisons) n'y paraît jamais.
  */
-export function cheerFor(ws: Workspace, date: ISODate, moment = 0, shown = false, started = notedOn(ws, date) !== null): string {
+export function cheerFor(ws: Workspace, date: ISODate, moment = 0, shown = false, started = notedOn(ws, date) !== null, voice: Voice | null = null): string {
+  const written = writtenWord(voice, ws, date, moment, started)
+  if (written) return written
   const about = aboutOf(ws)
   const form = formOn(about, date)
-  const recharge = factOf(about, 'recharge')
   if (shown && (form === 'a_plat' || form === 'stress')) return 'Aujourd’hui, on vise court : cinq minutes, puis tu décides.'
-  if (form === 'a_plat') return `Tu m’as dit que tu étais à plat. On vise court : cinq minutes, puis tu décides.${recharge ? ` Et après : ${quoted(recharge)}.` : ''}`
-  if (form === 'stress') return 'Tu m’as parlé de stress. On réduit le problème : une seule question, la première. Le reste attendra.'
+  if (form === 'a_plat') return `On vise court : cinq minutes, puis tu décides.${factOf(about, 'recharge') ? ' Ensuite, quelque chose qui te fait vraiment du bien. Sans négocier.' : ''}`
+  if (form === 'stress') return 'On réduit le problème : une seule question, la première. Le reste attendra.'
   const recap = weekRecap(ws, date)
   const run = streak(ws, date)
   const last = [...ws.attempts].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1)
   const recent = last && daysBetween(last.date, date) <= 7 ? last : undefined
-  const fact = (id: Parameters<typeof factOf>[1], say: (text: string) => string) => {
-    const text = shown && id !== 'but' && id !== 'passion' ? null : factOf(about, id)
-    return text ? say(quoted(text)) : null
-  }
   const own = [
     recap.skillsUp > 0 && `${plural(recap.skillsUp, 'compétence')} en hausse cette semaine. Je suis un robot, mais là, je souris.`,
     run >= 2 && `${run} jours d’affilée. Je commence à parler de toi aux autres robots.`,
     recent && !isProof(recent) && `${quoted(recent.label, 38)} t’a résisté ? Deuxième manche. Je parie sur toi.`,
     recent && isProof(recent) && `${quoted(recent.label, 38)}, réussi sans aide. Ça, personne ne te le reprend.`,
-    fact('obstacle', (t) => `Ce qui te freine, tu me l’as dit : ${t}. On le prend de vitesse, cinq minutes ?`),
-    fact('pourquoi', (t) => `Tu te souviens pourquoi tu fais ça ? ${t}. Moi, je m’en souviens.`),
-    fact('but', (t) => `${t} : je garde ça en tête pour nous deux. Aujourd’hui, une petite étape.`),
-    fact('passion', (t) => `On fait ça bien, et après : ${t}. Marché conclu ?`),
-    fact('fierte', (t) => `Repense à ça : ${t}. C’était toi, et c’est encore toi.`),
+    // Sur un écran verrouillé, même un conseil en dirait trop.
+    ...(shown || started ? [] : needsOf(about, moment).map((need) => advice[need])),
   ].filter((l): l is string => Boolean(l))
   const simple = started ? wellDone : toStart
   const mixed = Array.from({ length: Math.max(own.length, simple.length) }, (_, i) => [own[i], simple[i]]).flat().filter((l): l is string => Boolean(l))

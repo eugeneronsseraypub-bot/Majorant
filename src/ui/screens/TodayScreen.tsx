@@ -7,6 +7,7 @@ import { addPcsiSubjects } from '../../data/commands'
 import { loadDemo } from '../../data/demo'
 import { useFocus } from '../../data/focus-store'
 import { launchedOn, useLaunches } from '../../data/launch-store'
+import { useVoiceState } from '../../data/voice-store'
 import { useRelayLink } from '../../data/relay-db'
 import { bindPunctuation, daysBetween, formatLongDate, formatMinutes, minutesOfDay, toISODate } from '../../domain/dates'
 import { slotKindLabels } from '../../domain/labels'
@@ -56,7 +57,8 @@ export function TodayScreen() {
   // Tant que rien n'est commencé, le premier bouton lance cinq minutes : c'est le pas le plus dur.
   const launched = launchedOn(today, useLaunches())
   const cold = !launched && plan.doneMinutes === 0
-  const word = useMemo(() => dailyWord(ws, now, first, launched, jarvis.prefs.humor), [ws, now, first, launched, jarvis.prefs.humor])
+  const { voice } = useVoiceState()
+  const word = useMemo(() => dailyWord(ws, now, first, launched, jarvis.prefs.humor, voice), [ws, now, first, launched, jarvis.prefs.humor, voice])
   const talks = jarvis.prefs.frequency === 'souvent' && !(current && jarvis.prefs.discreetInClass)
   const resting = !isEmpty && !awake && !running && (isLate(now) || (plan.today.length === 0 && plan.doneMinutes > 0))
 
@@ -178,12 +180,16 @@ const ORDINARY = ['mission', 'matin', 'libre']
 /** Déjà dit à l'accueil par le récapitulatif, le point du jour ou le mot d'ami : la blague garde sa place. */
 const RECAPPED = ['examen', 'sans-nouvelles', 'demarrage', 'serie', 'tard']
 
+/** Au-delà, la bulle pousserait le bouton de la mission hors de l'écran : la blague laisse la place au mot du jour. */
+const BUBBLE_MAX = 150
+
 /** Jarvis et sa bulle : il salue par le prénom, puis réagit à ce qui s'est passé ou encourage. Réglé sur le silence, il se tait. */
 function Welcome({ jarvis: { reaction, accessories, prefs }, word, talks, slot, current }: { jarvis: ReturnType<typeof useMascot>; word: DailyWord; /** Réglé sur « Souvent », hors des cours : il plaisante et encourage. */ talks: boolean; slot: Slot | null; current: boolean }) {
   const quiet = prefs.frequency === 'silencieux' || (current && prefs.discreetInClass)
   const event = reaction.line && !ORDINARY.includes(reaction.situation) ? reaction.line : null
   // Le récapitulatif est dans la carte juste dessous. Une réaction à ce qui vient de se passer remplace la blague.
-  const said = (talks ? [(RECAPPED.includes(reaction.situation) ? null : event) ?? word.joke, word.cheer] : [event]).filter((l): l is string => Boolean(l))
+  const joke = word.joke && word.joke.length + word.cheer.length <= BUBBLE_MAX ? word.joke : null
+  const said = (talks ? [(RECAPPED.includes(reaction.situation) ? null : event) ?? joke, word.cheer] : [event]).filter((l): l is string => Boolean(l))
   return (
     <div className="-mt-1 mb-3 flex items-center gap-3">
       <Link to="/jarvis" aria-label="Ouvrir Jarvis" className="shrink-0 rounded-3xl">

@@ -16,6 +16,7 @@ import { oauth, purgeTokens, refuseMcp } from './oauth'
 import { proposalInput, proposalOf, propose } from './proposals'
 import { reminderKey, saveReminder, sendReminders, stopReminder, testReminder } from './reminders'
 import { createWidgetToken, readWidgets, stopWidgets, widgetState } from './widgets'
+import { latestWords, wordsInput, writeWords } from './words'
 
 const MAX_DEVICES = 5
 /** Le planning de DS et de khôlles d'une année tient dans une journée. */
@@ -62,6 +63,7 @@ export default {
         const body = await readText(request, MAX_DOSSIER)
         return reply(await saveDossier(body, await authenticate(request, url, env, body), env))
       }
+      if (url.pathname === '/mots' && request.method === 'GET') return reply(await latestWords(await authenticate(request, url, env), env))
       if (url.pathname === '/souvenirs' && request.method === 'GET') {
         await authenticate(request, url, env)
         return reply({ souvenirs: await memories(env) })
@@ -232,7 +234,7 @@ const tools: Record<string, Tool> = {
     run: (input: { id: string }, env: Env) => forget(input.id, env),
   },
   prochaine_question: {
-    description: 'Prend la plus ancienne demande de l’étudiant encore sans réponse, avec les échanges précédents de la même conversation. « type » vaut « question » ou « analyse » (relever le contenu d’un cours ou d’un TD). Chaque demande prise doit finir par « repondre ».',
+    description: 'Prend la plus ancienne demande de l’étudiant encore sans réponse, avec les échanges précédents de la même conversation. « type » vaut « question », « analyse » (relever le contenu d’un cours ou d’un TD) ou « mots » (écrire ce que Jarvis dira ces jours-ci). Chaque demande prise doit finir par « repondre », ou par « ecrire_mots » pour « mots ».',
     input: z.object({}),
     readOnly: false,
     run: nextQuestion,
@@ -249,6 +251,12 @@ const tools: Record<string, Tool> = {
     readOnly: false,
     run: propose,
   },
+  ecrire_mots: {
+    description: 'Pour une demande de type « mots » : enregistre ce que Jarvis dira à l’étudiant ces jours-ci, à l’accueil, dans les notifications et sous la citation du widget. Refusé si un texte reprend ses confidences mot pour mot.',
+    input: wordsInput,
+    readOnly: false,
+    run: writeWords,
+  },
   repondre: {
     description: 'Envoie la réponse à l’étudiant dans Majorant. Une seule réponse par question ; les photos sont alors effacées du relais.',
     input: z.object({
@@ -256,8 +264,14 @@ const tools: Record<string, Tool> = {
       texte: z.string().trim().min(1).max(8000).describe('Texte simple, sans Markdown. Toute expression mathématique en LaTeX : $u_n \\le 2$ dans une phrase, $$u_{n+1} = \\sqrt{2 + u_n}$$ sur sa propre ligne.'),
     }),
     readOnly: false,
-    run: answer,
+    run: answerQuestion,
   },
+}
+
+async function answerQuestion(input: { id: string; texte: string }, env: Env): Promise<string> {
+  const words = await env.DB.prepare("SELECT id FROM questions WHERE id = ? AND genre = 'mots'").bind(input.id).first()
+  if (words) throw new HttpError(400, 'Cette demande attend les mots de Jarvis : utilise ecrire_mots.')
+  return answer(input, env)
 }
 
 function createTask(input: z.infer<typeof createTaskInput>, env: Env): Promise<string> {

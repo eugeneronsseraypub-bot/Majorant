@@ -4,11 +4,12 @@
  */
 import { daysBetween, formatLongDate, formatShortDate, minutesOfDay, toISODate, weekdayOf, type ISODate } from '../domain/dates'
 import type { Workspace } from '../domain/schema'
-import { aboutOf, factOf, formOn } from '../pedagogy/acquaintance'
+import { aboutOf, formOn } from '../pedagogy/acquaintance'
 import { difficultPeriod, notedDays } from '../pedagogy/mascot'
 import { isProof } from '../pedagogy/mastery'
 import type { WorkItem } from './engine'
-import { cheerFor, greetingOf, notedOn, quoted, whenSentence, whySentence } from './word'
+import type { Voice } from './voice'
+import { cheerFor, greetingOf, notedOn, whenSentence, whySentence } from './word'
 
 
 function dayName(day: ISODate, today: ISODate): string {
@@ -118,21 +119,16 @@ export interface DailyWord {
   /** Null : aucune épreuve notée, à proposer d'ajouter. */
   when: string | null
   why: string | null
-  /** Le but que l'étudiant a donné, s'il n'est pas déjà dans `why`. */
-  goal: string | null
 }
 
-export function dailyWord(ws: Workspace, now: Date, item: WorkItem | undefined, launched: boolean, humor: 0 | 1 | 2 = 1): DailyWord {
+export function dailyWord(ws: Workspace, now: Date, item: WorkItem | undefined, launched: boolean, humor: 0 | 1 | 2 = 1, voice: Voice | null = null): DailyWord {
   const today = toISODate(now)
-  const why = whySentence(ws, item)
-  const goal = factOf(aboutOf(ws), 'but')
   return {
     greeting: greetingOf(now, aboutOf(ws).name),
     recap: recapSentence(ws, today, launched),
     joke: jokeFor(ws, today, momentOf(now), humor),
-    cheer: cheerFor(ws, today, momentOf(now), false, launched || notedOn(ws, today) !== null),
+    cheer: cheerFor(ws, today, momentOf(now), false, launched || notedOn(ws, today) !== null, voice),
     when: whenSentence(ws, item, today),
-    why,
-    goal: goal && !why?.includes(quoted(goal)) ? `Plus loin, ton but : ${quoted(goal)}.` : null,
+    why: whySentence(ws, item),
   }
 }

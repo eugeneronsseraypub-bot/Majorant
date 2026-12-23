@@ -7,6 +7,7 @@ import type { Workspace } from '../domain/schema'
 import { masteryOf } from '../pedagogy/mastery'
 import { buildDayPlan } from './engine'
 import { quoteFor, type DayQuote } from './quotes'
+import { writtenQuoteLine, type Voice } from './voice'
 
 const DAYS_AHEAD = 2
 
@@ -23,7 +24,7 @@ export interface WidgetDay {
   mots: string[]
 }
 
-export function widgetDays(ws: Workspace, now: Date): WidgetDay[] {
+export function widgetDays(ws: Workspace, now: Date, voice: Voice | null = null): WidgetDay[] {
   const today = toISODate(now)
   return Array.from({ length: DAYS_AHEAD + 1 }, (_, i) => {
     const date = addDays(today, i)
@@ -31,7 +32,7 @@ export function widgetDays(ws: Workspace, now: Date): WidgetDay[] {
     const plan = buildDayPlan(ws, at)
     const first = plan.today[0]
     const { texte, auteur, jarvis } = quoteFor(ws, date)
-    const citation = { texte: bindPunctuation(texte), auteur, jarvis: bindPunctuation(jarvis) }
+    const citation = { texte: bindPunctuation(texte), auteur, jarvis: bindPunctuation(writtenQuoteLine(voice, ws, date, texte) ?? jarvis) }
     return {
       date,
       mission: first ? { quoi: first.title, minutes: first.minutes, matiere: ws.subjects.find((s) => s.id === first.subjectId)?.name ?? null } : null,

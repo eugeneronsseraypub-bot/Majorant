@@ -237,14 +237,6 @@ describe('script Scriptable', () => {
     for (const theme of quoteThemes) expect(quotes[theme].length).toBeGreaterThanOrEqual(5)
   })
 
-  it('rappelle le but dans la citation quand il tient sur la ligne', () => {
-    const base = ws({ deadlines: [], attempts: [] })
-    const aiming = (text: string) => ({ ...base, settings: { ...base.settings, about: { ...aboutOf(base), facts: [{ id: 'but', text, date: today }] } } })
-    const lines = (text: string) => Array.from({ length: 28 }, (_, i) => quoteFor(aiming(text), addDays(today, i)).jarvis)
-    expect(lines('piloter')).toContain('Ton pourquoi à toi : piloter.')
-    expect(lines('x'.repeat(80)).join(' ')).not.toContain('xxx')
-  })
-
   it('montre la citation entière, son auteur et le mot de Jarvis', async () => {
     const script = await ready()
     const expected = widgetDays(ws(), now)[0]!.citation

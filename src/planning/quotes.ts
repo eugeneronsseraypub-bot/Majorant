@@ -2,17 +2,18 @@
  * La citation du widget : une par jour, courte, choisie selon ce qui se passe pour l'étudiant.
  * Auteurs du domaine public, phrase et source réelles ; les textes étrangers sont traduits ici.
  * `jarvis` est écrit pour cette citation : ce qu'elle change aujourd'hui, pas un slogan.
- * Rien de ce qu'il a confié n'y paraît, sauf son but : l'écran peut être vu par d'autres. Fonctions pures.
+ * Rien de ce qu'il a confié n'y paraît : l'écran peut être vu par d'autres. Fonctions pures.
  */
 import { daysBetween, type ISODate } from '../domain/dates'
+import { QUOTE_LINE_MAX } from '../domain/relay'
 import type { Workspace } from '../domain/schema'
-import { aboutOf, factOf, formOn } from '../pedagogy/acquaintance'
+import { aboutOf, formOn } from '../pedagogy/acquaintance'
 import { streak, weekRecap } from '../pedagogy/mascot'
 import { isProof } from '../pedagogy/mastery'
 
 /** Au-delà, la phrase serait coupée dans le widget. */
 export const QUOTE_MAX = 95
-export const LINE_MAX = 64
+export const LINE_MAX = QUOTE_LINE_MAX
 
 export const quoteThemes = ['commencer', 'resister', 'epreuve', 'elan', 'souffler', 'sens'] as const
 export type QuoteTheme = (typeof quoteThemes)[number]
@@ -22,9 +23,8 @@ export interface Quote {
   auteur: string
   /** Œuvre et passage : pour vérifier, pas pour l'écran. */
   source: string
+  /** Phrase préparée. Celle que Claude a écrite pour ce jour la remplace (voir `voice.ts`). */
   jarvis: string
-  /** Phrase de Jarvis quand l'étudiant a donné son but et qu'il tient sur la ligne. */
-  avecBut?: (but: string) => string
 }
 
 export const quotes: Record<QuoteTheme, Quote[]> = {
@@ -72,11 +72,11 @@ export const quotes: Record<QuoteTheme, Quote[]> = {
     { texte: 'Plus de choses nous effraient qu’il n’y en a qui nous écrasent.', auteur: 'Sénèque', source: 'Lettres à Lucilius, 13, 4', jarvis: 'Écris ce qui t’inquiète. Sur le papier, ça rétrécit.' },
   ],
   sens: [
-    { texte: 'Qui a un pourquoi dans la vie supporte presque tous les comment.', auteur: 'Nietzsche', source: 'Crépuscule des idoles, Maximes et traits, 12', jarvis: 'Et toi, ton pourquoi ? Raconte-le-moi dans Majorant.', avecBut: (but) => `Ton pourquoi à toi : ${but}.` },
+    { texte: 'Qui a un pourquoi dans la vie supporte presque tous les comment.', auteur: 'Nietzsche', source: 'Crépuscule des idoles, Maximes et traits, 12', jarvis: 'Un petit pourquoi suffit, s’il est vraiment à toi.' },
     { texte: 'L’esprit n’est pas un vase à remplir, mais un bois à enflammer.', auteur: 'Plutarque', source: 'Comment écouter, 48 C', jarvis: 'Cherche ce qui t’étonne dans le cours, pas que ce qui tombe.' },
     { texte: 'Nous devons savoir. Nous saurons.', auteur: 'David Hilbert', source: 'discours de Königsberg, 8 septembre 1930', jarvis: 'Entre les deux phrases, il y a « je ne sais pas encore ».' },
     { texte: 'Travaillons donc à bien penser.', auteur: 'Pascal', source: 'Pensées', jarvis: 'Il n’a pas dit vite. Il a dit bien.' },
-    { texte: 'Aucun vent n’est favorable à qui ne sait pas vers quel port il va.', auteur: 'Sénèque', source: 'Lettres à Lucilius, 71, 3', jarvis: 'Pour aujourd’hui, un port suffit : une question à résoudre.', avecBut: (but) => `Ton port : ${but}. Garde le cap.` },
+    { texte: 'Aucun vent n’est favorable à qui ne sait pas vers quel port il va.', auteur: 'Sénèque', source: 'Lettres à Lucilius, 71, 3', jarvis: 'Pour aujourd’hui, un port suffit : une question à résoudre.' },
     { texte: 'L’univers est écrit dans la langue mathématique.', auteur: 'Galilée', source: 'L’Essayeur, 6', jarvis: 'Tu apprends à lire le monde dans le texte.' },
     { texte: 'Une accumulation de faits n’est pas plus une science qu’un tas de pierres n’est une maison.', auteur: 'Henri Poincaré', source: 'La Science et l’Hypothèse, IX', jarvis: 'Ce théorème, il te sert à construire quoi ?' },
   ],
@@ -113,8 +113,6 @@ export function quoteFor(ws: Workspace, date: ISODate): DayQuote {
   const day = Math.abs(daysBetween('2026-01-05', date))
   const themes = themesFor(ws, date)
   const pool = quotes[themes[day % themes.length]!]
-  const { texte, auteur, jarvis, avecBut } = pool[day % pool.length]!
-  const goal = factOf(aboutOf(ws), 'but')?.replace(/[.!\s]+$/, '')
-  const own = goal && avecBut ? avecBut(goal) : null
-  return { texte, auteur, jarvis: own && own.length <= LINE_MAX ? own : jarvis }
+  const { texte, auteur, jarvis } = pool[day % pool.length]!
+  return { texte, auteur, jarvis }
 }
