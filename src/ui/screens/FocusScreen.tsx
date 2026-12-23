@@ -6,12 +6,15 @@ import { setTaskDone } from '../../data/commands'
 import { clearFocus, clockOf, elapsedMs, endLaunch, isForgotten, loadFocus, markLaunched, pauseFocus, resumeFocus, useFocus, workedMinutes, type FocusTimer } from '../../data/focus-store'
 import { useMascotPrefs } from '../../data/jarvis-store'
 import { launchesThisWeek, recordLaunch } from '../../data/launch-store'
+import { useVoiceState } from '../../data/voice-store'
 import { useRelayLink } from '../../data/relay-db'
-import { bindPunctuation, formatMinutes } from '../../domain/dates'
+import { bindPunctuation, formatMinutes, isLate } from '../../domain/dates'
 import type { Exercise } from '../../domain/schema'
 import { moodOf } from '../../planning/cheer'
+import { effortOn } from '../../planning/drive'
 import { buildDayPlan } from '../../planning/engine'
 import { LAUNCH_MS, launchLine } from '../../planning/launch'
+import { quitWord } from '../../planning/word'
 import { exerciseThread, threadPath } from '../../relay/threads'
 import { Mascot } from '../components/Mascot'
 import { MathText } from '../components/MathText'
@@ -58,6 +61,23 @@ function useClock(active: boolean): number {
     }
   }, [active])
   return now
+}
+
+/**
+ * Arrêter avant l'objectif : Jarvis dit d'abord ce qu'il en pense. Le second appui arrête pour de bon,
+ * rien n'est jamais bloqué. `said` : sa phrase, tant que l'étudiant n'a pas choisi.
+ */
+function useQuit(elapsed: number, leave: () => void) {
+  const { ws, now } = useWorkspace()
+  const prefs = useMascotPrefs()
+  const { voice } = useVoiceState()
+  const [said, setSaid] = useState<string | null>(null)
+  const ask = () => {
+    const line = said || prefs.frequency === 'silencieux' ? null : quitWord(ws, now, prefs.demand, voice, { extra: Math.floor(elapsed / 60_000) })
+    if (line) setSaid(line)
+    else leave()
+  }
+  return { said, ask, stay: () => setSaid(null) }
 }
 
 /** Garde l'écran allumé pendant le travail, là où le téléphone le permet. Renvoie si l'accord a été donné. */
@@ -133,6 +153,8 @@ function Launch({ timer, onLeave }: { timer: FocusTimer; onLeave: (to: string) =
   const mood = moodOf(ws, today)
   const line = left !== null && !reached && elapsed - left < BACK_MS ? 'Te revoilà. Le compte t’a attendu, on reprend.' : launchLine(elapsed, today, prefs.humor, mood)
   const week = reached ? launchesThisWeek(today) : 0
+  const quit = useQuit(elapsed, () => onLeave('/'))
+  const goOn = () => (continues ? endLaunch() : onLeave(timer.back))
   return (
     <Dusk kind="crepuscule">
       <div className="flex flex-1 flex-col items-center justify-center py-3 text-center">
@@ -144,7 +166,7 @@ function Launch({ timer, onLeave }: { timer: FocusTimer; onLeave: (to: string) =
             </p>
           </Ring>
         </div>
-        <h1 className="mt-5 max-w-md text-[23px] leading-tight font-semibold tracking-[-0.015em] text-balance">{reached ? 'C’est lancé. On continue ?' : timer.first}</h1>
+        <h1 className="mt-5 max-w-md text-[23px] leading-tight font-semibold tracking-[-0.015em] text-balance">{reached ? (prefs.demand > 1 ? 'C’est lancé. On continue.' : 'C’est lancé. On continue ?') : timer.first}</h1>
         {reached && week > 1 && <p className="mt-2 text-[16px]">{week} départs menés au bout cette semaine.</p>}
         {!reached && timer.points && timer.points.length > 0 && (
           <ul className="mt-3 w-full list-disc space-y-1.5 rounded-2xl bg-surface py-3 pr-4 pl-8 text-left text-[16px] leading-snug marker:text-accent">
@@ -154,13 +176,13 @@ function Launch({ timer, onLeave }: { timer: FocusTimer; onLeave: (to: string) =
         {exercise && <Statement exercise={exercise} />}
       </div>
       <div className="mb-3 flex items-end gap-3">
-        <Mascot mood={reached ? 'fete' : 'determine'} posture={reached ? 'debout' : 'lecture'} size={124} big={reached && prefs.intensity > 1} animate={prefs.animations} />
-        {prefs.frequency !== 'silencieux' && <Speech className="mb-7 min-w-0 flex-1"><p aria-live="polite">{line}</p></Speech>}
+        <Mascot mood={quit.said ? 'decu' : reached ? 'fete' : 'determine'} posture={reached ? 'debout' : 'lecture'} size={124} big={reached && !quit.said && prefs.intensity > 1} animate={prefs.animations} />
+        {prefs.frequency !== 'silencieux' && <Speech className="mb-7 min-w-0 flex-1"><p aria-live="polite">{bindPunctuation(quit.said ?? line)}</p></Speech>}
       </div>
       {reached ? (
         <div className="space-y-2">
-          <Button variant="primary" className={bigButton} onClick={() => (continues ? endLaunch() : onLeave(timer.back))}>{timer.points && timer.points.length > 0 && !continues ? 'Comparer et continuer' : 'Je continue'}</Button>
-          <Button className="w-full" onClick={() => onLeave('/')}>Je m’arrête là</Button>
+          <Button variant="primary" className={bigButton} onClick={goOn}>{quit.said ? 'Je reste' : timer.points && timer.points.length > 0 && !continues ? 'Comparer et continuer' : 'Je continue'}</Button>
+          <Button className="w-full" onClick={quit.ask}>{quit.said ? 'Arrêter quand même' : 'Je m’arrête là'}</Button>
         </div>
       ) : (
         <ConfirmButton quiet className="w-full" label="Arrêter" confirmLabel={`Plus que ${clockOf(LAUNCH_MS - elapsed)}. Arrêter quand même ?`} onConfirm={() => onLeave('/')} />
@@ -198,6 +220,7 @@ function Running({ timer, onDone, onLeave }: { timer: FocusTimer; onDone: (done:
     clearFocus()
   }
   const stop = () => onLeave(timer.back)
+  const quit = useQuit(elapsed, stop)
 
   return (
     <Dusk kind="crepuscule">
@@ -231,13 +254,15 @@ function Running({ timer, onDone, onLeave }: { timer: FocusTimer; onDone: (done:
       </div>
 
       <div className="mb-3 flex items-end gap-3">
-        <Mascot mood={running ? 'concentre' : 'neutre'} posture="lecture" size={132} animate={prefs.animations} />
-        {timer.method && <Speech className="mb-8 min-w-0 flex-1">{timer.method}</Speech>}
+        <Mascot mood={quit.said ? 'decu' : running ? 'concentre' : 'neutre'} posture="lecture" size={132} animate={prefs.animations} />
+        {(quit.said ?? timer.method) && <Speech className="mb-8 min-w-0 flex-1"><p aria-live="polite">{quit.said ? bindPunctuation(quit.said) : timer.method}</p></Speech>}
       </div>
       {forgotten && <div className="mb-3"><Notice>Ce minuteur tourne depuis plus de trois heures : sa durée ne sera pas notée.</Notice></div>}
       <div className="flex gap-2">
-        <Button className="min-h-14 flex-1 text-[17px]" onClick={stop}>Arrêter</Button>
-        <Button variant="primary" className="min-h-14 flex-[2] text-[17px]" onClick={finish}>{exercise ? 'J’ai fini' : 'Terminer'}</Button>
+        <Button className={`min-h-14 flex-1 ${quit.said ? 'text-[15px]' : 'text-[17px]'}`} onClick={quit.ask}>{quit.said ? 'Arrêter quand même' : 'Arrêter'}</Button>
+        {quit.said
+          ? <Button variant="primary" className="min-h-14 flex-1 text-[17px]" onClick={() => { resumeFocus(); quit.stay() }}>Je reste</Button>
+          : <Button variant="primary" className="min-h-14 flex-[2] text-[17px]" onClick={finish}>{exercise ? 'J’ai fini' : 'Terminer'}</Button>}
       </div>
       {reporting && exercise && (
         <ExerciseSheet
@@ -274,17 +299,23 @@ function Statement({ exercise }: { exercise: Exercise }) {
 
 /** Fin d'une tâche : la suite est à un appui, s'arrêter aussi. */
 function Finished({ title, minutes }: { title: string; minutes: number | null }) {
-  const { ws, now } = useWorkspace()
+  const { ws, now, today } = useWorkspace()
   const mission = useMission()
   const { reaction, accessories, prefs } = useMascot('accueil')
+  const effort = useMemo(() => effortOn(ws, today, prefs.demand), [ws, today, prefs.demand])
   // La tâche terminée quitte le programme un instant après l'écriture en base.
-  const next = useMemo(() => buildDayPlan(ws, now).today.find((i) => i.title !== title), [ws, now, title])
+  // Programme vidé mais objectif loin : la suite se prend dans ce qui pouvait attendre.
+  const next = useMemo(() => {
+    const plan = buildDayPlan(ws, now)
+    return [...plan.today, ...(effort.short && !isLate(now) ? plan.later : [])].find((i) => i.title !== title)
+  }, [ws, now, title, effort.short])
   return (
     <Dusk kind="nuit">
       <div className="rise flex flex-1 flex-col justify-center text-center">
         <Mascot mood={next ? 'content' : 'fier'} size={176} accessories={accessories} animate={prefs.animations} className="mx-auto" />
         <h1 className="mt-5 text-[31px] leading-[1.12] font-semibold tracking-[-0.025em]">C’est noté.</h1>
         <p className="mt-2 text-[16px] leading-snug text-muted">{title}{minutes !== null && `, ${formatMinutes(minutes)} au minuteur`}.</p>
+        {effort.goal > 0 && effort.done > 0 && !isLate(now) && <p className="mt-2 text-[16px] leading-snug font-medium">{effort.held ? `Objectif de ${formatMinutes(effort.goal)} tenu.` : `${formatMinutes(effort.done)} sur ${formatMinutes(effort.goal)}. On enchaîne.`}</p>}
         {!next && reaction.situation === 'tout-fait' && reaction.line && <p className="mt-3 text-[16px] leading-snug">{reaction.line}</p>}
         {next && (
           <section aria-label="Ensuite" className="paper mt-6 rounded-2xl p-4 text-left">

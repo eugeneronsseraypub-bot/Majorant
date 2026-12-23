@@ -3,9 +3,10 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { planTasks } from '../../data/commands'
 import { useRelayLink } from '../../data/relay-db'
-import { formatLongDate, formatMinutes } from '../../domain/dates'
+import { formatLongDate, formatMinutes, isLate } from '../../domain/dates'
 import { skillLevelLabels } from '../../domain/labels'
-import { dayReview, isLate, movableTasks, tomorrowOf, type DayReview } from '../../planning/day-review'
+import { dayReview, movableTasks, tomorrowOf, type DayReview } from '../../planning/day-review'
+import { effortOn, sternMood } from '../../planning/drive'
 import { buildDayPlan } from '../../planning/engine'
 import { sendQuestion } from '../../relay/chat-service'
 import { JARVIS, JARVIS_CONTEXT } from '../../relay/threads'
@@ -53,7 +54,9 @@ export function ReviewScreen() {
     void planTasks(ids, tomorrow.date)
   }
   const good = review.improved.length > 0 || review.fixed > 0
-  const mood = good ? 'fete' : review.noted ? 'content' : isLate(now) ? 'fatigue' : 'neutre'
+  const effort = effortOn(ws, today, prefs.demand)
+  const lacking = effort.goal > 0 && !effort.held
+  const mood = good ? (lacking ? 'content' : 'fete') : review.noted ? (lacking ? sternMood(now) : 'content') : isLate(now) ? 'fatigue' : 'neutre'
   const gain = Math.round((review.gain ?? 0) * 100)
   const hasDetail = review.improved.length > 0 || review.tasks.length > 0
 
@@ -63,13 +66,14 @@ export function ReviewScreen() {
       <Speech from="top" className="mx-auto mt-4 mb-3 max-w-sm text-center">
         {review.noted ? (
           <>
-            <p className="text-[17px] font-semibold">{good ? 'Belle journée.' : 'Journée notée.'}</p>
+            <p className="text-[17px] font-semibold">{lacking ? (good ? 'Du progrès, mais pas assez de travail.' : 'Pas encore assez.') : good ? 'Belle journée.' : 'Journée notée.'}</p>
             <p className="mt-0.5 font-normal">{summary(review)}</p>
+            {effort.goal > 0 && effort.done > 0 && <p className="mt-0.5 font-normal">{effort.held ? `Objectif de ${formatMinutes(effort.goal)} tenu.` : `${formatMinutes(effort.done)} sur ${formatMinutes(effort.goal)}. ${isLate(now) ? 'Demain, tu commences plus tôt.' : 'La journée n’est pas finie.'}`}</p>}
           </>
         ) : (
           <>
             <p className="text-[17px] font-semibold">Aucune trace aujourd’hui.</p>
-            <p className="mt-0.5 font-normal">Ça ne veut pas dire que tu n’as rien fait.</p>
+            <p className="mt-0.5 font-normal">{lacking ? `Si tu as travaillé, note-le. Sinon, ${isLate(now) ? 'demain se passera autrement.' : 'il est encore temps.'}` : 'Ça ne veut pas dire que tu n’as rien fait.'}</p>
           </>
         )}
       </Speech>

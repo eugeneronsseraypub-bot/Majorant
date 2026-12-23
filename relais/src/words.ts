@@ -15,7 +15,9 @@ export const wordsInput = z.object({
         matin: day.morning.describe('Mot du matin. Le travail du jour n’est sans doute pas commencé.'),
         apres_midi: day.afternoon.describe('Mot de l’après-midi.'),
         soir: day.evening.describe('Mot du soir, juste avant la séance.'),
-        apres_travail: day.done.describe('Mot affiché à la place des autres dès que du travail est noté ce jour-là.'),
+        pas_assez: day.morning.describe('Du travail est noté, mais moins que l’objectif du jour. Jarvis n’est pas content et réclame la suite.'),
+        quand_il_lache: day.morning.describe('L’étudiant veut arrêter avant l’objectif, ou vient d’arrêter. Le mot qui le fait se rasseoir.'),
+        apres_travail: day.done.describe('Objectif du jour atteint : là seulement, Jarvis est content.'),
         citation: day.quote.describe('Une phrase de toi sous la citation du jour, sur le widget. 64 caractères au plus.'),
       }),
     )
@@ -29,7 +31,7 @@ export async function writeWords({ id, jours }: z.infer<typeof wordsInput>, env:
   const told = await confidences(asked.appareil, env)
   const copied = jours.flatMap(({ date, ...texts }) => Object.entries(texts).flatMap(([moment, text]) => (repeats(text, told) ? [`${date}, ${moment}`] : [])))
   if (copied.length > 0) throw new HttpError(400, `Rien n’est enregistré : ces textes reprennent les mots de l’étudiant (${copied.join(' ; ')}). Réécris-les avec les tiens, sans dire ce qu’il t’a confié, puis renvoie tout.`)
-  const words = jours.map((d) => ({ date: d.date, morning: d.matin, afternoon: d.apres_midi, evening: d.soir, done: d.apres_travail, quote: d.citation }))
+  const words = jours.map((d) => ({ date: d.date, morning: d.matin, afternoon: d.apres_midi, evening: d.soir, done: d.apres_travail, more: d.pas_assez, quit: d.quand_il_lache, quote: d.citation }))
   await answer({ id, texte: JSON.stringify(relayWordsSchema.parse(words)) }, env)
   return 'Mots enregistrés. Majorant les affichera.'
 }

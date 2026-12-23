@@ -153,7 +153,7 @@ describe('message du soir', () => {
   it('propose deux activités quand aucun temps de travail n’est prévu', () => {
     const free = { ...ws, settings: { ...ws.settings, weekdayMinutes: 0 } }
     const message = eveningMessage(free, buildDayPlan(free, evening(today)), today)!
-    expect(message.title).toBe('🌿 Ce soir, si tu veux avancer')
+    expect(message.title).toBe('🌿 Ce soir, prends de l’avance')
     expect(message.text.match(/•/g)).toHaveLength(2)
   })
   it('prépare une semaine d’avance, sans les soirs passés ni les soirs vides', () => {

@@ -79,7 +79,7 @@ const spokenWord = z.string().trim().min(5).max(120)
 /** Le widget montre la citation et cette phrase en entier. */
 export const QUOTE_LINE_MAX = 64
 export const relayWordsSchema = z.array(
-  z.object({ date: calendarDate, morning: spokenWord, afternoon: spokenWord, evening: spokenWord, /** Dès que du travail est noté. */ done: spokenWord, /** Sous la citation du widget. */ quote: z.string().trim().min(5).max(QUOTE_LINE_MAX) }),
+  z.object({ date: calendarDate, morning: spokenWord, afternoon: spokenWord, evening: spokenWord, /** Objectif du jour tenu. */ done: spokenWord, /** Du travail noté, mais trop peu. Absents d'un relais plus ancien. */ more: spokenWord.optional(), /** Il veut arrêter avant l'objectif. */ quit: spokenWord.optional(), /** Sous la citation du widget. */ quote: z.string().trim().min(5).max(QUOTE_LINE_MAX) }),
 ).min(1).max(4)
 export type RelayWords = z.infer<typeof relayWordsSchema>
 

@@ -20,7 +20,7 @@ import { cheerFor } from '../src/planning/word'
 import { receiveAnswers, sendQuestion } from '../src/relay/chat-service'
 import { connectRelay, disconnectRelay } from '../src/relay/relay-service'
 import { syncVoice } from '../src/relay/voice-service'
-import { chapter, exercise, skill, subject, workspace } from './factories'
+import { attempt, chapter, exercise, skill, subject, workspace } from './factories'
 import { claude, CODE, fakeEnv, RELAY, ROUTINE, signIn, SITE } from './fake-relay'
 
 const today = '2026-12-22'
@@ -69,21 +69,25 @@ describe('ne jamais réciter une confidence', () => {
     expect(needsOf({ ...emptyAbout, facts }, 0)).toEqual(['bonne_heure', 'ecran', 'entraide', 'soiree', 'apres', 'pousser'])
     expect(needsOf({ ...emptyAbout, facts }, 2)).not.toContain('bonne_heure')
     const said = (ws: ReturnType<typeof known>) => days.flatMap((d) => [0, 1, 2].map((m) => cheerFor(ws, d, m))).join(' ')
-    expect(said(known())).toContain('l’écran dans la pièce d’à côté')
-    expect(said(known({ facts: [] }))).not.toContain('l’écran dans la pièce d’à côté')
+    expect(said(known())).toContain('L’écran dans la pièce d’à côté')
+    expect(said(known({ facts: [] }))).not.toContain('L’écran dans la pièce d’à côté')
     // Rien n'en paraît sur l'écran verrouillé.
-    expect(days.map((d) => cheerFor(known(), d, 1, true)).join(' ')).not.toContain('l’écran dans')
+    expect(days.map((d) => cheerFor(known(), d, 1, true)).join(' ')).not.toContain('L’écran dans')
   })
 })
 
 describe('mots écrits par Claude', () => {
-  const word = (date: string, more = {}) => ({ date, morning: `Matin du ${date}.`, afternoon: 'Une idée d’après-midi.', evening: 'Un geste pour le soir.', done: 'Beau travail, souffle.', quote: 'Et si on essayait ?', ...more })
+  const word = (date: string, more = {}) => ({ date, morning: `Matin du ${date}.`, afternoon: 'Une idée d’après-midi.', evening: 'Un geste pour le soir.', done: 'Là, tu as tenu.', more: 'La suite, maintenant.', quit: 'Tu pars parce que c’est dur ?', quote: 'Et si on essayait ?', ...more })
   const voice = (v: Partial<Voice> = {}): Voice => ({ date: today, form: null, days: [word(today)], quotes: {}, ...v })
 
   it('remplacent les phrases préparées, selon l’heure et le travail noté', () => {
     const ws = known()
     expect([0, 1, 2].map((m) => cheerFor(ws, today, m, false, false, voice()))).toEqual([`Matin du ${today}.`, 'Une idée d’après-midi.', 'Un geste pour le soir.'])
-    expect(cheerFor(ws, today, 2, false, true, voice())).toBe('Beau travail, souffle.')
+    expect(cheerFor(ws, today, 2, false, true, voice())).toBe('La suite, maintenant.')
+    const long = { ...ws, attempts: [attempt({ date: today, minutes: 200 })] }
+    expect(cheerFor(long, today, 2, false, true, voice())).toBe('Là, tu as tenu.')
+    // Des mots d'avant l'exigence invitaient à s'arrêter : écartés en attendant les nouveaux.
+    expect(cheerFor(ws, today, 0, false, false, voice({ days: [word(today, { more: undefined })] }))).not.toBe(`Matin du ${today}.`)
     // Un jour non écrit : retour aux phrases préparées.
     expect(cheerFor(ws, '2026-12-30', 0, false, false, voice())).toBe(cheerFor(ws, '2026-12-30', 0, false, false))
   })
@@ -91,7 +95,7 @@ describe('mots écrits par Claude', () => {
   it('sont écartés s’ils récitent une confidence ou ignorent une mauvaise journée', () => {
     expect(cheerFor(known(), today, 0, false, false, voice({ days: [word(today, { morning: 'Pense à ton école de vétérinaire.' })] }))).not.toContain('vétérinaire')
     const tired = known({ days: [{ date: today, form: 'a_plat' }] })
-    expect(cheerFor(tired, today, 0, false, false, voice())).toContain('On vise court')
+    expect(cheerFor(tired, today, 0, false, false, voice())).toContain('Une seule chose')
     expect(cheerFor(tired, today, 0, false, false, voice({ form: 'a_plat' }))).toBe(`Matin du ${today}.`)
   })
 
@@ -135,7 +139,7 @@ describe('par le relais', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  const written = (date: string, more = {}) => ({ date, matin: 'Ouvre la fenêtre, puis le cahier. Dans cet ordre.', apres_midi: 'Une question, une seule, avant le goûter.', soir: 'La lampe, la feuille, la date en haut. Le reste suivra.', apres_travail: 'Voilà une journée qui a servi. Pose le stylo.', citation: 'Et toi, tu commencerais par quoi ?', ...more })
+  const written = (date: string, more = {}) => ({ date, matin: 'Ouvre la fenêtre, puis le cahier. Dans cet ordre.', apres_midi: 'Une question, une seule, avant le goûter.', soir: 'La lampe, la feuille, la date en haut. Le reste suivra.', pas_assez: 'Tu appelles ça une soirée ? La suite.', quand_il_lache: 'Tu pars parce que c’est fini, ou parce que c’est dur ?', apres_travail: 'Voilà une journée qui a servi.', citation: 'Et toi, tu commencerais par quoi ?', ...more })
 
   it('demande, laisse Claude écrire, refuse une confidence recopiée, puis affiche', async () => {
     const ws = known()

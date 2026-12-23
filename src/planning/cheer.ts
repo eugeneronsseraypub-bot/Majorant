@@ -2,7 +2,7 @@
  * Bonne humeur des notifications : un emoji, un titre qui change d'un jour à l'autre, une phrase de fin.
  * Les faits (programme, échéances, ce qui est noté) ne changent jamais : seul l'habillage varie.
  * L'humour suit le réglage de l'étudiant ; il s'efface la veille et le jour d'une épreuve, et quand
- * les exercices résistent. Jamais de reproche, de comparaison ni de culpabilité. Fonctions pures.
+ * les exercices résistent. L'exigence est ailleurs, dans `drive.ts` : ici, ni reproche ni comparaison. Fonctions pures.
  */
 import { addDays, daysBetween, weekdayOf, type ISODate } from '../domain/dates'
 import type { Workspace } from '../domain/schema'
@@ -75,7 +75,7 @@ const serious: Record<Exclude<Mood, 'normal'>, Record<Kind, string>> = {
   },
   dur: {
     matin: 'Ça résiste en ce moment, et c’est normal en prépa. On avance quand même. 🌱',
-    relance: 'Un seul exercice, à ton rythme : ça compte. 🌱',
+    relance: 'Ça résiste, alors on insiste : un exercice, jusqu’au bout. 🌱',
     soir: 'Ça résiste en ce moment : un exercice à la fois. 🌱',
     bilan: 'Chaque essai compte, même ceux qui ratent. Bonne nuit. 🌙',
   },
@@ -132,8 +132,12 @@ export const visitTitle = (date: ISODate, rank: number, started: boolean, name =
 /** `rank` : première, deuxième ou dernière relance du soir. */
 export const nudgeTitle = (date: ISODate, rank = 0, name = '') => named(rank === 0 ? rotate(nudges, date, 'relance') : rank === 1 ? '✋ On pose tout{nom}, cinq minutes' : '🔥 Dernière relance ce soir{nom}', name)
 
+/** Il s'est arrêté avant l'objectif. */
+export const returnTitle = (rank: number, name = '') => named(rank === 0 ? '😐 Déjà fini{nom} ?' : '🔥 Reviens{nom}, ce n’est pas assez', name)
+
 /** `done` et `alone` ne valent que pour la journée en cours : un jour à venir, rien n'est encore connu. */
-export function reviewTitle(done: boolean, alone: boolean, name = ''): string {
+export function reviewTitle(done: boolean, alone: boolean, name = '', short = false): string {
+  if (short) return named('🌙 Pas encore assez{nom}', name)
   if (alone) return named('⭐ Belle journée{nom} !', name)
   return named(done ? '🌙 Bien joué aujourd’hui{nom}' : '🌙 Fin de journée{nom}', name)
 }

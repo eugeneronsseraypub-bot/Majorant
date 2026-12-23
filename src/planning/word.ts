@@ -2,15 +2,16 @@
  * Ce que Jarvis dit de la journée : ce qui est noté, ce qui vient, pour quand, dans quel but.
  * Chaque phrase s'appuie sur une donnée de Majorant. Ce que l'étudiant a confié oriente le choix
  * des mots, mais ne lui est jamais récité.
- * Ce qui n'est pas noté est inconnu : il le dit, sans reproche. Fonctions pures.
+ * Ce qui n'est pas noté est inconnu : il le dit. Son exigence est dans `drive.ts`. Fonctions pures.
  */
-import { daysBetween, formatLongDate, formatMinutes, toISODate, type ISODate } from '../domain/dates'
+import { daysBetween, formatLongDate, formatMinutes, isLate, minutesOfDay, toISODate, type ISODate } from '../domain/dates'
 import type { Attempt, Deadline, Workspace } from '../domain/schema'
 import { aboutOf, factOf, formOn, needsOf, type Need } from '../pedagogy/acquaintance'
 import { streak, weekRecap } from '../pedagogy/mascot'
 import { isProof, skillMastery } from '../pedagogy/mastery'
+import { dodgeLines, effortOn, heldLines, moreLines, pushLines, quitLines, type Demand } from './drive'
 import type { WorkItem } from './engine'
-import { writtenWord, type Voice } from './voice'
+import { writtenWord, type Moment, type Voice } from './voice'
 
 /** Au-delà, une épreuve est trop loin pour dire « pour quand ». */
 const EXAM_DAYS = 45
@@ -95,7 +96,7 @@ function turn<T>(items: T[], date: ISODate, moment: number): T {
   return items[(step + moment + (items.length % 3 === 0 ? Math.floor(step / items.length) : 0)) % items.length]!
 }
 
-/** Un ami qui donne envie de s'y mettre, sans promesse ni leçon. */
+/** Exigence « Douce » : un ami qui donne envie de s'y mettre, sans rien réclamer. */
 const toStart = [
   'Allez, viens. Cinq minutes, et si c’est nul, tu m’en voudras à moi.',
   'Pas besoin d’être au top. Viens comme tu es : on fait une chose, et bien.',
@@ -126,6 +127,16 @@ const advice: Record<Need, string> = {
   bonne_heure: 'C’est ton meilleur créneau de la journée. On lui donne le plus dur ?',
 }
 
+/** Hors exigence « Douce », aucun conseil n'invite à s'arrêter. */
+const firmAdvice: Partial<Record<Need, string>> = {
+  ecran: 'L’écran dans la pièce d’à côté, et pas pour cinq minutes. Il survivra. Ton chapitre, moins.',
+  peur: 'Ce brouillon, personne ne le notera. Il n’y a rien à craindre, et rien à attendre non plus.',
+  envie: 'L’envie ne viendra pas te chercher. Commence sans elle, comme les jours qui comptent.',
+  soiree: 'Une vraie fin de soirée, ça se gagne. Elle commence par une page ouverte, maintenant.',
+  apres: 'Le reste sera bien meilleur quand ce sera fait. Vraiment fait, pas à moitié.',
+  rassurer: 'Une ligne comprise pour de bon, puis la suivante. Lentement s’il le faut, mais sans t’arrêter.',
+}
+
 /**
  * Le mot d'un ami : celui que Claude a écrit pour ce moment, sinon une phrase préparée, choisie
  * d'après ses progrès, son dernier essai et ce dont il a besoin. Pour l'accueil et les
@@ -133,14 +144,19 @@ const advice: Record<Need, string> = {
  * `shown` : la phrase s'affichera sur un écran verrouillé, que d'autres peuvent lire. Ce qu'il a
  * confié (forme, ce qui le freine, ses raisons) n'y paraît jamais.
  */
-export function cheerFor(ws: Workspace, date: ISODate, moment = 0, shown = false, started = notedOn(ws, date) !== null, voice: Voice | null = null): string {
-  const written = writtenWord(voice, ws, date, moment, started)
+export function cheerFor(ws: Workspace, date: ISODate, moment = 0, shown = false, started = notedOn(ws, date) !== null, voice: Voice | null = null, demand: Demand = 2): string {
+  const { done, goal, held } = effortOn(ws, date, demand)
+  const more = started && goal > 0 && !held
+  const moments: Moment[] = ['morning', 'afternoon', 'evening']
+  const written = writtenWord(voice, ws, date, started ? (more ? 'more' : 'done') : moments[moment] ?? 'evening')
   if (written) return written
   const about = aboutOf(ws)
   const form = formOn(about, date)
-  if (shown && (form === 'a_plat' || form === 'stress')) return 'Aujourd’hui, on vise court : cinq minutes, puis tu décides.'
-  if (form === 'a_plat') return `On vise court : cinq minutes, puis tu décides.${factOf(about, 'recharge') ? ' Ensuite, quelque chose qui te fait vraiment du bien. Sans négocier.' : ''}`
+  if (shown && (form === 'a_plat' || form === 'stress')) return 'Aujourd’hui, une seule chose. Mais on la fait pour de bon.'
+  if (form === 'a_plat') return `Une seule chose aujourd’hui, mais on la fait pour de bon.${factOf(about, 'recharge') ? ' Ensuite, quelque chose qui te fait vraiment du bien.' : ''}`
   if (form === 'stress') return 'On réduit le problème : une seule question, la première. Le reste attendra.'
+  if (held) return turn(heldLines, date, moment)
+  if (more) return turn([...(done > 0 ? [`${formatMinutes(done)} notées, ${formatMinutes(goal)} visées. Tu trouves que le compte y est ?`] : []), ...moreLines], date, moment)
   const recap = weekRecap(ws, date)
   const run = streak(ws, date)
   const last = [...ws.attempts].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1)
@@ -151,9 +167,22 @@ export function cheerFor(ws: Workspace, date: ISODate, moment = 0, shown = false
     recent && !isProof(recent) && `${quoted(recent.label, 38)} t’a résisté ? Deuxième manche. Je parie sur toi.`,
     recent && isProof(recent) && `${quoted(recent.label, 38)}, réussi sans aide. Ça, personne ne te le reprend.`,
     // Sur un écran verrouillé, même un conseil en dirait trop.
-    ...(shown || started ? [] : needsOf(about, moment).map((need) => advice[need])),
+    ...(shown || started ? [] : needsOf(about, moment).map((need) => (demand > 1 && firmAdvice[need]) || advice[need])),
   ].filter((l): l is string => Boolean(l))
-  const simple = started ? wellDone : toStart
+  const simple = started ? wellDone : demand > 1 ? pushLines : toStart
   const mixed = Array.from({ length: Math.max(own.length, simple.length) }, (_, i) => [own[i], simple[i]]).flat().filter((l): l is string => Boolean(l))
   return turn(mixed, date, moment)
+}
+
+/**
+ * Ce que Jarvis dit quand l'étudiant veut arrêter, ou repousser le départ. Null : rien à redire,
+ * l'objectif est tenu, la journée est difficile, ou il est l'heure de dormir. `extra` : minutes du minuteur en cours. `rank` : quelle phrase, si l'heure ne suffit pas.
+ */
+export function quitWord(ws: Workspace, now: Date, demand: Demand, voice: Voice | null = null, { extra = 0, dodge = false, rank = Math.floor(minutesOfDay(now) / 10) } = {}): string | null {
+  const date = toISODate(now)
+  const { goal, held } = effortOn(ws, date, demand, extra)
+  if (goal === 0 || held || isLate(now)) return null
+  if (dodge) return turn(dodgeLines, date, now.getHours())
+  // Une fois sur deux le mot de Claude ; la phrase change toutes les dix minutes, pour ne pas s'user.
+  return (rank % 2 === 0 && writtenWord(voice, ws, date, 'quit')) || turn(quitLines, date, rank)
 }

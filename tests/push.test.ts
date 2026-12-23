@@ -182,7 +182,7 @@ describe('notification du soir', () => {
     expect(received).toHaveLength(0)
     at('22:30')
     await tick()
-    expect(messages()[0]).toMatchObject({ title: '⭐ Belle journée !', text: expect.stringContaining('Aujourd’hui : 1 exercice réussi sans aide (« Exercice »)') as string })
+    expect(messages()[0]).toMatchObject({ title: '🌙 Pas encore assez', text: expect.stringContaining('Aujourd’hui : 1 exercice réussi sans aide (« Exercice »)') as string })
     await changeCoach(ws, { morning: null, nudge: false, visits: false, review: null })
     const sent = JSON.parse((await relayDb.link.get('app'))!.reminder!.sent) as { messages: { time?: string }[] }
     expect(sent.messages.filter((m) => m.time)).toEqual([])

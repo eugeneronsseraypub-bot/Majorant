@@ -54,10 +54,11 @@ const VOICE_CHECK_MS = 15_000
 export function useVoiceSync() {
   const { ws, today } = useWorkspace()
   const connected = Boolean(useRelayLink())
-  const wanted = useMascotPrefs().ownWords !== false
+  const { ownWords, demand } = useMascotPrefs()
+  const wanted = ownWords !== false
   const { pending, date } = useVoiceState()
   const waiting = pending !== null
-  const basis = basisOf(ws, today)
+  const basis = basisOf(ws, today, demand)
   const latest = useRef(ws)
   useEffect(() => {
     latest.current = ws
@@ -119,8 +120,9 @@ export function JarvisHeader() {
   const { voice } = useVoiceState()
   const launched = launchedOn(today, useLaunches())
   const cold = !launched && plan.doneMinutes === 0
-  const word = useMemo(() => dailyWord(ws, new Date(), first, launched, prefs.humor, voice), [ws, first, launched, prefs.humor, voice])
-  const event = reaction.line && !['mission', 'matin', 'libre'].includes(reaction.situation)
+  const word = useMemo(() => dailyWord(ws, new Date(), first, launched, prefs.humor, voice, prefs.demand), [ws, first, launched, prefs.humor, prefs.demand, voice])
+  const stern = reaction.big ? null : word.stern
+  const event = reaction.line && !stern && !['mission', 'matin', 'libre', 'pas-assez'].includes(reaction.situation)
   const [rated, setRated] = useState<string | null>(null)
   const exams = ws.deadlines.filter((d) => d.date >= today && daysBetween(today, d.date) <= SOON_DAYS && d.kind !== 'autre' && !reaction.line?.includes(d.title))
   const facts = [
@@ -130,7 +132,7 @@ export function JarvisHeader() {
   return (
     <>
       <section aria-label="Jarvis" className="mb-3 flex items-end gap-2.5">
-        <Mascot mood={reaction.mood} size={104} big={reaction.big} greeting={reaction.situation === 'matin'} accessories={accessories} animate={prefs.animations} className="-ml-2" />
+        <Mascot mood={stern ?? reaction.mood} size={104} big={reaction.big} greeting={reaction.situation === 'matin'} accessories={accessories} animate={prefs.animations} className="-ml-2" />
         <div className="min-w-0 flex-1 rounded-3xl rounded-bl-md bg-surface px-4 py-3">
           <p className="text-[16px] leading-snug font-medium" aria-live="polite"><span className="block font-semibold">{word.greeting}</span>{event ? reaction.line : word.cheer}</p>
           {facts.length > 0 && (
@@ -269,6 +271,7 @@ export function MascotSettings() {
         <Slider label="Exigence" value={prefs.demand} onChange={(demand) => set({ demand })} options={[{ value: 1, label: 'Douce' }, { value: 2, label: 'Normale' }, { value: 3, label: 'Haute' }]} />
         <Slider label="Énergie" value={prefs.intensity} onChange={(intensity) => set({ intensity })} options={[{ value: 1, label: 'Sobre' }, { value: 2, label: 'Normale' }, { value: 3, label: 'Expansive' }]} />
         <Slider label="Fréquence" value={prefs.frequency} onChange={(frequency) => set({ frequency })} options={[{ value: 'silencieux', label: 'Silence' }, { value: 'important', label: 'L’important' }, { value: 'souvent', label: 'Souvent' }]} />
+        <p className="text-sm text-muted">{prefs.demand === 1 ? 'Exigence douce : il encourage, et te laisse arrêter quand tu veux.' : 'Il réclame le temps de travail fixé dans les réglages, trois heures au moins, et te retient si tu arrêtes avant. Il se calme un jour « À plat » et tard le soir.'}</p>
       </Card>
       <Card className="mb-3 divide-y divide-line py-1.5">
         <Switch label="Ses mots écrits par Claude" detail={writing} disabled={!connected} checked={ownWords} onChange={() => { set({ ownWords: !ownWords }); if (ownWords) saveVoiceState(emptyVoice) }} />

@@ -97,7 +97,7 @@ function exerciseStep(ws: Workspace, skill: Skill, own: Attempt[], stage: Exerci
 export function pauseReason(skillId: string, attempts: Attempt[], today: ISODate): string | null {
   const failures = attemptsForSkill(skillId, attempts).filter((a) => a.date === today && a.result !== 'reussi')
   if (failures.length < FAILURES_BEFORE_PAUSE) return null
-  return 'Deux exercices non réussis aujourd’hui. Arrête-toi là : reprends le cours et le corrigé, puis reviens demain.'
+  return 'Deux exercices non réussis aujourd’hui. Laisse celle-ci : reprends le cours et le corrigé, puis reviens demain. En attendant, passe à la suite.'
 }
 
 /** Exercice de la première étape non validée ; « a_ajouter » si aucun ne convient. */

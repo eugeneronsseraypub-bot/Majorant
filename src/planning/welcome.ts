@@ -2,11 +2,12 @@
  * L'accueil de Jarvis à l'ouverture : où on en était, puis une petite blague. Le mot d'ami vient de `cheerFor`.
  * Le récapitulatif ne dit que ce qui est noté. La blague suit le chapitre en cours et la date. Fonctions pures.
  */
-import { daysBetween, formatLongDate, formatShortDate, minutesOfDay, toISODate, weekdayOf, type ISODate } from '../domain/dates'
+import { daysBetween, formatLongDate, formatShortDate, isLate, minutesOfDay, toISODate, weekdayOf, type ISODate } from '../domain/dates'
 import type { Workspace } from '../domain/schema'
 import { aboutOf, formOn } from '../pedagogy/acquaintance'
 import { difficultPeriod, notedDays } from '../pedagogy/mascot'
 import { isProof } from '../pedagogy/mastery'
+import { effortOn, sternMood, type Demand } from './drive'
 import type { WorkItem } from './engine'
 import type { Voice } from './voice'
 import { cheerFor, greetingOf, notedOn, whenSentence, whySentence } from './word'
@@ -116,18 +117,24 @@ export interface DailyWord {
   joke: string | null
   /** Le mot d'un ami. */
   cheer: string
+  /** Du travail commencé, l'objectif loin : ni blague ni compliment à côté. Son visage, sinon null. */
+  stern: 'decu' | 'determine' | null
   /** Null : aucune épreuve notée, à proposer d'ajouter. */
   when: string | null
   why: string | null
 }
 
-export function dailyWord(ws: Workspace, now: Date, item: WorkItem | undefined, launched: boolean, humor: 0 | 1 | 2 = 1, voice: Voice | null = null): DailyWord {
+export function dailyWord(ws: Workspace, now: Date, item: WorkItem | undefined, launched: boolean, humor: 0 | 1 | 2 = 1, voice: Voice | null = null, demand: Demand = 2): DailyWord {
   const today = toISODate(now)
+  const started = launched || notedOn(ws, today) !== null
+  const { goal, held } = effortOn(ws, today, demand)
+  const stern = started && goal > 0 && !held && !isLate(now) ? sternMood(now) : null
   return {
     greeting: greetingOf(now, aboutOf(ws).name),
     recap: recapSentence(ws, today, launched),
-    joke: jokeFor(ws, today, momentOf(now), humor),
-    cheer: cheerFor(ws, today, momentOf(now), false, launched || notedOn(ws, today) !== null, voice),
+    stern,
+    joke: stern ? null : jokeFor(ws, today, momentOf(now), humor),
+    cheer: cheerFor(ws, today, momentOf(now), false, started, voice, demand),
     when: whenSentence(ws, item, today),
     why: whySentence(ws, item),
   }

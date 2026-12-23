@@ -9,6 +9,7 @@ import { errorState } from '../pedagogy/error-cycle'
 import { earnedBadges, longestRun, notedDays, streak, weeklyChallenge, weekRecap, type ChallengeId, type MascotMemory, type MascotPrefs } from '../pedagogy/mascot'
 import { chapterMastery, MAX_LEVEL, skillMastery } from '../pedagogy/mastery'
 import { balanceAdvice, balanceOf } from './balance'
+import { effortOn, type Demand } from './drive'
 import { buildDayPlan } from './engine'
 import { aboutOf, formLabels, formOn, onHoliday, questions, type FactId } from '../pedagogy/acquaintance'
 import { slotsOn } from './timetable'
@@ -31,7 +32,7 @@ export const jarvisTone = (prefs: MascotPrefs, memory: MascotMemory) => ({
   retours: memory.feedback,
 })
 
-export function buildDossier(ws: Workspace, now: Date, today: ISODate, tone?: ReturnType<typeof jarvisTone>, challenge: ChallengeId | null = null, voice: Voice | null = null) {
+export function buildDossier(ws: Workspace, now: Date, today: ISODate, tone?: ReturnType<typeof jarvisTone>, challenge: ChallengeId | null = null, voice: Voice | null = null, demand: Demand = 2) {
   const subjectName = (id: string | null) => ws.subjects.find((s) => s.id === id)?.name ?? null
   const chapterTitle = (id: string | null) => ws.chapters.find((c) => c.id === id)?.title ?? null
   const plan = buildDayPlan(ws, now)
@@ -41,6 +42,7 @@ export function buildDossier(ws: Workspace, now: Date, today: ISODate, tone?: Re
   const balance = balanceOf(ws, today)
   const about = aboutOf(ws)
   const form = formOn(about, today)
+  const effort = effortOn(ws, today, demand)
   return {
     note: 'Faits notés dans Majorant. Une séance ou un exercice non noté n’y figure pas : l’absence de données ne prouve pas l’absence de travail. Les niveaux viennent des essais notés, jamais d’une auto-évaluation.',
     aujourdhui: today,
@@ -65,6 +67,8 @@ export function buildDossier(ws: Workspace, now: Date, today: ISODate, tone?: Re
       minutes_faites: plan.doneMinutes,
       minutes_disponibles: plan.capacityMinutes,
     },
+    /** Null : rien n'est exigé aujourd'hui (jour difficile, épreuve, exigence douce, jour libre). */
+    objectif_du_jour: effort.goal === 0 ? null : { minutes_visees: effort.goal, minutes_notees: effort.done, atteint: effort.held },
     widgets: { jours: widgetDays(ws, now, voice), progression: overallProgress(ws, today) },
     emploi_du_temps: { [today]: day(today), [tomorrow]: day(tomorrow) },
     echeances: ws.deadlines

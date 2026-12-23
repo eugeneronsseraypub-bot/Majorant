@@ -61,7 +61,9 @@ describe('relances du soir', () => {
     expect(nudges()).toEqual(['18:40', '18:55', '19:15'])
     expect(nudges({}, { strong: false })).toEqual(['19:00'])
     expect(nudges({}, { nudge: false })).toEqual([])
-    expect(nudges({ launched: true })).toEqual([])
+    // Départ fait, rien de noté : une seule visite, plus tard. Aucune en exigence douce.
+    expect(nudges({ launched: true })).toEqual(['19:30'])
+    expect(nudges({ launched: true, demand: 1 })).toEqual([])
     // Un minuteur tourne jusqu'à 18:45 : seule la première est retirée.
     expect(nudges({ quietMinutes: 45 })).toEqual(['18:55', '19:15'])
   })

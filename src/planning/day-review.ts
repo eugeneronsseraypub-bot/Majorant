@@ -105,6 +105,3 @@ export function tomorrowOf(ws: Workspace, now: Date): Tomorrow {
     minutes: day.minutes,
   }
 }
-
-/** Le soir venu, l'accueil cesse de proposer du travail. Avant 5 h, la nuit appartient encore à la veille. */
-export const isLate = (now: Date) => now.getHours() * 60 + now.getMinutes() >= 22 * 60 + 30 || now.getHours() < 5

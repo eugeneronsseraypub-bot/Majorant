@@ -31,7 +31,7 @@ export async function syncVoice(ws: Workspace, now: Date, today: ISODate): Promi
       }
     }
     const state = loadVoiceState()
-    if (!shouldAsk(state, ws, today, now)) return
+    if (!shouldAsk(state, ws, today, now, loadPrefs().demand)) return
     saveVoiceState({ ...state, failedAt: now.toISOString() })
     // Claude écrit d'après le dossier : il doit être à jour avant son réveil.
     await syncDossier(ws, now, today)
@@ -40,7 +40,7 @@ export async function syncVoice(ws: Workspace, now: Date, today: ISODate): Promi
     const question: RelayQuestion = { id, kind: 'mots', thread: VOICE_THREAD, subject: 'Les mots de Jarvis pour les prochains jours', text, photos: 0 }
     await signedCall(link, 'POST', '/questions', JSON.stringify(question))
     saveVoiceState({
-      ...loadVoiceState(), basis: basisOf(ws, today), failedAt: null, date: today, count: state.date === today ? state.count + 1 : 1,
+      ...loadVoiceState(), basis: basisOf(ws, today, loadPrefs().demand), failedAt: null, date: today, count: state.date === today ? state.count + 1 : 1,
       pending: { id, at: now.toISOString(), date: today, form: formOn(aboutOf(ws), today), quotes },
     })
   } finally {

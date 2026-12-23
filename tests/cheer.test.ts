@@ -85,7 +85,7 @@ describe('bonne humeur des notifications', () => {
       skills: [...base().skills, skill({ id: 't', chapterId: 'c', label: 'Calculer une limite' })],
       attempts: [attempt({ chapterId: 'c', targetType: 'exercice', skillIds: ['s'], result: 'reussi', autonomy: 'seul', date: '2027-01-05' })],
     }
-    const reviews = coachMessages(ws, noon, '20:00', { morning: null, nudge: false, review: '22:30' }).filter((m) => m.time === '22:30')
+    const reviews = coachMessages(ws, noon, '20:00', { morning: null, nudge: false, review: '22:30' }, 1, { demand: 1 }).filter((m) => m.time === '22:30')
     expect(reviews[0]).toMatchObject({ date: '2027-01-05', title: '⭐ Belle journée !' })
     expect(reviews.length).toBeGreaterThan(1)
     expect(reviews.slice(1).every((m) => m.title === '🌙 Fin de journée')).toBe(true)

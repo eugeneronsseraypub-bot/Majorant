@@ -2,8 +2,9 @@
  * Humeur de Jarvis : choisie à partir de ce qui est noté dans Majorant, jamais d'un appel à l'IA.
  * Fonctions pures. Ce qui n'est pas noté est inconnu : aucune réplique ne prétend le contraire.
  */
-import { addDays, daysBetween, formatMinutes, mondayOf, toISODate, type ISODate } from '../domain/dates'
+import { addDays, daysBetween, formatMinutes, isLate, mondayOf, toISODate, type ISODate } from '../domain/dates'
 import type { Attempt, Workspace } from '../domain/schema'
+import { effortOn, moreLines, sternMood, type Demand, type Effort } from '../planning/drive'
 import { buildDayPlan } from '../planning/engine'
 import { classesOn } from './acquaintance'
 import { errorState } from './error-cycle'
@@ -24,7 +25,8 @@ export interface MascotPrefs {
   /** Ampleur des réactions : 1 sobre, 3 expansif. */
   intensity: 1 | 2 | 3
   humor: 0 | 1 | 2
-  demand: 1 | 2 | 3
+  /** Au-delà de 1, une petite soirée ne lui suffit pas : voir `planning/drive.ts`. */
+  demand: Demand
   /** « important » : seulement les événements ; « silencieux » : visage seul, aucune phrase. */
   frequency: 'souvent' | 'important' | 'silencieux'
   animations: boolean
@@ -163,11 +165,13 @@ interface Line {
   text: string
   tone: Tone
   humor?: 0 | 1 | 2
-  demand?: 1 | 2 | 3
+  demand?: Demand
+  /** Réservée à l'exigence « Douce » : elle invite à lever le pied. */
+  soft?: boolean
 }
 
 function pick(lines: Line[], input: MascotInput, seed: string, humor: number): Line {
-  const allowed = lines.filter((l) => (l.humor ?? 0) <= humor && (l.demand === undefined || l.demand <= input.prefs.demand))
+  const allowed = lines.filter((l) => (l.humor ?? 0) <= humor && (l.demand === undefined || l.demand <= input.prefs.demand) && !(l.soft && input.prefs.demand > 1))
   const pool = allowed.length > 0 ? allowed : lines
   const fresh = pool.filter((l) => !input.memory.lastLines.includes(l.text))
   const candidates = fresh.length > 0 ? fresh : pool
@@ -289,8 +293,10 @@ function events(input: MascotInput, today: ISODate): Situation | null {
     if (minutes > 0 && minutes <= 25) {
       return {
         id: 'court', mood: 'content', lines: [
-          { text: 'Séance courte, mais efficace. Dans mon carnet, ça compte.', tone: 'encouragement' },
-          { text: `${formatMinutes(minutes)}, et du solide. La durée ne fait pas tout.`, tone: 'info' },
+          { text: 'Séance courte, mais efficace. Dans mon carnet, ça compte.', tone: 'encouragement', soft: true },
+          { text: `${formatMinutes(minutes)}, et du solide. La durée ne fait pas tout.`, tone: 'info', soft: true },
+          { text: `Réussi, et proprement. Mais ${formatMinutes(minutes)}, c’est un échauffement. Le suivant.`, tone: 'exigence', demand: 2 },
+          { text: 'Bien. Tu viens de prouver que tu peux. Donc on continue.', tone: 'exigence', demand: 2 },
         ],
       }
     }
@@ -315,8 +321,9 @@ export function mascotReaction(input: MascotInput): Reaction {
   const plan = buildDayPlan(ws, now)
   const first = plan.today[0] ?? null
   const mission = first ? `${first.title} (${formatMinutes(first.minutes)})` : null
+  const effort = effortOn(ws, today, prefs.demand)
 
-  const situation = events(input, today) ?? (place === 'seance' ? null : context(input, today, hard, mission, plan.today.length === 0 && plan.doneMinutes > 0))
+  const situation = events(input, today) ?? (place === 'seance' ? null : context(input, today, hard, mission, plan.today.length === 0 && plan.doneMinutes > 0 && !effort.short, effort))
   if (!situation) return { mood: 'concentre', line: null, tone: 'info', big: false, situation: 'seance' }
   let mood = situation.mood
   let big = situation.big ?? false
@@ -330,7 +337,7 @@ export function mascotReaction(input: MascotInput): Reaction {
   return { mood: silent && mood !== 'fete' ? (inClass(ws, now) ? 'concentre' : mood) : mood, line: quiet ? null : line.text, tone: line.tone, big, situation: situation.id }
 }
 
-function context(input: MascotInput, today: ISODate, hard: boolean, mission: string | null, allDone: boolean): Situation {
+function context(input: MascotInput, today: ISODate, hard: boolean, mission: string | null, allDone: boolean, effort: Effort): Situation {
   const { ws, now, memory, sessionStart } = input
   const minutes = minutesOf(now)
   if (allDone) {
@@ -342,7 +349,15 @@ function context(input: MascotInput, today: ISODate, hard: boolean, mission: str
       ],
     }
   }
-  if (minutes >= 22 * 60 + 30 || minutes < 5 * 60) {
+  if (isLate(now)) {
+    if (effort.short) {
+      return {
+        id: 'tard', mood: 'fatigue', lines: [
+          { text: `${formatMinutes(effort.done)} sur ${formatMinutes(effort.goal)}. Il est trop tard pour rattraper, pas pour s’en souvenir demain. Au lit.`, tone: 'exigence' },
+          { text: 'La journée s’est arrêtée trop tôt. Dors, et demain tu commences avant d’en avoir envie.', tone: 'exigence' },
+        ],
+      }
+    }
     return {
       id: 'tard', mood: 'fatigue', lines: [
         { text: 'Il est tard. Note ce que tu as fait, puis repos : un cerveau reposé retient mieux.', tone: 'info' },
@@ -354,7 +369,8 @@ function context(input: MascotInput, today: ISODate, hard: boolean, mission: str
   if (hard) {
     return {
       id: 'periode-dure', mood: 'determine', important: true, lines: [
-        { text: 'La semaine est rude, et ça se voit dans tes essais. On allège : un exercice d’application, puis on s’arrête.', tone: 'encouragement' },
+        { text: 'La semaine est rude, et ça se voit dans tes essais. On allège : un exercice d’application, puis on s’arrête.', tone: 'encouragement', soft: true },
+        { text: 'La semaine est rude, et ça se voit dans tes essais. On repart d’un exercice d’application, et on remonte de là.', tone: 'encouragement', demand: 2 },
         { text: 'Beaucoup d’échecs ces jours-ci : souvent, un point de cours manque. On récite avant d’attaquer ?', tone: 'info' },
       ],
     }
@@ -376,8 +392,9 @@ function context(input: MascotInput, today: ISODate, hard: boolean, mission: str
   if (quietDays >= 3) {
     return {
       id: 'sans-nouvelles', mood: 'determine', important: true, lines: [
-        { text: `Rien de noté depuis ${quietDays} jours. Pause ou séances non notées, je ne peux pas savoir. On reprend avec dix minutes ?`, tone: 'encouragement' },
-        { text: `${quietDays} jours sans nouvelles. Pas de reproche : un exercice court, et on relance la machine.`, tone: 'info' },
+        { text: `Rien de noté depuis ${quietDays} jours. Pause ou séances non notées, je ne peux pas savoir. On reprend avec dix minutes ?`, tone: 'encouragement', soft: true },
+        { text: `${quietDays} jours sans nouvelles. Pas de reproche : un exercice court, et on relance la machine.`, tone: 'info', soft: true },
+        { text: `${quietDays} jours sans nouvelles. Si tu as travaillé, note-le. Sinon, tu sais déjà ce que je pense. On reprend maintenant.`, tone: 'exigence', demand: 2 },
       ],
     }
   }
@@ -394,6 +411,11 @@ function context(input: MascotInput, today: ISODate, hard: boolean, mission: str
         { text: `Ta séance devait commencer à ${sessionStart}. Première étape : ${mission}.`, tone: 'info' },
         { text: `On avait dit ${sessionStart}. Pas d’excuse élégante : ${mission}, maintenant.`, tone: 'exigence', demand: 3 },
       ],
+    }
+  }
+  if ((noted || input.launched) && effort.goal > 0 && !effort.held) {
+    return {
+      id: 'pas-assez', mood: sternMood(now), important: true, lines: moreLines.map((text) => ({ text, tone: 'exigence' as const })),
     }
   }
   const run = streak(ws, today)

@@ -37,7 +37,7 @@ it('démarre vide, propose les matières, puis fait vivre une tâche de bout en 
   await user.click(screen.getByRole('button', { name: 'Terminer' }))
   await user.click(await screen.findByRole('link', { name: 'Retour à l’accueil' }))
 
-  expect(await screen.findByRole('heading', { name: 'C’est tout pour aujourd’hui.' })).toBeTruthy()
+  expect(await screen.findByRole('heading', { name: 'Le programme est vide. Pas ta journée.' })).toBeTruthy()
   expect(await screen.findByText('Terminé aujourd’hui (1)')).toBeTruthy()
   expect((await db.tasks.toArray())[0]).toMatchObject({ status: 'termine' })
 })

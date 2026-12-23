@@ -79,3 +79,6 @@ export function formatMinutes(total: number): string {
   const rest = minutes % 60
   return rest === 0 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 60)} h ${pad(rest)}`
 }
+
+/** Le soir venu, plus rien ne pousse au travail : le sommeil passe d'abord. Avant 5 h, la nuit appartient encore à la veille. */
+export const isLate = (now: Date) => minutesOfDay(now) >= 22 * 60 + 30 || now.getHours() < 5

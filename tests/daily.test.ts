@@ -1,10 +1,11 @@
 /** Prévision des jours, bilan du soir, minuteur, défis et activité : les règles des nouveaux écrans. */
 import { describe, expect, it } from 'vitest'
+import { isLate } from '../src/domain/dates'
 import { clockOf, elapsedMs, isForgotten, workedMinutes, type FocusTimer } from '../src/data/focus-store'
 import { activityWeeks } from '../src/pedagogy/activity'
 import { badgeBoard, challengeOptions, weeklyChallenge } from '../src/pedagogy/mascot'
 import { skillGaps } from '../src/pedagogy/mastery'
-import { dayReview, isLate, tomorrowOf } from '../src/planning/day-review'
+import { dayReview, tomorrowOf } from '../src/planning/day-review'
 import { buildDayPlan, doneMinutesBetween } from '../src/planning/engine'
 import { forecast, placeInSlots } from '../src/planning/forecast'
 import { attempt, chapter, deadline, exercise, skill, slot, task, workspace } from './factories'

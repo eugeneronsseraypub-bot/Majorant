@@ -113,7 +113,7 @@ describe('le mot du jour', () => {
   })
 
   it('tient compte de la forme du jour et change de phrase au fil de la journée', () => {
-    expect(cheerFor(known({ days: [{ date: today, form: 'a_plat' }] }), today)).toContain('On vise court')
+    expect(cheerFor(known({ days: [{ date: today, form: 'a_plat' }] }), today)).toContain('Une seule chose')
     expect(cheerFor(known({ days: [{ date: '2026-12-21', form: 'a_plat' }] }), today)).not.toContain('à plat')
     expect(new Set([0, 1, 2].map((m) => cheerFor(known(confided), today, m))).size).toBe(3)
   })
@@ -167,7 +167,7 @@ describe('des nouvelles dans la journée', () => {
 
   it('félicite au lieu de relancer quand du travail est noté', () => {
     const ws = known(confided, { ...course(), ...days, attempts: [attempt({ date: today, label: 'Exercice 4' })] })
-    const [visit, review] = coachMessages(ws, noon, '20:00', coach).filter((m) => m.date === today)
+    const [visit, review] = coachMessages(ws, noon, '20:00', coach, 1, { demand: 1 }).filter((m) => m.date === today)
     expect(visit).toMatchObject({ time: '15:00', title: '👏 Je vois que ça avance, Camille' })
     expect(visit!.text).toContain('Déjà noté aujourd’hui : 1 exercice réussi sans aide (« Exercice 4 »)')
     expect(review!.text).toContain('Aujourd’hui : 1 exercice réussi sans aide (« Exercice 4 »). C’est à toi, et ça reste.')

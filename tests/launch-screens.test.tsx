@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** Départ en cinq minutes, blocage de l'iPhone, programme de khôlle. */
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { deleteAllData } from '../src/backup/backup-service'
@@ -8,6 +8,7 @@ import { db } from '../src/data/db'
 import { relayDb } from '../src/data/relay-db'
 import { loadFocus } from '../src/data/focus-store'
 import { launchedOn } from '../src/data/launch-store'
+import { dodgeLines, quitLines } from '../src/planning/drive'
 import { App } from '../src/ui/App'
 import { chapter, deadline, exercise, knowledge, skill, subject, task } from './factories'
 
@@ -22,6 +23,17 @@ const press = async (name: string | RegExp) => user.click(await screen.findByRol
 const setVisible = (visible: boolean) => {
   Object.defineProperty(document, 'visibilityState', { configurable: true, value: visible ? 'visible' : 'hidden' })
   fireEvent(document, new Event('visibilitychange'))
+}
+
+/** Ce que dit Jarvis, espaces insécables ramenées à l'ordinaire. */
+const saidLine = async () => {
+  const lines = [...quitLines, ...dodgeLines]
+  const plain = (e: Element) => (e.textContent ?? '').replace(/[\u00a0\u202f]/g, ' ')
+  return waitFor(() => {
+    const found = [...document.querySelectorAll('[aria-live=polite]')].map(plain).find((t) => lines.includes(t))
+    if (!found) throw new Error('Jarvis n’a rien dit')
+    return found
+  })
 }
 
 beforeEach(async () => {
@@ -48,13 +60,34 @@ it('mène cinq minutes au bout, puis le même minuteur continue', async () => {
   expect((await db.tasks.get('a'))!.status).toBe('en_cours')
   expect(launchedOn(today)).toBe(false)
   setTime('18:05:01')
-  expect(await screen.findByRole('heading', { name: 'C’est lancé. On continue ?' })).toBeTruthy()
+  expect(await screen.findByRole('heading', { name: 'C’est lancé. On continue.' })).toBeTruthy()
   expect(JSON.parse(localStorage.getItem('majorant-departs')!)).toMatchObject({ days: { [today]: 1 } })
-  await press('Je continue')
+  // Partir avant l'objectif : Jarvis répond d'abord, le minuteur tourne toujours.
+  await press('Je m’arrête là')
+  expect(quitLines).toContain(await saidLine())
+  await press('Je reste')
   expect(await screen.findByRole('heading', { level: 1, name: 'TD 4' })).toBeTruthy()
   setTime('18:30:00')
   await press('Terminer')
   expect(await screen.findByText('TD 4, 30 min au minuteur.')).toBeTruthy()
+})
+
+it('retient avant l’objectif, sans jamais bloquer la sortie', async () => {
+  await db.tasks.add(task({ id: 'a', title: 'TD 4', dueDate: today }))
+  open('/depart')
+  await press('Pas maintenant')
+  expect(dodgeLines).toContain(await saidLine())
+  await press('Repousser quand même')
+  expect(await screen.findByRole('button', { name: /^Je m’y mets/ })).toBeTruthy()
+  cleanup()
+  localStorage.setItem('majorant-focus', JSON.stringify({ key: 'task:a', title: 'TD 4', method: '', minutes: 40, back: '/', launch: false, first: '', points: [], elapsed: 0, startedAt: new Date(`${today}T17:40:00`).getTime() }))
+  open('/focus')
+  await press('Arrêter')
+  expect(quitLines).toContain(await saidLine())
+  expect(loadFocus()).not.toBeNull()
+  await press('Arrêter quand même')
+  expect(await screen.findByRole('button', { name: /^Je m’y mets/ })).toBeTruthy()
+  expect(loadFocus()).toBeNull()
 })
 
 it('arrête le compte quand Majorant quitte l’écran, et le reprend au retour', async () => {

@@ -30,7 +30,7 @@ export const questions: Record<QuestionId, Question> = {
   pourquoi: { id: 'pourquoi', text: 'Qu’est-ce qui te plaît assez là-dedans pour tenir ?', use: 'Ça m’aide à trouver les mots les jours où c’est long.', placeholder: 'Comprendre comment les choses volent', label: 'Ta raison' },
   obstacle: { id: 'obstacle', text: 'Qu’est-ce qui t’empêche le plus souvent de t’y mettre ?', use: 'Je choisirai mes conseils d’après ça.', placeholder: 'Mon téléphone, la fatigue…', label: 'Ce qui te freine' },
   passion: { id: 'passion', text: 'En dehors de la prépa, tu aimes faire quoi ?', use: 'Il y a une vie après les exercices : je veux qu’il lui reste du temps.', placeholder: 'Du sport, de la musique…', label: 'Ce que tu aimes' },
-  recharge: { id: 'recharge', text: 'Qu’est-ce qui te remet d’aplomb après une grosse journée ?', use: 'Les soirs difficiles, je te pousserai à t’arrêter à temps.', placeholder: 'Un film, une balade…', label: 'Ce qui te recharge' },
+  recharge: { id: 'recharge', text: 'Qu’est-ce qui te remet d’aplomb après une grosse journée ?', use: 'Je saurai comment te remettre debout les soirs difficiles.', placeholder: 'Un film, une balade…', label: 'Ce qui te recharge' },
   fierte: { id: 'fierte', text: 'Raconte-moi une réussite dont tu te souviens avec plaisir. Scolaire ou pas.', use: 'Je veux savoir ce qui marche chez toi, pas seulement ce qui coince.', placeholder: 'Le jour où…', label: 'Une réussite' },
   matiere: { id: 'matiere', text: 'Quelle matière te donne le plus de mal en ce moment, et pourquoi à ton avis ?', use: 'Je serai plus attentif avec celle-là.', placeholder: 'La physique, parce que…', label: 'La matière qui résiste' },
   soutien: { id: 'soutien', text: 'Quand un exercice te résiste, tu préfères que je te pousse ou que je te rassure ?', use: 'Je m’y tiendrai.', placeholder: 'Que tu me pousses', label: 'Comment t’aider' },
@@ -96,8 +96,8 @@ export const formLabels: Record<DayForm, string> = { en_forme: 'En forme', ca_va
 /** Réponse de Jarvis juste après : une vraie réaction, pas un accusé de réception. */
 export const formReplies: Record<DayForm, string> = {
   en_forme: 'Super. On en profite pour attaquer le plus dur en premier.',
-  ca_va: 'Bien. On y va tranquillement, une chose après l’autre.',
-  a_plat: 'Merci de me l’avoir dit. Ce soir, on vise court : cinq minutes, puis tu décides.',
+  ca_va: 'Bien. Alors pas d’excuse : on y va, une chose après l’autre.',
+  a_plat: 'Merci de me l’avoir dit. Aujourd’hui, une seule chose, la plus utile. Mais on la fait.',
   stress: 'Merci de me l’avoir dit. On réduit le problème : une seule question, la première.',
 }
 

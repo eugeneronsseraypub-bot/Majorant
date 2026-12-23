@@ -9,12 +9,13 @@ import { useFocus } from '../../data/focus-store'
 import { launchedOn, useLaunches } from '../../data/launch-store'
 import { useVoiceState } from '../../data/voice-store'
 import { useRelayLink } from '../../data/relay-db'
-import { bindPunctuation, daysBetween, formatLongDate, formatMinutes, minutesOfDay, toISODate } from '../../domain/dates'
+import { bindPunctuation, daysBetween, formatLongDate, formatMinutes, isLate, minutesOfDay, toISODate } from '../../domain/dates'
 import { slotKindLabels } from '../../domain/labels'
 import type { Slot } from '../../domain/schema'
 import { aboutOf, classesOn } from '../../pedagogy/acquaintance'
 import { masteryHistory } from '../../pedagogy/history'
-import { isLate, tomorrowOf } from '../../planning/day-review'
+import { tomorrowOf } from '../../planning/day-review'
+import { effortOn, type Effort } from '../../planning/drive'
 import { buildDayPlan, type DayPlan, type WorkItem } from '../../planning/engine'
 import { currentAndNext } from '../../planning/timetable'
 import { dailyWord, type DailyWord } from '../../planning/welcome'
@@ -58,9 +59,10 @@ export function TodayScreen() {
   const launched = launchedOn(today, useLaunches())
   const cold = !launched && plan.doneMinutes === 0
   const { voice } = useVoiceState()
-  const word = useMemo(() => dailyWord(ws, now, first, launched, jarvis.prefs.humor, voice), [ws, now, first, launched, jarvis.prefs.humor, voice])
+  const word = useMemo(() => dailyWord(ws, now, first, launched, jarvis.prefs.humor, voice, jarvis.prefs.demand), [ws, now, first, launched, jarvis.prefs.humor, jarvis.prefs.demand, voice])
+  const effort = useMemo(() => effortOn(ws, today, jarvis.prefs.demand), [ws, today, jarvis.prefs.demand])
   const talks = jarvis.prefs.frequency === 'souvent' && !(current && jarvis.prefs.discreetInClass)
-  const resting = !isEmpty && !awake && !running && (isLate(now) || (plan.today.length === 0 && plan.doneMinutes > 0))
+  const resting = !isEmpty && !awake && !running && (isLate(now) || (plan.today.length === 0 && plan.doneMinutes > 0 && !(effort.short && first)))
 
   return (
     <Page
@@ -96,12 +98,12 @@ export function TodayScreen() {
           Ajoute ensuite tes échéances et tes tâches : Majorant te dira chaque jour par quoi commencer.
         </Empty>
       ) : resting ? (
-        <Resting plan={plan} jarvis={jarvis} onContinue={first && (() => setAwake(true))} />
+        <Resting plan={plan} effort={effort} jarvis={jarvis} onContinue={first && (() => setAwake(true))} />
       ) : first ? (
         <MissionHero
           key={first.key}
           item={first}
-          label={first === plan.today[0] ? 'En priorité' : plan.today.length === 0 && first === plan.later[0] ? 'Si tu veux avancer' : 'Une autre mission'}
+          label={first === plan.today[0] ? 'En priorité' : plan.today.length === 0 && first === plan.later[0] ? (effort.short ? 'Pour aller au bout' : 'Si tu veux avancer') : 'Une autre mission'}
           onOpen={() => mission.open(first)}
           onStart={() => mission.start(first)}
           onLaunch={running?.launch || (cold && !running) ? () => mission.launch(first) : undefined}
@@ -137,7 +139,7 @@ export function TodayScreen() {
 
       {!isEmpty && !resting && (aboutOf(ws).name !== '' || aboutOf(ws).skipped.length > 0) && <QuestionCard />}
       {!isEmpty && !resting && <ProgressCard />}
-      {!isEmpty && <Glance plan={plan} overloaded={overloaded} resting={resting} />}
+      {!isEmpty && <Glance plan={plan} effort={effort} overloaded={overloaded} resting={resting} />}
       <div className="mb-7 empty:hidden"><ReminderInvite /></div>
 
       {!resting && next.length > 0 && (
@@ -178,7 +180,7 @@ export function TodayScreen() {
 /** Situations sans événement : Jarvis dit alors un mot tiré de la vie de l'étudiant, pas une formule. */
 const ORDINARY = ['mission', 'matin', 'libre']
 /** Déjà dit à l'accueil par le récapitulatif, le point du jour ou le mot d'ami : la blague garde sa place. */
-const RECAPPED = ['examen', 'sans-nouvelles', 'demarrage', 'serie', 'tard']
+const RECAPPED = ['examen', 'sans-nouvelles', 'demarrage', 'serie', 'tard', 'pas-assez']
 
 /** Au-delà, la bulle pousserait le bouton de la mission hors de l'écran : la blague laisse la place au mot du jour. */
 const BUBBLE_MAX = 150
@@ -186,14 +188,16 @@ const BUBBLE_MAX = 150
 /** Jarvis et sa bulle : il salue par le prénom, puis réagit à ce qui s'est passé ou encourage. Réglé sur le silence, il se tait. */
 function Welcome({ jarvis: { reaction, accessories, prefs }, word, talks, slot, current }: { jarvis: ReturnType<typeof useMascot>; word: DailyWord; /** Réglé sur « Souvent », hors des cours : il plaisante et encourage. */ talks: boolean; slot: Slot | null; current: boolean }) {
   const quiet = prefs.frequency === 'silencieux' || (current && prefs.discreetInClass)
-  const event = reaction.line && !ORDINARY.includes(reaction.situation) ? reaction.line : null
+  // Loin de l'objectif, seule une vraie fête passe devant l'exigence.
+  const stern = reaction.big ? null : word.stern
+  const event = reaction.line && !stern && !ORDINARY.includes(reaction.situation) ? reaction.line : null
   // Le récapitulatif est dans la carte juste dessous. Une réaction à ce qui vient de se passer remplace la blague.
   const joke = word.joke && word.joke.length + word.cheer.length <= BUBBLE_MAX ? word.joke : null
   const said = (talks ? [(RECAPPED.includes(reaction.situation) ? null : event) ?? joke, word.cheer] : [event]).filter((l): l is string => Boolean(l))
   return (
     <div className="-mt-1 mb-3 flex items-center gap-3">
       <Link to="/jarvis" aria-label="Ouvrir Jarvis" className="shrink-0 rounded-3xl">
-        <Mascot mood={reaction.mood} posture={reaction.big || reaction.situation === 'matin' ? 'debout' : 'lecture'} size={146} big={reaction.big} greeting={reaction.situation === 'matin'} accessories={accessories} animate={prefs.animations} />
+        <Mascot mood={stern ?? reaction.mood} posture={reaction.big || reaction.situation === 'matin' ? 'debout' : 'lecture'} size={146} big={reaction.big} greeting={reaction.situation === 'matin'} accessories={accessories} animate={prefs.animations} />
       </Link>
       {(said.length > 0 || slot || !quiet) && (
         <Speech className="min-w-0 flex-1">
@@ -281,11 +285,12 @@ function ProgressCard() {
 }
 
 /** Deux repères seulement : la prochaine épreuve et la journée. */
-function Glance({ plan, overloaded, resting }: { plan: DayPlan; overloaded: boolean; resting: boolean }) {
+function Glance({ plan, effort, overloaded, resting }: { plan: DayPlan; effort: Effort; overloaded: boolean; resting: boolean }) {
   const { ws, today } = useWorkspace()
   const [exam, following] = ws.deadlines.filter((d) => d.date >= today)
   const days = exam ? daysBetween(today, exam.date) : 0
-  const total = plan.doneMinutes + plan.plannedMinutes
+  // Exigeant, il compte jusqu'à l'objectif ; sinon, jusqu'au bout du programme.
+  const total = Math.max(effort.goal, plan.doneMinutes + plan.plannedMinutes)
   const tile = 'flex min-h-28 flex-col justify-between rounded-2xl bg-surface p-4'
   return (
     <div className="mb-7">
@@ -313,7 +318,7 @@ function Glance({ plan, overloaded, resting }: { plan: DayPlan; overloaded: bool
           </span>
           <span className="mt-3 block">
             {total > 0 && <Gauge done={plan.doneMinutes} goal={total} label="Avancement de la journée" />}
-            <span className="mt-1.5 block text-sm text-muted">{plan.plannedMinutes > 0 && !resting ? `Reste ${formatMinutes(plan.plannedMinutes)}` : 'Voir le bilan'}</span>
+            <span className="mt-1.5 block text-sm text-muted">{effort.held ? 'Objectif tenu' : effort.goal > 0 && !resting ? `Objectif : ${formatMinutes(effort.goal)}` : plan.plannedMinutes > 0 && !resting ? `Reste ${formatMinutes(plan.plannedMinutes)}` : 'Voir le bilan'}</span>
           </span>
         </Link>
       </div>
@@ -327,7 +332,7 @@ function Glance({ plan, overloaded, resting }: { plan: DayPlan; overloaded: bool
 }
 
 /** Repos : la journée est finie, l'accueil ne pousse plus au travail. La nuit venue, Jarvis dort. */
-function Resting({ plan, jarvis: { accessories, prefs }, onContinue }: { plan: DayPlan; jarvis: ReturnType<typeof useMascot>; onContinue?: () => void }) {
+function Resting({ plan, effort, jarvis: { accessories, prefs }, onContinue }: { plan: DayPlan; effort: Effort; jarvis: ReturnType<typeof useMascot>; onContinue?: () => void }) {
   const { ws, now } = useWorkspace()
   const tomorrow = useMemo(() => tomorrowOf(ws, now), [ws, now])
   const night = isLate(now)
@@ -338,11 +343,12 @@ function Resting({ plan, jarvis: { accessories, prefs }, onContinue }: { plan: D
   ].filter(Boolean)
   return (
     <section aria-label="Repos" className={`rise mb-6 text-center ${night ? 'pt-16' : 'pt-1'}`}>
-      <Mascot mood={night ? 'fatigue' : 'fier'} posture={night ? 'sommeil' : 'debout'} size={night ? 250 : 168} accessories={accessories} animate={prefs.animations} className="mx-auto" />
-      <h2 className="mt-5 text-[28px] leading-[1.15] font-semibold tracking-[-0.02em]">{night ? 'Bonne nuit.' : 'C’est tout pour aujourd’hui.'}</h2>
+      <Mascot mood={night ? 'fatigue' : effort.short ? 'determine' : 'fier'} posture={night ? 'sommeil' : 'debout'} size={night ? 250 : 168} accessories={accessories} animate={prefs.animations} className="mx-auto" />
+      <h2 className="mt-5 text-[28px] leading-[1.15] font-semibold tracking-[-0.02em]">{night ? 'Bonne nuit.' : effort.short ? 'Le programme est vide. Pas ta journée.' : 'C’est tout pour aujourd’hui.'}</h2>
       <p className="mx-auto mt-2 max-w-sm text-[16px] leading-snug text-pretty text-muted">
-        {night && !finished && 'Le reste attendra demain. '}
-        {plan.doneMinutes > 0 && `${formatMinutes(plan.doneMinutes)} notées. `}
+        {effort.goal > 0 && !effort.held
+          ? effort.done > 0 ? `${formatMinutes(effort.done)} notées sur ${formatMinutes(effort.goal)}. ${night ? 'Ce n’est pas assez, et tu le sais. Dors, et demain, commence plus tôt. ' : 'Reprends un exercice raté, ou avance le chapitre suivant. '}` : 'Rien n’est noté. Si tu as travaillé, note-le. Sinon, demain ne se passe pas comme ça. '
+          : `${night && !finished ? 'Le reste attendra demain. ' : ''}${effort.held ? 'Objectif tenu. ' : ''}${plan.doneMinutes > 0 ? `${formatMinutes(plan.doneMinutes)} notées. ` : ''}`}
         {facts.length > 0 ? `Demain\u00a0: ${facts.join(', ')}.` : 'Rien d’imposé demain.'}
       </p>
       <Link to="/semaine" state={{ day: tomorrow.date }} className={`mt-5 inline-flex items-center justify-center gap-2 rounded-full fill px-4 font-semibold ${bigButton}`}>

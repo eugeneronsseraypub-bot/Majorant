@@ -4,10 +4,12 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { startFocus, useFocus } from '../../data/focus-store'
 import { useMascotPrefs } from '../../data/jarvis-store'
 import { launchedOn, useLaunches } from '../../data/launch-store'
+import { useVoiceState } from '../../data/voice-store'
 import { useRelayLink } from '../../data/relay-db'
 import { tasks as taskRepository } from '../../data/repositories'
 import { bindPunctuation } from '../../domain/dates'
 import { buildDayPlan } from '../../planning/engine'
+import { quitWord } from '../../planning/word'
 import { isLaunchTime, launchTarget } from '../../planning/launch'
 import { Mascot } from '../components/Mascot'
 import { bigButton, Button } from '../components/primitives'
@@ -45,6 +47,9 @@ export function LaunchScreen() {
   const item = queue.find((i) => i.key === wanted) ?? queue[0]
   const [left, setLeft] = useState(guard ? GUARD_COUNT : COUNT)
   const [help, setHelp] = useState(false)
+  /** Ce que Jarvis répond à « Pas maintenant ». Le compte s'arrête : partir reste possible. */
+  const [dodge, setDodge] = useState<string | null>(null)
+  const { voice } = useVoiceState()
   const gone = useRef(false)
 
   const start = useCallback(() => {
@@ -56,14 +61,14 @@ export function LaunchScreen() {
   }, [item, navigate, today, ws])
 
   useEffect(() => {
-    if (help) return
+    if (help || dodge) return
     if (left <= 0) {
       start()
       return
     }
     const timer = setTimeout(() => setLeft((n) => n - 1), 1000)
     return () => clearTimeout(timer)
-  }, [left, help, start])
+  }, [left, help, dodge, start])
 
   if (!item) return <Navigate to="/" replace />
   return (
@@ -77,14 +82,18 @@ export function LaunchScreen() {
         </p>
       </div>
       <div className="mb-4 flex items-end gap-3">
-        <Mascot mood="determine" posture="debout" size={132} big={prefs.intensity === 3} animate={prefs.animations} />
-        {prefs.frequency !== 'silencieux' && <Speech className="mb-8 min-w-0 flex-1">Cinq minutes. Après, tu as le droit d’arrêter.</Speech>}
+        <Mascot mood={dodge ? 'decu' : 'determine'} posture="debout" size={132} big={prefs.intensity === 3} animate={prefs.animations} />
+        {prefs.frequency !== 'silencieux' && <Speech className="mb-8 min-w-0 flex-1"><p aria-live="polite">{bindPunctuation(dodge ?? (prefs.demand > 1 ? 'Cinq minutes pour entrer dedans. Ensuite, on ne lâche plus.' : 'Cinq minutes. Après, tu as le droit d’arrêter.'))}</p></Speech>}
       </div>
       <div className="space-y-2">
         <Button variant="primary" className={bigButton} onClick={start}>C’est bon, on y va</Button>
         <div className="flex gap-2">
-          <Button className="flex-1 px-3" onClick={() => navigate('/', { replace: true })}>Pas maintenant</Button>
-          {!guard && <Button className="flex-1 px-3 whitespace-nowrap" onClick={() => setHelp(true)}>Bloquer l’iPhone</Button>}
+          <Button className="flex-1 px-3" onClick={() => {
+            const line = dodge ? null : quitWord(ws, now, prefs.demand, voice, { dodge: true })
+            if (line && prefs.frequency !== 'silencieux') setDodge(line)
+            else navigate('/', { replace: true })
+          }}>{dodge ? 'Repousser quand même' : 'Pas maintenant'}</Button>
+          {!guard && !dodge && <Button className="flex-1 px-3 whitespace-nowrap" onClick={() => setHelp(true)}>Bloquer l’iPhone</Button>}
         </div>
       </div>
       {help && (

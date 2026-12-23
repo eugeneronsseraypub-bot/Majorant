@@ -49,6 +49,7 @@ async function subscribe(link: RelayLink): Promise<PushSubscription> {
 
 async function upload(link: RelayLink, subscription: PushSubscription, ws: Workspace, time: string, coach = link.reminder?.coach ?? defaultCoach): Promise<void> {
   const now = new Date()
+  const { demand } = loadPrefs()
   const humor = wantedHumor(loadPrefs(), loadMemory())
   const { voice } = loadVoiceState()
   const { endpoint, keys } = subscription.toJSON()
@@ -56,7 +57,7 @@ async function upload(link: RelayLink, subscription: PushSubscription, ws: Works
   const reminder: RelayReminder = {
     address: endpoint, p256dh: keys.p256dh, auth: keys.auth, time,
     until: addDays(toISODate(now), EVENING_DAYS - 1),
-    messages: [...eveningMessages(ws, now, time, humor, voice), ...coachMessages(ws, now, time, coach, humor, { launched: launchedOn(toISODate(now)), quietMinutes: quietMinutes(now.getTime()), voice })],
+    messages: [...eveningMessages(ws, now, time, humor, voice, demand), ...coachMessages(ws, now, time, coach, humor, { launched: launchedOn(toISODate(now)), quietMinutes: quietMinutes(now.getTime()), voice, demand })],
   }
   const sent = JSON.stringify(reminder)
   if (sent !== link.reminder?.sent) await signedCall(link, 'POST', '/rappels', sent)
