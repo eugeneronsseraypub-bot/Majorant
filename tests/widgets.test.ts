@@ -12,7 +12,8 @@ import { disconnectDevice } from '../src/relay/reminder-service'
 import { createWidgetScript, stopWidgets, widgetAccess, widgetsOutdated } from '../src/relay/widget-service'
 import { aboutOf } from '../src/pedagogy/acquaintance'
 import { overallProgress, widgetDays } from '../src/planning/widget-days'
-import { cheerFor } from '../src/planning/word'
+import { LINE_MAX, QUOTE_MAX, quoteFor, quotes, quoteThemes, themesFor } from '../src/planning/quotes'
+import { dailyWord } from '../src/planning/welcome'
 import { attempt, chapter, deadline, errorEntry, skill, subject, task, workspace } from './factories'
 import { claude, CODE, fakeEnv, RELAY, signIn, SITE } from './fake-relay'
 import { runWidget, texts, type Family, type Phone } from './fake-scriptable'
@@ -204,12 +205,52 @@ describe('script Scriptable', () => {
     expect((await show(await createWidgetScript(), phone(), 'small', 'progression')).join(' ')).not.toContain('%')
   })
 
-  it('n’affiche jamais une confidence dans le mot de Jarvis', () => {
+  it('n’affiche jamais une confidence dans la citation', () => {
     const base = ws()
     const about = { ...aboutOf(base), facts: [{ id: 'obstacle', text: 'peur secrète', date: today }] }
     const told = { ...base, settings: { ...base.settings, about } }
-    expect(cheerFor(told, today, 0) + cheerFor(told, today, 1) + cheerFor(told, today, 2)).toBeTruthy()
     expect(JSON.stringify(widgetDays(told, now))).not.toContain('peur secrète')
+  })
+
+  it('n’a que des citations courtes, sourcées et uniques', () => {
+    const all = Object.values(quotes).flat()
+    expect(new Set(all.map((q) => q.texte)).size).toBe(all.length)
+    for (const q of all) {
+      expect(q.texte.length, q.texte).toBeLessThanOrEqual(QUOTE_MAX)
+      expect(q.jarvis.length, q.jarvis).toBeLessThanOrEqual(LINE_MAX)
+      expect(q.auteur && q.source).toBeTruthy()
+      expect(q.texte + q.jarvis).not.toContain('\'')
+    }
+  })
+
+  it('choisit la citation selon la journée, une par jour, jamais celle de l’accueil', () => {
+    const quiet = ws({ deadlines: [], attempts: [attempt({ chapterId: 'c', result: 'partiel', date: addDays(today, -1) })] })
+    expect(themesFor(quiet, today)).toEqual(['resister', 'commencer', 'sens'])
+    expect(themesFor(ws(), today)).toEqual(['epreuve'])
+    const tired = { ...quiet, settings: { ...quiet.settings, about: { ...aboutOf(quiet), days: [{ date: today, form: 'a_plat' as const }] } } }
+    expect(themesFor(tired, today)).toEqual(['souffler'])
+    const calm = ws({ deadlines: [], attempts: [] })
+    const fortnight = Array.from({ length: 14 }, (_, i) => quoteFor(calm, addDays(today, i)).texte)
+    expect(new Set(fortnight).size).toBe(14)
+    const home = dailyWord(calm, now, undefined, false)
+    expect([home.recap, home.joke, home.cheer].join(' ')).not.toContain(quoteFor(calm, today).texte)
+    for (const theme of quoteThemes) expect(quotes[theme].length).toBeGreaterThanOrEqual(5)
+  })
+
+  it('rappelle le but dans la citation quand il tient sur la ligne', () => {
+    const base = ws({ deadlines: [], attempts: [] })
+    const aiming = (text: string) => ({ ...base, settings: { ...base.settings, about: { ...aboutOf(base), facts: [{ id: 'but', text, date: today }] } } })
+    const lines = (text: string) => Array.from({ length: 28 }, (_, i) => quoteFor(aiming(text), addDays(today, i)).jarvis)
+    expect(lines('piloter')).toContain('Ton pourquoi à toi : piloter.')
+    expect(lines('x'.repeat(80)).join(' ')).not.toContain('xxx')
+  })
+
+  it('montre la citation entière, son auteur et le mot de Jarvis', async () => {
+    const script = await ready()
+    const expected = widgetDays(ws(), now)[0]!.citation
+    expect(await show(script, phone(), 'medium', 'citation')).toEqual([expected.texte, expected.auteur, expected.jarvis])
+    expect(await show(script, phone(), 'small', 'citation')).toEqual([expected.texte, expected.auteur])
+    expect((await show(script, phone(), 'accessoryRectangular', 'citation'))[0]).toBe(expected.texte)
   })
 
   it('reste lisible avec un relais ou une application plus ancienne', async () => {
@@ -230,7 +271,7 @@ describe('script Scriptable', () => {
 
   it('propose un essai de chaque widget dans Scriptable', async () => {
     const { menu, widget } = await runWidget(await ready(), phone(), { choice: 2 })
-    expect(menu).toEqual(['Quel widget veux-tu voir ?', 'Prochaines épreuves', 'Ma régularité', 'Maîtrise des chapitres', 'Bonjour', 'Mission du jour', 'Ma progression', 'Prochaine échéance', 'Le mot de Jarvis'])
+    expect(menu).toEqual(['Quel widget veux-tu voir ?', 'Prochaines épreuves', 'Ma régularité', 'Maîtrise des chapitres', 'Bonjour', 'Mission du jour', 'Ma progression', 'Prochaine échéance', 'Citation du jour'])
     expect(texts(widget)).toContain('À consolider d’abord')
   })
 })

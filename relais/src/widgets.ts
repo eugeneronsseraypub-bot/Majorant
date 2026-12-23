@@ -55,7 +55,7 @@ function widgetData(d: Omit<Dossier, 'widgets'> & Partial<Pick<Dossier, 'widgets
     })),
     erreurs: d.erreurs_en_cours.length,
     // Absents tant que l'iPhone n'a pas ouvert la version de Majorant qui les envoie.
-    jours: d.widgets?.jours.map(({ date, mission, minutes_faites, minutes_restantes, mots }) => ({ date, mission, minutes_faites, minutes_restantes, mots })) ?? null,
+    jours: d.widgets?.jours.map(({ date, mission, minutes_faites, minutes_restantes, mots, citation }) => ({ date, mission, minutes_faites, minutes_restantes, mots, citation: citation ?? null })) ?? null,
     progression: d.widgets?.progression ?? null,
   }
 }

@@ -16,7 +16,7 @@ import { masteryHistory } from '../../pedagogy/history'
 import { isLate, tomorrowOf } from '../../planning/day-review'
 import { buildDayPlan, type DayPlan, type WorkItem } from '../../planning/engine'
 import { currentAndNext } from '../../planning/timetable'
-import { dailyWord, type DailyWord } from '../../planning/word'
+import { dailyWord, type DailyWord } from '../../planning/welcome'
 import { TaskList } from '../components/items'
 import { Mascot } from '../components/Mascot'
 import { AddButton, bigButton, Button, ButtonLink, Empty, FoldedSection, Gauge, Meta, Notice, Page, Section } from '../components/primitives'
@@ -56,7 +56,8 @@ export function TodayScreen() {
   // Tant que rien n'est commencé, le premier bouton lance cinq minutes : c'est le pas le plus dur.
   const launched = launchedOn(today, useLaunches())
   const cold = !launched && plan.doneMinutes === 0
-  const word = useMemo(() => dailyWord(ws, now, first, launched), [ws, now, first, launched])
+  const word = useMemo(() => dailyWord(ws, now, first, launched, jarvis.prefs.humor), [ws, now, first, launched, jarvis.prefs.humor])
+  const talks = jarvis.prefs.frequency === 'souvent' && !(current && jarvis.prefs.discreetInClass)
   const resting = !isEmpty && !awake && !running && (isLate(now) || (plan.today.length === 0 && plan.doneMinutes > 0))
 
   return (
@@ -73,7 +74,7 @@ export function TodayScreen() {
         </div>
       }
     >
-      {!resting && <Welcome jarvis={jarvis} word={word} slot={current ?? coming ?? null} current={Boolean(current)} />}
+      {!resting && <Welcome jarvis={jarvis} word={word} talks={talks} slot={current ?? coming ?? null} current={Boolean(current)} />}
       {/* Premier contact : Jarvis se présente avant de faire le point. */}
       {!resting && !isEmpty && (aboutOf(ws).name === '' && aboutOf(ws).skipped.length === 0 ? <QuestionCard /> : <DailyPoint word={word} />)}
       <div className="mb-4 space-y-3 empty:hidden">
@@ -174,22 +175,25 @@ export function TodayScreen() {
 
 /** Situations sans événement : Jarvis dit alors un mot tiré de la vie de l'étudiant, pas une formule. */
 const ORDINARY = ['mission', 'matin', 'libre']
+/** Déjà dit à l'accueil par le récapitulatif, le point du jour ou le mot d'ami : la blague garde sa place. */
+const RECAPPED = ['examen', 'sans-nouvelles', 'demarrage', 'serie', 'tard']
 
 /** Jarvis et sa bulle : il salue par le prénom, puis réagit à ce qui s'est passé ou encourage. Réglé sur le silence, il se tait. */
-function Welcome({ jarvis: { reaction, accessories, prefs }, word, slot, current }: { jarvis: ReturnType<typeof useMascot>; word: DailyWord; slot: Slot | null; current: boolean }) {
+function Welcome({ jarvis: { reaction, accessories, prefs }, word, talks, slot, current }: { jarvis: ReturnType<typeof useMascot>; word: DailyWord; /** Réglé sur « Souvent », hors des cours : il plaisante et encourage. */ talks: boolean; slot: Slot | null; current: boolean }) {
   const quiet = prefs.frequency === 'silencieux' || (current && prefs.discreetInClass)
   const event = reaction.line && !ORDINARY.includes(reaction.situation) ? reaction.line : null
-  const line = event ?? (quiet || prefs.frequency !== 'souvent' ? null : word.cheer)
+  // Le récapitulatif est dans la carte juste dessous. Une réaction à ce qui vient de se passer remplace la blague.
+  const said = (talks ? [(RECAPPED.includes(reaction.situation) ? null : event) ?? word.joke, word.cheer] : [event]).filter((l): l is string => Boolean(l))
   return (
     <div className="-mt-1 mb-3 flex items-center gap-3">
       <Link to="/jarvis" aria-label="Ouvrir Jarvis" className="shrink-0 rounded-3xl">
         <Mascot mood={reaction.mood} posture={reaction.big || reaction.situation === 'matin' ? 'debout' : 'lecture'} size={146} big={reaction.big} greeting={reaction.situation === 'matin'} accessories={accessories} animate={prefs.animations} />
       </Link>
-      {(line || slot || !quiet) && (
+      {(said.length > 0 || slot || !quiet) && (
         <Speech className="min-w-0 flex-1">
           {!quiet && <p className="font-semibold">{word.greeting}</p>}
-          {line && <p aria-live="polite">{line}</p>}
-          {slot && <p className={`text-sm font-normal text-muted ${line || !quiet ? 'mt-1.5' : ''}`}><SlotSentence prefix={current ? 'En ce moment' : 'Prochain créneau'} slot={slot} until={current} /></p>}
+          {said.length > 0 && <div aria-live="polite" className="space-y-1.5">{said.map((line) => <p key={line}>{bindPunctuation(line)}</p>)}</div>}
+          {slot && <p className={`text-sm font-normal text-muted ${said.length > 0 || !quiet ? 'mt-1.5' : ''}`}><SlotSentence prefix={current ? 'En ce moment' : 'Prochain créneau'} slot={slot} until={current} /></p>}
         </Speech>
       )}
     </div>

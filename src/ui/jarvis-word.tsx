@@ -6,7 +6,7 @@ import { tellJarvis } from '../data/repositories'
 import { bindPunctuation, formatLongDate, type ISODate } from '../domain/dates'
 import { dayForms, type DayForm } from '../domain/schema'
 import { aboutOf, answered, forgotten, formLabels, formReplies, nextQuestion, questions, type FactId, type Question, type QuestionId } from '../pedagogy/acquaintance'
-import type { DailyWord } from '../planning/word'
+import type { DailyWord } from '../planning/welcome'
 import { DateField } from './components/fields'
 import { Button, Card, ConfirmButton, FoldedSection, List } from './components/primitives'
 import { useWorkspace } from './workspace'
@@ -23,7 +23,7 @@ export function DailyPoint({ word, full = false }: { word: DailyWord; /** Avec l
   return (
     <section aria-label="Où tu en es" className="mb-3 rounded-2xl bg-surface px-3.5 py-2.5">
       <ul className="space-y-1 text-[15px] leading-snug">
-        <Fact icon={<CheckCircle2 size={18} />}>{bindPunctuation(word.done)}</Fact>
+        <Fact icon={<CheckCircle2 size={18} />}>{bindPunctuation(word.recap)}</Fact>
         <Fact icon={<CalendarClock size={18} />}>
           {word.when ? bindPunctuation(word.when) : <>Je ne connais aucune date d’épreuve. <Link to="/travail/echeances" className="font-semibold text-accent underline-offset-2 hover:underline">Ajoute la prochaine</Link></>}
         </Fact>

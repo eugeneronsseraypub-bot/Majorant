@@ -152,6 +152,6 @@ export interface WidgetData {
   chapitres: { titre: string; matiere: string | null; maitrise: number | null; competences: number; testees: number; solides: number; erreurs: number }[]
   erreurs: number
   /** Aujourd'hui et la suite, calculés d'avance. Null : dossier d'une version plus ancienne. */
-  jours: { date: string; mission: { quoi: string; minutes: number; matiere: string | null } | null; minutes_faites: number; minutes_restantes: number; mots: string[] }[] | null
+  jours: { date: string; mission: { quoi: string; minutes: number; matiere: string | null } | null; minutes_faites: number; minutes_restantes: number; mots: string[]; citation: { texte: string; auteur: string; jarvis: string } | null }[] | null
   progression: { pct: number; semaine: number } | null
 }

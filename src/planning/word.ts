@@ -3,10 +3,10 @@
  * Chaque phrase s'appuie sur une donnée de Majorant ou sur ce que l'étudiant lui a raconté.
  * Ce qui n'est pas noté est inconnu : il le dit, sans reproche. Fonctions pures.
  */
-import { daysBetween, formatLongDate, formatMinutes, minutesOfDay, toISODate, type ISODate } from '../domain/dates'
+import { daysBetween, formatLongDate, formatMinutes, toISODate, type ISODate } from '../domain/dates'
 import type { Attempt, Deadline, Workspace } from '../domain/schema'
 import { aboutOf, factOf, formOn } from '../pedagogy/acquaintance'
-import { notedDays, streak, weekRecap } from '../pedagogy/mascot'
+import { streak, weekRecap } from '../pedagogy/mascot'
 import { isProof, skillMastery } from '../pedagogy/mastery'
 import type { WorkItem } from './engine'
 
@@ -16,7 +16,7 @@ const MAX_QUOTED = 60
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? many : one}`
 const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
-export const quoted = (text: string) => `« ${text.length > MAX_QUOTED ? `${text.slice(0, MAX_QUOTED - 1).trimEnd()}…` : text.replace(/[.!\s]+$/, '')} »`
+export const quoted = (text: string, max = MAX_QUOTED) => `« ${text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text.replace(/[.!\s]+$/, '')} »`
 /** « Réciter : Signe local… » devient « réciter « Signe local… » » au milieu d'une phrase. */
 export function spoken(title: string): string {
   const [, verb, rest] = /^([^:]{3,20}) : (.+)$/.exec(title) ?? []
@@ -46,14 +46,6 @@ export function notedOn(ws: Workspace, date: ISODate): string | null {
   return `${parts.join(', ')}${minutes > 0 ? `, ${formatMinutes(minutes)} de travail` : ''}`
 }
 
-/** Aujourd'hui, ou à défaut la dernière fois. */
-export function doneSentence(ws: Workspace, today: ISODate, launched = false): string {
-  const noted = notedOn(ws, today)
-  if (noted) return `Aujourd’hui : ${noted}.`
-  const last = [...notedDays(ws)].filter((d) => d < today).sort().at(-1)
-  const before = last ? ` ${daysBetween(last, today) === 1 ? 'Hier' : `La dernière fois, ${lower(formatLongDate(last))}`} : ${notedOn(ws, last)}.` : ''
-  return `${launched ? 'Tes cinq minutes sont lancées, c’était le plus dur.' : 'Rien de noté aujourd’hui pour l’instant.'}${before}`
-}
 
 const chapterIdOf = (ws: Workspace, item: WorkItem): string | null => {
   if (item.chapterId) return item.chapterId
@@ -96,16 +88,36 @@ export function whySentence(ws: Workspace, item: WorkItem | undefined): string |
   return goal ? `Ton but : ${quoted(goal)}.` : null
 }
 
-/** Tourne avec le jour et le moment : deux ouvertures à la suite ne répètent pas la même phrase. */
-const turn = <T,>(items: T[], date: ISODate, moment: number): T => items[(Math.abs(daysBetween('2026-01-05', date)) * 3 + moment) % items.length]!
+/** Tourne avec le jour et le moment. Le décalage évite de retomber chaque jour sur la même phrase quand la liste en compte 3, 6 ou 9. */
+function turn<T>(items: T[], date: ISODate, moment: number): T {
+  const step = Math.abs(daysBetween('2026-01-05', date)) * 3
+  return items[(step + moment + (items.length % 3 === 0 ? Math.floor(step / items.length) : 0)) % items.length]!
+}
+
+/** Un ami qui donne envie de s'y mettre, sans promesse ni leçon. */
+const toStart = [
+  'Allez, viens. Cinq minutes, et si c’est nul, tu m’en voudras à moi.',
+  'Pas besoin d’être au top. Viens comme tu es : on fait une chose, et bien.',
+  'On ne va pas tout faire. Juste la première ligne, et on voit.',
+  'Je n’ai pas de bras, sinon je tiendrais ton stylo. Commence, je reste là.',
+  'Le toi de ce soir va te remercier. Moi aussi, d’ailleurs.',
+  'Si tu bloques, on bloquera à deux. C’est déjà moins long.',
+]
+const wellDone = [
+  'Franchement, bien joué. La suite, c’est du bonus.',
+  'T’y mettre, c’était ça, le vrai exercice. Il est fait.',
+  'Tu m’impressionnes un peu, là. Ne le répète pas.',
+  'Encore un peu, ou pause ? Les deux réponses sont bonnes.',
+]
 
 /**
- * Un mot pour l'étudiant, tiré de ce qui est vrai pour lui aujourd'hui : sa forme, ses progrès,
- * son dernier essai, ce qu'il a raconté. Les phrases passe-partout ne servent que s'il n'y a rien.
+ * Le mot d'un ami, tiré de ce qui est vrai pour l'étudiant : ses progrès, son dernier essai, ce
+ * qu'il a raconté, en alternance avec des encouragements simples. Pour l'accueil et les
+ * notifications ; la citation du widget vient de `quotes.ts` et n'est jamais la même.
  * `shown` : la phrase s'affichera sur un écran verrouillé, que d'autres peuvent lire. Ce qu'il a
  * confié (forme, ce qui le freine, ses raisons) n'y paraît jamais.
  */
-export function cheerFor(ws: Workspace, date: ISODate, moment = 0, shown = false): string {
+export function cheerFor(ws: Workspace, date: ISODate, moment = 0, shown = false, started = notedOn(ws, date) !== null): string {
   const about = aboutOf(ws)
   const form = formOn(about, date)
   const recharge = factOf(about, 'recharge')
@@ -115,50 +127,23 @@ export function cheerFor(ws: Workspace, date: ISODate, moment = 0, shown = false
   const recap = weekRecap(ws, date)
   const run = streak(ws, date)
   const last = [...ws.attempts].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1)
+  const recent = last && daysBetween(last.date, date) <= 7 ? last : undefined
   const fact = (id: Parameters<typeof factOf>[1], say: (text: string) => string) => {
     const text = shown && id !== 'but' && id !== 'passion' ? null : factOf(about, id)
     return text ? say(quoted(text)) : null
   }
   const own = [
-    recap.skillsUp > 0 && `Cette semaine, ${plural(recap.skillsUp, 'compétence')} ${recap.skillsUp > 1 ? 'ont' : 'a'} progressé grâce à toi. Ça, c’est du concret.`,
-    run >= 2 && `${run} jours de suite avec du travail noté. C’est comme ça qu’on construit une année.`,
-    last && !isProof(last) && daysBetween(last.date, date) <= 7 && `La dernière fois, ${quoted(last.label)} n’était pas encore complet. Rien d’anormal : c’est en y revenant que ça rentre.`,
-    last && isProof(last) && daysBetween(last.date, date) <= 7 && `Tu as réussi ${quoted(last.label)} sans aide. Tu peux t’appuyer dessus.`,
-    fact('obstacle', (t) => `Tu m’as dit ce qui te freine : ${t}. Alors on commence avant d’y penser : cinq minutes, je compte avec toi.`),
-    fact('pourquoi', (t) => `Souviens-toi de ta raison : ${t}.`),
-    fact('but', (t) => `Tu vises ${t}. Ça se joue aussi un jour ordinaire comme celui-ci.`),
-    fact('passion', (t) => `On fait ça bien, et ensuite : ${t}.`),
-    fact('fierte', (t) => `Tu m’as raconté ${t}. Tu sais déjà ce que ça fait d’y arriver.`),
+    recap.skillsUp > 0 && `${plural(recap.skillsUp, 'compétence')} en hausse cette semaine. Je suis un robot, mais là, je souris.`,
+    run >= 2 && `${run} jours d’affilée. Je commence à parler de toi aux autres robots.`,
+    recent && !isProof(recent) && `${quoted(recent.label, 38)} t’a résisté ? Deuxième manche. Je parie sur toi.`,
+    recent && isProof(recent) && `${quoted(recent.label, 38)}, réussi sans aide. Ça, personne ne te le reprend.`,
+    fact('obstacle', (t) => `Ce qui te freine, tu me l’as dit : ${t}. On le prend de vitesse, cinq minutes ?`),
+    fact('pourquoi', (t) => `Tu te souviens pourquoi tu fais ça ? ${t}. Moi, je m’en souviens.`),
+    fact('but', (t) => `${t} : je garde ça en tête pour nous deux. Aujourd’hui, une petite étape.`),
+    fact('passion', (t) => `On fait ça bien, et après : ${t}. Marché conclu ?`),
+    fact('fierte', (t) => `Repense à ça : ${t}. C’était toi, et c’est encore toi.`),
   ].filter((l): l is string => Boolean(l))
-  if (own.length > 0) return turn(own, date, moment)
-  return turn(['Les cinq premières minutes sont les plus dures. Je les compte avec toi.', 'Pas besoin d’avoir envie pour commencer. L’envie arrive souvent après la première ligne.', 'Une feuille, un stylo, une ligne. Le reste suivra.'], date, moment)
+  const simple = started ? wellDone : toStart
+  const mixed = Array.from({ length: Math.max(own.length, simple.length) }, (_, i) => [own[i], simple[i]]).flat().filter((l): l is string => Boolean(l))
+  return turn(mixed, date, moment)
 }
-
-/** Moment de la journée, pour faire tourner les phrases : matin, après-midi, soir. */
-export const momentOf = (now: Date) => (minutesOfDay(now) < 12 * 60 ? 0 : minutesOfDay(now) < 18 * 60 ? 1 : 2)
-
-export interface DailyWord {
-  greeting: string
-  cheer: string
-  done: string
-  /** Null : aucune épreuve notée, à proposer d'ajouter. */
-  when: string | null
-  why: string | null
-  /** Le but que l'étudiant a donné, s'il n'est pas déjà dans `why`. */
-  goal: string | null
-}
-
-export function dailyWord(ws: Workspace, now: Date, item: WorkItem | undefined, launched: boolean): DailyWord {
-  const today = toISODate(now)
-  const why = whySentence(ws, item)
-  const goal = factOf(aboutOf(ws), 'but')
-  return {
-    greeting: greetingOf(now, aboutOf(ws).name),
-    cheer: cheerFor(ws, today, momentOf(now)),
-    done: doneSentence(ws, today, launched),
-    when: whenSentence(ws, item, today),
-    why,
-    goal: goal && !why?.includes(quoted(goal)) ? `Plus loin, ton but : ${quoted(goal)}.` : null,
-  }
-}
-

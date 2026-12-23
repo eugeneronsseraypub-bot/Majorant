@@ -9,7 +9,8 @@ import { coachMessages, visitTimes } from '../src/planning/coach'
 import { buildDossier } from '../src/planning/dossier'
 import { buildDayPlan } from '../src/planning/engine'
 import { eveningMessages } from '../src/planning/evening'
-import { cheerFor, dailyWord, doneSentence, spoken } from '../src/planning/word'
+import { dailyWord, jokeFor, recapSentence } from '../src/planning/welcome'
+import { cheerFor, spoken } from '../src/planning/word'
 import { attempt, chapter, deadline, exercise, skill, slot, subject, task, workspace } from './factories'
 
 // Mardi 22 décembre 2026.
@@ -100,7 +101,7 @@ describe('le mot du jour', () => {
     })
     const word = dailyWord(ws, new Date(`${today}T19:00:00`), buildDayPlan({ ...ws, attempts: [] }, noon).today[0], false)
     expect(word.greeting).toBe('Bonsoir Camille !')
-    expect(word.done).toBe('Aujourd’hui : 1 exercice réussi sans aide (« Exercice 4 »), 1 point de cours récité (« Définition »), 25 min de travail.')
+    expect(word.recap).toBe('Aujourd’hui, déjà : 1 exercice réussi sans aide (« Exercice 4 »), 1 point de cours récité (« Définition »), 25 min de travail.')
     expect(word.when).toBe('Pour « Khôlle de maths », dimanche 10 janvier, dans 19 jours.')
     expect(word.why).toMatch(/« Limites »\.$/)
     expect(word.goal).toBe('Plus loin, ton but : « une école d’aéronautique ».')
@@ -108,8 +109,7 @@ describe('le mot du jour', () => {
 
   it('ne prend pas l’absence de note pour une absence de travail', () => {
     const ws = known({}, { attempts: [attempt({ date: '2026-12-21', label: 'Signe local', stage: 'theorie' })] })
-    expect(doneSentence(ws, today)).toBe('Rien de noté aujourd’hui pour l’instant. Hier : 1 point de cours récité (« Signe local »).')
-    expect(doneSentence(workspace(), today)).toBe('Rien de noté aujourd’hui pour l’instant.')
+    expect(recapSentence(ws, today)).toBe('Hier : 1 point de cours récité (« Signe local »).')
     expect(dailyWord(workspace(), noon, undefined, false)).toMatchObject({ greeting: 'Bonjour !', when: null, why: null })
   })
 
@@ -117,6 +117,33 @@ describe('le mot du jour', () => {
     expect(cheerFor(known({ days: [{ date: today, form: 'a_plat' }] }), today)).toContain('On vise court')
     expect(cheerFor(known({ days: [{ date: '2026-12-21', form: 'a_plat' }] }), today)).not.toContain('à plat')
     expect(new Set([0, 1, 2].map((m) => cheerFor(known(confided), today, m))).size).toBe(3)
+  })
+
+  it('rappelle où on en était, sans deviner le reste', () => {
+    const last = (date: string, more = {}) => known({}, { attempts: [attempt({ date, label: 'Signe local', stage: 'theorie', ...more })] })
+    expect(recapSentence(workspace(), today)).toContain('premier souvenir')
+    expect(recapSentence(last('2026-12-21', { result: 'partiel' }), today)).toBe('Hier : 1 point de cours récité (« Signe local »). Pas encore complet : on y retourne ?')
+    expect(recapSentence(last('2026-12-18'), today)).toBe('Vendredi : 1 point de cours récité (« Signe local »). Si tu as travaillé depuis, raconte-moi.')
+    expect(recapSentence(last('2026-12-01'), today)).toMatch(/^La dernière fois, le /)
+    expect(recapSentence(last(today), today)).toContain('Aujourd’hui, déjà')
+  })
+
+  it('plaisante sur le chapitre en cours, varie, et se tait quand il faut', () => {
+    const ws = known({}, course())
+    const week = Array.from({ length: 7 }, (_, i) => [0, 1, 2].map((m) => jokeFor(ws, `2026-12-${String(6 + i).padStart(2, '0')}`, m, 1))).flat()
+    expect(new Set(week).size).toBeGreaterThan(10)
+    expect(week.some((j) => j?.includes('epsilon'))).toBe(true)
+    expect(jokeFor(ws, today, 0, 0)).toBeNull()
+    expect(jokeFor(known({ days: [{ date: today, form: 'stress' }] }, course()), today, 0, 2)).toBeNull()
+    expect(jokeFor(ws, '2026-12-25', 0, 1)).toContain('Noël')
+  })
+
+  it('ne répète pas la même phrase d’un jour à l’autre, même en sachant peu de chose', () => {
+    const ws = known({ name: 'Camille' }, { attempts: [attempt({ date: '2026-12-21', result: 'partiel', stage: 'theorie', label: 'Signe local' })] })
+    const said = ['2026-12-22', '2026-12-23', '2026-12-24'].map((d) => [0, 1, 2].map((m) => cheerFor(ws, d, m)))
+    for (const day of said) expect(new Set(day).size).toBe(3)
+    expect(said[0]![0]).not.toBe(said[1]![0])
+    expect(said[1]![0]).not.toBe(said[2]![0])
   })
 
   it('cite un titre de mission au milieu d’une phrase', () => {

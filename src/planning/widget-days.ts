@@ -2,11 +2,11 @@
  * Ce que les widgets de l'iPhone montrent aujourd'hui et les deux jours suivants.
  * Un widget ne calcule rien : sans cette avance, il serait vide chaque matin avant l'ouverture de Majorant.
  */
-import { addDays, toISODate, type ISODate } from '../domain/dates'
+import { addDays, bindPunctuation, toISODate, type ISODate } from '../domain/dates'
 import type { Workspace } from '../domain/schema'
 import { masteryOf } from '../pedagogy/mastery'
 import { buildDayPlan } from './engine'
-import { cheerFor } from './word'
+import { quoteFor, type DayQuote } from './quotes'
 
 const DAYS_AHEAD = 2
 
@@ -17,7 +17,9 @@ export interface WidgetDay {
   minutes_faites: number
   /** Travail restant du plan, mission comprise. */
   minutes_restantes: number
-  /** Matin, après-midi, soir. Rien de ce qu'il a confié : l'écran peut être vu par d'autres. */
+  /** Rien de ce qu'il a confié : l'écran peut être vu par d'autres. */
+  citation: DayQuote
+  /** La même citation, pour les scripts collés avant l'arrivée de `citation`. */
   mots: string[]
 }
 
@@ -28,12 +30,15 @@ export function widgetDays(ws: Workspace, now: Date): WidgetDay[] {
     const at = i === 0 ? now : new Date(`${date}T07:00:00`)
     const plan = buildDayPlan(ws, at)
     const first = plan.today[0]
+    const { texte, auteur, jarvis } = quoteFor(ws, date)
+    const citation = { texte: bindPunctuation(texte), auteur, jarvis: bindPunctuation(jarvis) }
     return {
       date,
       mission: first ? { quoi: first.title, minutes: first.minutes, matiere: ws.subjects.find((s) => s.id === first.subjectId)?.name ?? null } : null,
       minutes_faites: plan.doneMinutes,
       minutes_restantes: plan.plannedMinutes,
-      mots: [0, 1, 2].map((moment) => cheerFor(ws, date, moment, true)),
+      citation,
+      mots: Array.from({ length: 3 }, () => `${citation.texte} (${citation.auteur})`),
     }
   })
 }

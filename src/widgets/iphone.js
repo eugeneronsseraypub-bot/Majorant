@@ -6,7 +6,7 @@
 //   mission      ta mission du jour (moyenne)
 //   progression  maîtrise des chapitres commencés (petite)
 //   echeance     la prochaine échéance (petite)
-//   citation     le mot de Jarvis (moyenne)
+//   citation     une citation par jour, choisie pour toi (moyenne)
 //   epreuves     prochaines épreuves
 //   regularite   jours où quelque chose est noté
 //   maitrise     maîtrise des chapitres
@@ -81,6 +81,10 @@ function text(parent, value, font, color = INK, lines = 1) {
   node.lineLimit = lines
   if (lines === 1) node.minimumScaleFactor = 0.7
   return node
+}
+/** Plusieurs lignes, jamais coupées : les lettres rétrécissent si la place manque. */
+function fitted(parent, value, font, color, lines) {
+  text(parent, value, font, color, lines).minimumScaleFactor = 0.6
 }
 const bold = (size) => Font.boldSystemFont(size)
 const semi = (size) => Font.semiboldSystemFont(size)
@@ -639,24 +643,31 @@ const nextDate = {
   lock: (widget, data, family) => exams.lock(widget, data, family),
 }
 
+/** La citation du jour, en entier : les lettres suivent sa longueur, et rétrécissent plutôt que de couper. */
+const quoteOf = (day) => (day ? day.citation || { texte: day.mots[0], auteur: '', jarvis: '' } : { texte: STALE, auteur: '', jarvis: '' })
 const quote = {
   image: 'citation',
   home(widget, data, family) {
-    const day = dayOf(data)
-    const moment = now.getHours() < 12 ? 0 : now.getHours() < 18 ? 1 : 2
-    symbol(widget, 'quote.opening', 20)
-    widget.addSpacer(6)
-    const line = row(widget)
-    const words = column(line, 6)
-    if (family !== 'small') words.size = new Size(196, 0)
-    text(words, day ? day.mots[moment] : STALE, Font.italicSystemFont(family === 'small' ? 13 : 14), INK, family === 'large' ? 10 : 5)
-    text(words, '— Jarvis', plain(12), SOFT)
+    const { texte, auteur, jarvis } = quoteOf(dayOf(data))
+    const small = family === 'small'
+    const words = column(row(widget), 5)
+    if (!small) words.size = new Size(206, 0)
+    symbol(words, 'quote.opening', 14)
+    const size = family === 'large' ? 20 : texte.length > 64 ? (small ? 12 : 14) : small ? 14 : 16
+    fitted(words, texte, semi(size), INK, small ? 7 : family === 'large' ? 8 : 4)
+    if (auteur) text(words, auteur, plain(12), ORANGE)
     widget.addSpacer()
+    if (!jarvis || small) return
+    const said = column(row(widget))
+    said.size = new Size(206, 0)
+    fitted(said, jarvis, Font.italicSystemFont(12), SOFT, 2)
   },
   lock(widget, data, family) {
     if (family === 'accessoryCircular') return centeredPair(widget, 'J', 'Jarvis')
-    const day = dayOf(data)
-    text(widget, day ? day.mots[now.getHours() < 12 ? 0 : now.getHours() < 18 ? 1 : 2] : STALE, plain(12), INK, family === 'accessoryInline' ? 1 : 4)
+    const { texte, auteur } = quoteOf(dayOf(data))
+    if (family === 'accessoryInline') return text(widget, texte, plain(12), INK)
+    fitted(widget, texte, semi(12), INK, 4)
+    if (auteur && texte.length <= 64) text(widget, auteur, plain(11))
   },
 }
 
@@ -669,7 +680,7 @@ const KINDS = [
   ['mission', 'Mission du jour', mission],
   ['progression', 'Ma progression', progress],
   ['echeance', 'Prochaine échéance', nextDate],
-  ['citation', 'Le mot de Jarvis', quote],
+  ['citation', 'Citation du jour', quote],
 ]
 
 // --- Assemblage ------------------------------------------------------------------

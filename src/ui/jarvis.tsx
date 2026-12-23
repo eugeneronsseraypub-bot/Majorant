@@ -8,7 +8,7 @@ import { Mascot } from './components/Mascot'
 import { useRelayLink } from '../data/relay-db'
 import { daysBetween, formatMinutes } from '../domain/dates'
 import { buildDayPlan } from '../planning/engine'
-import { dailyWord } from '../planning/word'
+import { dailyWord } from '../planning/welcome'
 import { sendQuestion } from '../relay/chat-service'
 import { JARVIS, JARVIS_CONTEXT } from '../relay/threads'
 import { forgetMemory, loadMemories, syncDossier, type Memory } from '../relay/dossier-service'
@@ -81,7 +81,7 @@ export function JarvisHeader() {
   const { reaction, accessories, prefs } = useMascot('jarvis')
   const launched = launchedOn(today, useLaunches())
   const cold = !launched && plan.doneMinutes === 0
-  const word = useMemo(() => dailyWord(ws, new Date(), first, launched), [ws, first, launched])
+  const word = useMemo(() => dailyWord(ws, new Date(), first, launched, prefs.humor), [ws, first, launched, prefs.humor])
   const event = reaction.line && !['mission', 'matin', 'libre'].includes(reaction.situation)
   const [rated, setRated] = useState<string | null>(null)
   const exams = ws.deadlines.filter((d) => d.date >= today && daysBetween(today, d.date) <= SOON_DAYS && d.kind !== 'autre' && !reaction.line?.includes(d.title))
