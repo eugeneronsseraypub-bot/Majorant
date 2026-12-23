@@ -11,6 +11,7 @@ import { streak, weekRecap } from '../pedagogy/mascot'
 import { isProof, skillMastery } from '../pedagogy/mastery'
 import { dodgeLines, effortOn, heldLines, moreLines, pushLines, quitLines, type Demand } from './drive'
 import type { WorkItem } from './engine'
+import { provenLines } from './habits'
 import { writtenWord, type Moment, type Voice } from './voice'
 
 /** Au-delà, une épreuve est trop loin pour dire « pour quand ». */
@@ -156,7 +157,7 @@ export function cheerFor(ws: Workspace, date: ISODate, moment = 0, shown = false
   if (form === 'a_plat') return `Une seule chose aujourd’hui, mais on la fait pour de bon.${factOf(about, 'recharge') ? ' Ensuite, quelque chose qui te fait vraiment du bien.' : ''}`
   if (form === 'stress') return 'On réduit le problème : une seule question, la première. Le reste attendra.'
   if (held) return turn(heldLines, date, moment)
-  if (more) return turn([...(done > 0 ? [`${formatMinutes(done)} notées, ${formatMinutes(goal)} visées. Tu trouves que le compte y est ?`] : []), ...moreLines], date, moment)
+  if (more) return turn([...(done > 0 ? [`${formatMinutes(done)} notées, ${formatMinutes(goal)} visées. Tu trouves que le compte y est ?`] : []), ...provenLines(ws, moreLines)], date, moment)
   const recap = weekRecap(ws, date)
   const run = streak(ws, date)
   const last = [...ws.attempts].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1)
@@ -169,7 +170,7 @@ export function cheerFor(ws: Workspace, date: ISODate, moment = 0, shown = false
     // Sur un écran verrouillé, même un conseil en dirait trop.
     ...(shown || started ? [] : needsOf(about, moment).map((need) => (demand > 1 && firmAdvice[need]) || advice[need])),
   ].filter((l): l is string => Boolean(l))
-  const simple = started ? wellDone : demand > 1 ? pushLines : toStart
+  const simple = started ? wellDone : provenLines(ws, demand > 1 ? pushLines : toStart)
   const mixed = Array.from({ length: Math.max(own.length, simple.length) }, (_, i) => [own[i], simple[i]]).flat().filter((l): l is string => Boolean(l))
   return turn(mixed, date, moment)
 }
@@ -182,7 +183,7 @@ export function quitWord(ws: Workspace, now: Date, demand: Demand, voice: Voice 
   const date = toISODate(now)
   const { goal, held } = effortOn(ws, date, demand, extra)
   if (goal === 0 || held || isLate(now)) return null
-  if (dodge) return turn(dodgeLines, date, now.getHours())
+  if (dodge) return turn(provenLines(ws, dodgeLines), date, now.getHours())
   // Une fois sur deux le mot de Claude ; la phrase change toutes les dix minutes, pour ne pas s'user.
-  return (rank % 2 === 0 && writtenWord(voice, ws, date, 'quit')) || turn(quitLines, date, rank)
+  return (rank % 2 === 0 && writtenWord(voice, ws, date, 'quit')) || turn(provenLines(ws, quitLines), date, rank)
 }

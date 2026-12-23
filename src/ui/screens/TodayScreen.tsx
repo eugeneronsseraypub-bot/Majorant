@@ -7,6 +7,7 @@ import { addPcsiSubjects } from '../../data/commands'
 import { loadDemo } from '../../data/demo'
 import { useFocus } from '../../data/focus-store'
 import { launchedOn, useLaunches } from '../../data/launch-store'
+import { noteSignal } from '../../data/signals'
 import { useVoiceState } from '../../data/voice-store'
 import { useRelayLink } from '../../data/relay-db'
 import { bindPunctuation, daysBetween, formatLongDate, formatMinutes, isLate, minutesOfDay, toISODate } from '../../domain/dates'
@@ -108,7 +109,11 @@ export function TodayScreen() {
           onStart={() => mission.start(first)}
           onLaunch={running?.launch || (cold && !running) ? () => mission.launch(first) : undefined}
           onComplete={first.source === 'task' ? () => mission.complete(first) : undefined}
-          onSkip={queue.length > 1 ? () => setSkipped(waiting.length > 1 ? [...skipped, first.key] : []) : undefined}
+          onSkip={queue.length > 1 ? () => {
+            setSkipped(waiting.length > 1 ? [...skipped, first.key] : [])
+            const subject = ws.subjects.find((s) => s.id === first.subjectId)
+            if (subject) noteSignal({ kind: 'evite', text: subject.name.slice(0, 300) })
+          } : undefined}
           connected={connected}
         />
       ) : connected && ws.skills.length === 0 ? (

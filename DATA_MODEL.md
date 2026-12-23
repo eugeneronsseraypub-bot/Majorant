@@ -26,7 +26,8 @@ Les dates civiles sont au format `AAAA-MM-JJ` et les heures au format `HH:MM`, e
 | `documentFiles` | `id` (celui du document), `data` |
 | `documentPages` | clé `documentId` + `page`, `status`, `text`, `version` (de l'extracteur) |
 | `reviews` | `targetType`, `targetId`, `subjectId`, `outcome`, `minutes`, `date` |
-| `settings` | ligne unique `app` : `weekdayMinutes`, `weekendMinutes`, `weekAReference`, `lastBackupAt`, `aiProviderId`, `about` (facultatif : `name`, `facts`, `skipped`, `days`, `holidayUntil`) |
+| `settings` | ligne unique `app` : `weekdayMinutes`, `weekendMinutes`, `weekAReference`, `lastBackupAt`, `aiProviderId`, `about` (facultatif : `name`, `facts`, `skipped`, `days`, `holidayUntil`, `portrait`, `refused`, `path`) |
+| `signals` | `date`, `kind`, `slot`, `text`, `stayed`, `minutes`, `reason` |
 
 `dueDate` est la date limite ; `plannedFor` est le jour choisi pour travailler.
 
@@ -36,7 +37,11 @@ Dans `knowledge` et `exercises`, `documentId` et `page` sont saisis par l'étudi
 
 `figures` : schémas à montrer avec le texte, chacun par `page` du même document et bande `top`–`bottom` en pourcentage de la hauteur. L'image est relue dans le PDF, jamais copiée ni redessinée.
 
-`about` : ce que l'étudiant a raconté à Jarvis, avec ses mots. `facts` : réponses (`id` de la question, `text`, `date`) ; `skipped` : questions passées ; `days` : forme du jour ; `holidayUntil` : dernier jour de vacances, pendant lesquelles l'emploi du temps est ignoré. Une restauration par fusion réunit les deux appareils, la réponse la plus récente l'emporte.
+`about` : ce que l'étudiant a raconté à Jarvis, avec ses mots. `facts` : réponses (`id` de la question, `text`, `date`) ; `skipped` : questions passées ; `days` : forme du jour ; `holidayUntil` : dernier jour de vacances, pendant lesquelles l'emploi du temps est ignoré. Une restauration par fusion réunit les deux appareils, la réponse la plus récente l'emporte. `question` accompagne une réponse quand la question n'est pas dans la liste de l'application (écrite par Claude, ou posée après une épreuve).
+
+`portrait` : ce que Claude déduit, donc une interprétation. Chaque trait garde sa preuve, sa confiance et `confirmed`. `refused` : traits refusés par l'étudiant, avec sa correction ; `path` : ce qui a changé, portrait après portrait.
+
+`signals` : gestes faits dans Majorant, dont Jarvis apprend. `depart` (minuteur lancé), `arret` et `report` (`text` : la phrase de Jarvis, `stayed` : vrai si l'étudiant est resté, `minutes` au minuteur), `evite` (`text` : la matière laissée par « Autre chose »), `message` (notification arrivée, son moment `slot` et sa phrase), `raison` (`reason`, vide s'il n'a pas voulu le dire). Un arrêt n'est noté que si l'objectif n'était pas tenu. Cent vingt jours au plus ; rien n'est écrit si « Apprendre de mes habitudes » est coupé.
 
 `documentPages` se recalcule à partir des PDF : cette table n'est ni sauvegardée, ni modifiable à la main.
 
@@ -57,6 +62,11 @@ Pour une connaissance ou un exercice, `origin` vaut `personnel` par défaut ; po
 | Type de document | `cours`, `td`, `dm`, `ds`, `colle`, `corrige_td`, `corrige_dm`, `corrige_ds`, `corrige_colle`, `corrige` (autre corrigé), `autre` |
 | État d'une page | `texte`, `vide`, `scan`, `a_verifier`, `echec` |
 | Résultat de révision | `oublie`, `difficile`, `acquis` |
+| Geste (`signals`) | `depart`, `arret`, `report`, `evite`, `message`, `raison` |
+| Moment d'un message | `visite`, `seance`, `relance`, `retour` |
+| Raison d'un arrêt | `fatigue`, `difficulte`, `ennui`, `telephone`, `imprevu`, `fini` |
+| Thème d'un trait | `declic`, `frein`, `rythme`, `methode`, `moral`, `matiere`, `ambition` |
+| Confiance d'un trait | `hypothese`, `probable`, `sur` |
 | Type de connaissance | `notion`, `definition`, `theoreme`, `demonstration`, `methode`, `erreur_classique` |
 | Étape d'un exercice | `comprehension`, `application`, `intermediaire`, `difficile`, `transversal` |
 | Étape d'un essai | `theorie`, puis celles d'un exercice |
@@ -96,6 +106,7 @@ Après une restauration sans PDF, les renvois vers les documents absents sont co
 | 6 | Ajout facultatif de `spentMinutes` dans `tasks`. Rien n'est converti : une tâche sans cette valeur garde sa durée prévue. |
 | 7 | Ajout facultatif de `knowledgeIds` dans `deadlines`. Rien n'est converti : une khôlle sans cette valeur porte sur tous les énoncés et démonstrations de ses chapitres. |
 | 8 | Ajout facultatif de `about` dans `settings` et de `figures` dans `knowledge` et `exercises`. Rien n'est converti, aucune valeur existante n'est modifiée. |
+| 9 | Ajout de la table `signals`, vide, et facultatif de `portrait`, `refused`, `path` et `facts[].question` dans `settings.about`. Rien n'est converti, aucune valeur existante n'est modifiée. |
 
 ## Faire évoluer le schéma
 

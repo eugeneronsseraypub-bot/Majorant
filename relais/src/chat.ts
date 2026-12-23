@@ -6,7 +6,7 @@ import { HttpError, type Env } from './common'
 const MAX_WAKES_PER_DAY = 25
 const MAX_STORED_PHOTOS = 60
 /** Au-delà, la session qui avait pris la question est considérée comme perdue. */
-const CLAIM_MS = { question: 4 * 60_000, mots: 4 * 60_000, analyse: 15 * 60_000 }
+const CLAIM_MS = { question: 4 * 60_000, mots: 4 * 60_000, portrait: 4 * 60_000, analyse: 15 * 60_000 }
 /** Échanges rappelés à Claude, dans la même conversation seulement. */
 const HISTORY = 6
 const HISTORY_DAYS = 7
@@ -88,7 +88,7 @@ async function wake(env: Env): Promise<void> {
 }
 
 export async function answersAfter(after: number, device: string, env: Env): Promise<{ reponses: RelayAnswer[] }> {
-  const { results } = await env.DB.prepare("SELECT seq, question, texte, cree_le FROM reponses WHERE appareil = ? AND seq > ? AND question NOT IN (SELECT id FROM questions WHERE genre = 'mots') ORDER BY seq LIMIT 20")
+  const { results } = await env.DB.prepare("SELECT seq, question, texte, cree_le FROM reponses WHERE appareil = ? AND seq > ? AND question NOT IN (SELECT id FROM questions WHERE genre IN ('mots', 'portrait')) ORDER BY seq LIMIT 20")
     .bind(device, after)
     .all<{ seq: number; question: string; texte: string; cree_le: string }>()
   return { reponses: results.map((r) => ({ seq: r.seq, question: r.question, text: r.texte, createdAt: r.cree_le })) }
@@ -96,16 +96,16 @@ export async function answersAfter(after: number, device: string, env: Env): Pro
 
 // --- Côté Claude -----------------------------------------------------------
 
-/** Prend la plus ancienne question en attente. Les mots de Jarvis passent après : personne n'attend devant l'écran. Une analyse en dernier. Deux sessions simultanées n'obtiennent jamais la même. */
+/** Prend la plus ancienne question en attente. Le portrait puis les mots de Jarvis passent après : personne n'attend devant l'écran, et les mots s'appuient sur le portrait. Une analyse en dernier. Deux sessions simultanées n'obtiennent jamais la même. */
 export async function nextQuestion(_input: unknown, env: Env): Promise<string> {
   const row = await env.DB.prepare(
     `UPDATE questions SET pris_le = ? WHERE id = (
        SELECT id FROM questions WHERE reponse_seq IS NULL AND cree_le > ? AND (pris_le IS NULL OR pris_le < CASE genre WHEN 'analyse' THEN ? ELSE ? END)
-       ORDER BY CASE genre WHEN 'question' THEN 0 WHEN 'mots' THEN 1 ELSE 2 END, cree_le LIMIT 1
+       ORDER BY CASE genre WHEN 'question' THEN 0 WHEN 'portrait' THEN 1 WHEN 'mots' THEN 2 ELSE 3 END, cree_le LIMIT 1
      ) RETURNING id, appareil, genre, fil, sujet, texte, photos, cree_le`,
   )
     .bind(now(), ago(DAY_MS), ago(CLAIM_MS.analyse), ago(CLAIM_MS.question))
-    .first<{ id: string; appareil: string; genre: 'question' | 'analyse' | 'mots'; fil: string; sujet: string; texte: string; photos: number; cree_le: string }>()
+    .first<{ id: string; appareil: string; genre: 'question' | 'analyse' | 'mots' | 'portrait'; fil: string; sujet: string; texte: string; photos: number; cree_le: string }>()
   if (!row) return 'Aucune question en attente. Il n’y a rien à faire : termine.'
   const { results } = await env.DB.prepare(
     `SELECT q.sujet AS sujet, q.texte AS question, r.texte AS reponse FROM questions q JOIN reponses r ON r.question = q.id

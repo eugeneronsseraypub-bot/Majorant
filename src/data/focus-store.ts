@@ -3,6 +3,7 @@
  * décompte : iOS suspend l'application, le temps écoulé reste juste au retour.
  */
 import { useSyncExternalStore } from 'react'
+import { noteSignal } from './signals'
 
 export interface FocusTimer {
   /** « task:<id> » ou « exercise:<id> ». */
@@ -77,6 +78,7 @@ export function startFocus(target: Omit<FocusTimer, 'elapsed' | 'startedAt'>, no
   const current = loadFocus()
   const same = current?.key === target.key && !isForgotten(current, now) ? current : null
   save({ ...target, elapsed: same ? elapsedMs(same, now) : 0, startedAt: now })
+  noteSignal({ kind: 'depart' })
 }
 export function pauseFocus(now = Date.now()) {
   const timer = loadFocus()

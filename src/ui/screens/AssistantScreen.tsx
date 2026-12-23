@@ -13,7 +13,8 @@ import { ButtonLink, ConfirmButton, Empty, FoldedSection, List, Meta, Notice, Pa
 import { splitMood } from '../../pedagogy/mascot'
 import { Mascot } from '../components/Mascot'
 import { JarvisHeader, MemoryList, QuickQuestions } from '../jarvis'
-import { AboutList } from '../jarvis-word'
+import { PortraitSection } from '../jarvis-portrait'
+import { AboutList, QuestionCard } from '../jarvis-word'
 import { useWorkspace } from '../workspace'
 
 const POLL_MS = 5_000
@@ -95,6 +96,8 @@ function Conversation({ thread, jarvis = false }: { thread: string; jarvis?: boo
               Poser une question sur un exercice
             </Link>
           )}
+          <QuestionCard onDemand />
+          <PortraitSection />
           <AboutList />
           {link && <MemoryList />}
         </div>

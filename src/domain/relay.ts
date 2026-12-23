@@ -3,7 +3,7 @@
  * Le relais valide ce que Claude demande, Majorant le valide à nouveau avant d'écrire.
  */
 import { z } from 'zod'
-import { deadlineKinds, exerciseStages, knowledgeKinds, priorities, taskKinds } from './schema'
+import { deadlineKinds, exerciseStages, knowledgeKinds, portraitThemes, portraitTrusts, priorities, signalSlots, taskKinds } from './schema'
 
 /** Refuse aussi une date bien écrite mais impossible, comme le 31 février. */
 const calendarDate = z
@@ -58,8 +58,8 @@ export const MAX_PHOTO_LENGTH = 1_400_000
 export const relayQuestionSchema = z
   .object({
     id: z.uuid(),
-    /** « analyse » : relever les compétences, le cours et les exercices des pages jointes. « mots » : écrire ce que Jarvis dira ces jours-ci. */
-    kind: z.enum(['question', 'analyse', 'mots']).default('question'),
+    /** « analyse » : relever les compétences, le cours et les exercices des pages jointes. « mots » : écrire ce que Jarvis dira ces jours-ci. « portrait » : dire ce qu'il a compris de l'étudiant. */
+    kind: z.enum(['question', 'analyse', 'mots', 'portrait']).default('question'),
     /** Conversation : vide pour la générale, sinon propre à une chose à faire. */
     thread: z.string().max(80).default(''),
     /** Tâche et exercice concernés ; vide pour une question libre. */
@@ -82,6 +82,15 @@ export const relayWordsSchema = z.array(
   z.object({ date: calendarDate, morning: spokenWord, afternoon: spokenWord, evening: spokenWord, /** Objectif du jour tenu. */ done: spokenWord, /** Du travail noté, mais trop peu. Absents d'un relais plus ancien. */ more: spokenWord.optional(), /** Il veut arrêter avant l'objectif. */ quit: spokenWord.optional(), /** Sous la citation du widget. */ quote: z.string().trim().min(5).max(QUOTE_LINE_MAX) }),
 ).min(1).max(4)
 export type RelayWords = z.infer<typeof relayWordsSchema>
+
+/** Portrait hebdomadaire écrit par Claude. L'étudiant le lit, le corrige et l'efface dans l'application. */
+export const relayPortraitSchema = z.object({
+  traits: z.array(z.object({ theme: z.enum(portraitThemes), text: z.string().trim().min(10).max(220), /** Faits du dossier qui l'appuient. */ proof: z.string().trim().min(5).max(220), trust: z.enum(portraitTrusts) })).min(1).max(8),
+  evolution: z.string().trim().max(300),
+  talk: z.string().trim().min(10).max(300),
+  questions: z.array(z.object({ text: z.string().trim().min(10).max(180), use: z.string().trim().min(5).max(120) })).max(3),
+})
+export type RelayPortrait = z.infer<typeof relayPortraitSchema>
 
 const key = z.string().trim().min(1).max(40)
 /** Numéro de la page envoyée, de 1 à `photos` ; null si le contenu ne vient d'aucune page. */
@@ -127,7 +136,9 @@ export const relayReminderSchema = z.object({
   /** Dernier soir préparé. Au-delà, le programme n'est plus connu. */
   until: calendarDate,
   /** Sans heure : programme du soir, envoyé à `time`. Avec heure : message de Jarvis (matin, relance, bilan). */
-  messages: z.array(z.object({ date: calendarDate, time: clock.optional(), title: z.string().min(1).max(100), text: z.string().max(1200) })).max(40),
+  messages: z
+    .array(z.object({ date: calendarDate, time: clock.optional(), title: z.string().min(1).max(100), text: z.string().max(1200), /** Moment et phrase de Jarvis, rendus à l'appareil avec la notification : il retient ce qui l'a remis au travail. */ slot: z.enum(signalSlots).optional(), said: z.string().max(300).optional() }))
+    .max(40),
 })
 export type RelayReminder = z.infer<typeof relayReminderSchema>
 

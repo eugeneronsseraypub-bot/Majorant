@@ -1,4 +1,4 @@
-import { defaultSettings, type Attempt, type Chapter, type Deadline, type DocumentMeta, type ErrorEntry, type Exercise, type Knowledge, type Skill, type Slot, type Subject, type Task, type Workspace } from '../src/domain/schema'
+import { defaultSettings, type Attempt, type Chapter, type Deadline, type DocumentMeta, type ErrorEntry, type Exercise, type Knowledge, type Signal, type Skill, type Slot, type Subject, type Task, type Workspace } from '../src/domain/schema'
 
 let counter = 0
 const entity = () => ({ id: `id-${++counter}`, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' })
@@ -36,10 +36,13 @@ export const attempt = (v: Partial<Attempt> = {}): Attempt => {
     autonomy: 'seul', writing: null, minutes: null, targetMinutes: null, cause: null, errorId: null, date: '2026-01-01', ...v,
   }
 }
+export const signal = (v: Partial<Signal> = {}): Signal => ({
+  ...entity(), date: '2026-01-01', kind: 'depart', slot: null, text: '', stayed: null, minutes: null, reason: null, ...v,
+})
 export const document = (v: Partial<DocumentMeta> = {}): DocumentMeta => ({
   ...entity(), name: 'Poly', kind: 'cours', subjectId: null, chapterIds: [], origin: null, sha256: null, size: 1000, pageCount: 1, lastPage: 1, ...v,
 })
 export const workspace = (v: Partial<Workspace> = {}): Workspace => ({
   subjects: [], chapters: [], tasks: [], deadlines: [], slots: [], skills: [], errors: [], documents: [], reviews: [],
-  knowledge: [], exercises: [], attempts: [], settings: defaultSettings, ...v,
+  knowledge: [], exercises: [], attempts: [], signals: [], settings: defaultSettings, ...v,
 })

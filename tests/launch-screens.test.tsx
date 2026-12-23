@@ -10,6 +10,7 @@ import { loadFocus } from '../src/data/focus-store'
 import { launchedOn } from '../src/data/launch-store'
 import { dodgeLines, quitLines } from '../src/planning/drive'
 import { App } from '../src/ui/App'
+import { defaultSettings } from '../src/domain/schema'
 import { chapter, deadline, exercise, knowledge, skill, subject, task } from './factories'
 
 const today = '2027-01-05'
@@ -61,7 +62,7 @@ it('mène cinq minutes au bout, puis le même minuteur continue', async () => {
   expect(launchedOn(today)).toBe(false)
   setTime('18:05:01')
   expect(await screen.findByRole('heading', { name: 'C’est lancé. On continue.' })).toBeTruthy()
-  expect(JSON.parse(localStorage.getItem('majorant-departs')!)).toMatchObject({ days: { [today]: 1 } })
+  await waitFor(() => expect(JSON.parse(localStorage.getItem('majorant-departs')!)).toMatchObject({ days: { [today]: 1 } }))
   // Partir avant l'objectif : Jarvis répond d'abord, le minuteur tourne toujours.
   await press('Je m’arrête là')
   expect(quitLines).toContain(await saidLine())
@@ -85,9 +86,46 @@ it('retient avant l’objectif, sans jamais bloquer la sortie', async () => {
   await press('Arrêter')
   expect(quitLines).toContain(await saidLine())
   expect(loadFocus()).not.toBeNull()
+  await press('Je reste')
+  await press('Arrêter')
+  await saidLine()
   await press('Arrêter quand même')
   expect(await screen.findByRole('button', { name: /^Je m’y mets/ })).toBeTruthy()
   expect(loadFocus()).toBeNull()
+  // Jarvis demande pourquoi, une fois, et retient ce qui s'est passé.
+  await press('C’était trop dur')
+  expect(await screen.findByText(/pile au moment où tu apprenais/)).toBeTruthy()
+  const seen = (await db.signals.toArray()).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+  const of = (kind: string) => seen.filter((s) => s.kind === kind)
+  expect(of('report')).toMatchObject([{ stayed: false }])
+  expect(of('arret').map((s) => s.stayed).sort()).toEqual([false, true])
+  expect(of('arret').every((s) => s.minutes === 20 && quitLines.includes(s.text))).toBe(true)
+  expect(of('raison')).toMatchObject([{ reason: 'difficulte' }])
+})
+
+it('montre ce que Jarvis a compris, se laisse corriger, et pose des questions à la demande', async () => {
+  const about = {
+    name: 'Camille', facts: [], skipped: [], days: [{ date: today, form: 'ca_va' as const }], holidayUntil: today,
+    portrait: { date: '2027-01-03', traits: [{ theme: 'frein' as const, text: 'Tu lâches après un calcul faux.', proof: 'Quatre arrêts sur cinq.', trust: 'probable' as const, confirmed: false }], evolution: '', talk: 'Une question courte.', questions: [{ id: 'claude-2027-01-03-1', text: 'Que fais-tu juste après une erreur ?', use: 'Tout se joue là.' }] },
+  }
+  await db.settings.put({ ...defaultSettings, about })
+  open('/jarvis')
+  await press('Pose-moi une question')
+  await user.type(await screen.findByRole('textbox', { name: /^Tu vises quoi/ }), 'une école')
+  await press('Répondre')
+  await user.type(await screen.findByRole('textbox', { name: 'Que fais-tu juste après une erreur ?' }), 'je ferme le cahier')
+  await press('Répondre')
+  await waitFor(async () => expect((await db.settings.get('app'))!.about!.facts).toMatchObject([{ id: 'but' }, { text: 'je ferme le cahier', question: 'Que fais-tu juste après une erreur ?' }]))
+  await press('C’est bon pour aujourd’hui')
+  expect(await screen.findByText(/Je ne sais pas encore/)).toBeTruthy()
+  await press('C’est faux')
+  await user.type(screen.getByRole('textbox', { name: 'Et en vrai ?' }), 'je lâche quand je suis à plat')
+  await press('Corriger')
+  await waitFor(async () => expect((await db.settings.get('app'))!.about).toMatchObject({ portrait: { traits: [] }, refused: [{ text: 'Tu lâches après un calcul faux.', truth: 'je lâche quand je suis à plat' }] }))
+  await press('Effacer le portrait')
+  await press('Effacer pour de bon ?')
+  await waitFor(async () => expect((await db.settings.get('app'))!.about!.portrait).toBeUndefined())
+  expect((await db.settings.get('app'))!.about!.facts).toHaveLength(2)
 })
 
 it('arrête le compte quand Majorant quitte l’écran, et le reprend au retour', async () => {

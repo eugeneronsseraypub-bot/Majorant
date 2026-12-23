@@ -30,6 +30,7 @@ import {
   knowledgeSchema,
   reviewSchema,
   settingsSchema,
+  signalSchema,
   defaultSettings,
   skillSchema,
   slotSchema,
@@ -66,6 +67,7 @@ const dataSchema = z.object({
   knowledge: z.array(knowledgeSchema),
   exercises: z.array(exerciseSchema),
   attempts: z.array(attemptSchema),
+  signals: z.array(signalSchema),
   settings: settingsSchema.nullable(),
 })
 
@@ -82,6 +84,7 @@ function upgradeData(data: Record<string, unknown>, from: number): Record<string
   if (from < 5 && Array.isArray(knowledge) && Array.isArray(exercises)) {
     current = { ...current, knowledge: knowledge.map(upgradeSourcedToV5), exercises: exercises.map(upgradeSourcedToV5) }
   }
+  if (from < 9) current = { ...current, signals: [] }
   return current
 }
 

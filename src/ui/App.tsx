@@ -28,6 +28,7 @@ import { WeekScreen } from './screens/WeekScreen'
 import { DeadlinesScreen, TasksScreen } from './screens/WorkScreens'
 import { useRelaySync } from './relay-panels'
 import { useDossierSync, useVoiceSync } from './jarvis'
+import { usePortraitSync, useReceivedSync } from './jarvis-portrait'
 import { useReminderSync } from './reminder-panel'
 import { useWorkspace, WorkspaceProvider } from './workspace'
 
@@ -78,6 +79,8 @@ function Shell() {
   useReminderSync()
   useDossierSync()
   useVoiceSync()
+  usePortraitSync()
+  useReceivedSync()
   const { animations } = useMascotPrefs()
   useEffect(() => applyAppearance(animations), [animations])
   // Lecture des PDF en arrière-plan : au démarrage, puis à chaque document ajouté.

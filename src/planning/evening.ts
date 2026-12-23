@@ -12,6 +12,9 @@ export interface EveningMessage {
   date: ISODate
   title: string
   text: string
+  slot: 'seance'
+  /** Phrase de Jarvis dans ce message, s'il y en a une. */
+  said?: string
 }
 
 /** Jours préparés d'avance : la notification part même si l'application reste fermée. */
@@ -43,11 +46,12 @@ export function eveningMessage(ws: Workspace, plan: DayPlan, date: ISODate, humo
   const mood = moodOf(ws, date)
   const why = exam ?? whySentence(ws, items[0])
   if (why) lines.push(why)
-  if (planned && mood === 'normal') lines.push(cheerFor(ws, date, 2, true, undefined, voice, demand))
+  const said = planned && mood === 'normal' ? cheerFor(ws, date, 2, true, undefined, voice, demand) : null
+  if (said) lines.push(said)
   lines.push(closing('soir', date, humor, mood))
   const { name } = aboutOf(ws)
   const title = planned ? `e soir : ${formatMinutes(plan.plannedMinutes)} de travail` : demand > 1 ? 'e soir, prends de l’avance' : 'e soir, si tu veux avancer'
-  return { date, title: `${planned ? '📚' : '🌿'} ${name ? `${name}, c` : 'C'}${title}`, text: lines.join('\n') }
+  return { date, title: `${planned ? '📚' : '🌿'} ${name ? `${name}, c` : 'C'}${title}`, text: lines.join('\n'), slot: 'seance', ...(said && { said }) }
 }
 
 /** Le soir même, l'application vient d'être ouverte. Ensuite, elle ignore ce qui a été fait. */

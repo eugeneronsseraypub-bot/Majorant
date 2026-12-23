@@ -61,7 +61,7 @@ export async function tellJarvis(change: (about: About) => About): Promise<void>
 
 /** Lit tout l'espace de travail (sans les fichiers PDF) dans un état cohérent. */
 export async function loadWorkspace(): Promise<Workspace> {
-  const [subjects, chapters, tasks, deadlines, slots, skills, errors, documents, reviews, knowledge, exercises, attempts, settings] = await Promise.all([
+  const [subjects, chapters, tasks, deadlines, slots, skills, errors, documents, reviews, knowledge, exercises, attempts, signals, settings] = await Promise.all([
     db.subjects.toArray(),
     db.chapters.toArray(),
     db.tasks.toArray(),
@@ -74,6 +74,7 @@ export async function loadWorkspace(): Promise<Workspace> {
     db.knowledge.toArray(),
     db.exercises.toArray(),
     db.attempts.toArray(),
+    db.signals.toArray(),
     db.settings.get('app'),
   ])
   return {
@@ -89,6 +90,7 @@ export async function loadWorkspace(): Promise<Workspace> {
     knowledge: knowledge.sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
     exercises: exercises.sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
     attempts: attempts.sort((a, b) => `${a.date}${a.createdAt}`.localeCompare(`${b.date}${b.createdAt}`)),
+    signals: signals.sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
     settings: settings ?? defaultSettings,
   }
 }

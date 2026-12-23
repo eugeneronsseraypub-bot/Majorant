@@ -48,10 +48,10 @@ export const saveMemory = (memory: MascotMemory) => {
   }
 }
 
-/** Caractère et tons appris reviennent au départ. L'allure choisie et les récompenses restent. */
+/** Caractère et tons appris reviennent au départ. L'allure, les récompenses et le choix d'être observé ou non restent. */
 export function resetJarvis() {
   saveMemory({ ...loadMemory(), feedback: { ...emptyMemory.feedback } })
-  savePrefs({ ...defaultPrefs, look: loadPrefs().look })
+  savePrefs({ ...defaultPrefs, look: loadPrefs().look, learn: loadPrefs().learn })
 }
 
 /** « Ça m'aide » ou « Pas pour moi » : la mascotte privilégie ensuite les tons appréciés. */

@@ -37,7 +37,7 @@ export async function writeWords({ id, jours }: z.infer<typeof wordsInput>, env:
 }
 
 /** Ce que l'étudiant a raconté dans l'application, tel que son dernier dossier le contient. */
-async function confidences(device: string, env: Env): Promise<string[]> {
+export async function confidences(device: string, env: Env): Promise<string[]> {
   const row = await env.DB.prepare('SELECT contenu FROM dossiers WHERE appareil = ?').bind(device).first<{ contenu: string }>()
   const told = z.object({ a_propos_de_lui: z.object({ ce_qu_il_a_raconte: z.array(z.object({ texte: z.string() })) }) }).safeParse(row && JSON.parse(row.contenu))
   return told.success ? told.data.a_propos_de_lui.ce_qu_il_a_raconte.map((f) => f.texte) : []

@@ -32,7 +32,7 @@ export interface Voice {
 /** Ce que Jarvis sait de l'étudiant ce jour-là. Si cela change, ses mots sont à réécrire. */
 export function basisOf(ws: Workspace, today: ISODate, demand: Demand = 2): string {
   const about = aboutOf(ws)
-  return JSON.stringify([STYLE, demand, about.name, about.facts.map((f) => [f.id, f.text]), formOn(about, today), about.holidayUntil])
+  return JSON.stringify([STYLE, demand, about.name, about.facts.map((f) => [f.id, f.text]), formOn(about, today), about.holidayUntil, about.portrait?.date, about.refused?.length])
 }
 
 /** Une demande par jour, et une de plus quand l'étudiant se confie. */

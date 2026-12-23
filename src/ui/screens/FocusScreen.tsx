@@ -6,6 +6,7 @@ import { setTaskDone } from '../../data/commands'
 import { clearFocus, clockOf, elapsedMs, endLaunch, isForgotten, loadFocus, markLaunched, pauseFocus, resumeFocus, useFocus, workedMinutes, type FocusTimer } from '../../data/focus-store'
 import { useMascotPrefs } from '../../data/jarvis-store'
 import { launchesThisWeek, recordLaunch } from '../../data/launch-store'
+import { noteSignal } from '../../data/signals'
 import { useVoiceState } from '../../data/voice-store'
 import { useRelayLink } from '../../data/relay-db'
 import { bindPunctuation, formatMinutes, isLate } from '../../domain/dates'
@@ -13,6 +14,7 @@ import type { Exercise } from '../../domain/schema'
 import { moodOf } from '../../planning/cheer'
 import { effortOn } from '../../planning/drive'
 import { buildDayPlan } from '../../planning/engine'
+import { beforeStop } from '../../planning/habits'
 import { LAUNCH_MS, launchLine } from '../../planning/launch'
 import { quitWord } from '../../planning/word'
 import { exerciseThread, threadPath } from '../../relay/threads'
@@ -72,12 +74,19 @@ function useQuit(elapsed: number, leave: () => void) {
   const prefs = useMascotPrefs()
   const { voice } = useVoiceState()
   const [said, setSaid] = useState<string | null>(null)
+  const minutes = Math.floor(elapsed / 60_000)
+  /** Rien à redire (objectif tenu, jour difficile, tard) : cet arrêt n'apprend rien, il n'est pas noté. */
+  const objection = quitWord(ws, now, prefs.demand, voice, { extra: minutes })
   const ask = () => {
-    const line = said || prefs.frequency === 'silencieux' ? null : quitWord(ws, now, prefs.demand, voice, { extra: Math.floor(elapsed / 60_000) })
-    if (line) setSaid(line)
-    else leave()
+    if (objection && !said && prefs.frequency !== 'silencieux') return setSaid(objection)
+    if (said || objection) noteSignal({ kind: 'arret', text: said ?? '', stayed: false, minutes })
+    leave()
   }
-  return { said, ask, stay: () => setSaid(null) }
+  const stay = () => {
+    if (said) noteSignal({ kind: 'arret', text: said, stayed: true, minutes })
+    setSaid(null)
+  }
+  return { said, ask, stay, demanding: objection !== null }
 }
 
 /** Garde l'écran allumé pendant le travail, là où le téléphone le permet. Renvoie si l'accord a été donné. */
@@ -181,18 +190,21 @@ function Launch({ timer, onLeave }: { timer: FocusTimer; onLeave: (to: string) =
       </div>
       {reached ? (
         <div className="space-y-2">
-          <Button variant="primary" className={bigButton} onClick={goOn}>{quit.said ? 'Je reste' : timer.points && timer.points.length > 0 && !continues ? 'Comparer et continuer' : 'Je continue'}</Button>
+          <Button variant="primary" className={bigButton} onClick={() => { quit.stay(); goOn() }}>{quit.said ? 'Je reste' : timer.points && timer.points.length > 0 && !continues ? 'Comparer et continuer' : 'Je continue'}</Button>
           <Button className="w-full" onClick={quit.ask}>{quit.said ? 'Arrêter quand même' : 'Je m’arrête là'}</Button>
         </div>
       ) : (
-        <ConfirmButton quiet className="w-full" label="Arrêter" confirmLabel={`Plus que ${clockOf(LAUNCH_MS - elapsed)}. Arrêter quand même ?`} onConfirm={() => onLeave('/')} />
+        <ConfirmButton quiet className="w-full" label="Arrêter" confirmLabel={`Plus que ${clockOf(LAUNCH_MS - elapsed)}. Arrêter quand même ?`} onConfirm={() => {
+          if (quit.demanding) noteSignal({ kind: 'arret', stayed: false, minutes: Math.floor(elapsed / 60_000) })
+          onLeave('/')
+        }} />
       )}
     </Dusk>
   )
 }
 
 function Running({ timer, onDone, onLeave }: { timer: FocusTimer; onDone: (done: { title: string; minutes: number | null }) => void; onLeave: (to: string) => void }) {
-  const { ws } = useWorkspace()
+  const { ws, today } = useWorkspace()
   const connected = Boolean(useRelayLink())
   const prefs = useMascotPrefs()
   const running = timer.startedAt !== null
@@ -221,6 +233,10 @@ function Running({ timer, onDone, onLeave }: { timer: FocusTimer; onDone: (done:
   }
   const stop = () => onLeave(timer.back)
   const quit = useQuit(elapsed, stop)
+  const minute = Math.floor(elapsed / 60_000)
+  /** Juste avant le moment où il lâche d'habitude, Jarvis passe devant. */
+  const warning = useMemo(() => beforeStop(ws, today, minute), [ws, today, minute])
+  const line = quit.said ?? (running && quit.demanding && prefs.frequency !== 'silencieux' ? warning : null)
 
   return (
     <Dusk kind="crepuscule">
@@ -255,7 +271,7 @@ function Running({ timer, onDone, onLeave }: { timer: FocusTimer; onDone: (done:
 
       <div className="mb-3 flex items-end gap-3">
         <Mascot mood={quit.said ? 'decu' : running ? 'concentre' : 'neutre'} posture="lecture" size={132} animate={prefs.animations} />
-        {(quit.said ?? timer.method) && <Speech className="mb-8 min-w-0 flex-1"><p aria-live="polite">{quit.said ? bindPunctuation(quit.said) : timer.method}</p></Speech>}
+        {(line ?? timer.method) && <Speech className="mb-8 min-w-0 flex-1"><p aria-live="polite">{line ? bindPunctuation(line) : timer.method}</p></Speech>}
       </div>
       {forgotten && <div className="mb-3"><Notice>Ce minuteur tourne depuis plus de trois heures : sa durée ne sera pas notée.</Notice></div>}
       <div className="flex gap-2">

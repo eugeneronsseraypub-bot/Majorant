@@ -11,6 +11,7 @@ import { chapterMastery, MAX_LEVEL, skillMastery } from '../pedagogy/mastery'
 import { balanceAdvice, balanceOf } from './balance'
 import { effortOn, type Demand } from './drive'
 import { buildDayPlan } from './engine'
+import { habitsOf, messageEffects, reasonLabels, triedLines } from './habits'
 import { aboutOf, formLabels, formOn, onHoliday, questions, type FactId } from '../pedagogy/acquaintance'
 import { slotsOn } from './timetable'
 import type { Voice } from './voice'
@@ -32,7 +33,7 @@ export const jarvisTone = (prefs: MascotPrefs, memory: MascotMemory) => ({
   retours: memory.feedback,
 })
 
-export function buildDossier(ws: Workspace, now: Date, today: ISODate, tone?: ReturnType<typeof jarvisTone>, challenge: ChallengeId | null = null, voice: Voice | null = null, demand: Demand = 2) {
+export function buildDossier(ws: Workspace, now: Date, today: ISODate, tone?: ReturnType<typeof jarvisTone>, challenge: ChallengeId | null = null, voice: Voice | null = null, demand: Demand = 2, learn = true) {
   const subjectName = (id: string | null) => ws.subjects.find((s) => s.id === id)?.name ?? null
   const chapterTitle = (id: string | null) => ws.chapters.find((c) => c.id === id)?.title ?? null
   const plan = buildDayPlan(ws, now)
@@ -51,8 +52,10 @@ export function buildDossier(ws: Workspace, now: Date, today: ISODate, tone?: Re
       prenom: about.name || null,
       forme_du_jour: form && formLabels[form],
       en_vacances_jusqu_au: onHoliday(about, today) ? about.holidayUntil : null,
-      ce_qu_il_a_raconte: about.facts.map((f) => ({ sujet: questions[f.id as FactId]?.label ?? f.id, texte: f.text, le: f.date })),
+      ce_qu_il_a_raconte: about.facts.map((f) => ({ sujet: questions[f.id as FactId]?.label ?? f.question ?? f.id, texte: f.text, le: f.date })),
     },
+    ce_que_montrent_ses_actes: learn ? learned(ws, now, today) : null,
+    portrait: portraitOf(ws),
     ton_voulu: tone ?? null,
     semaine: { ...weekRecap(ws, today), jours_d_affilee: streak(ws, today), defi: weeklyChallenge(ws, today, challenge) },
     recompenses: earnedBadges(ws).map((b) => b.title),
@@ -106,6 +109,35 @@ export function buildDossier(ws: Workspace, now: Date, today: ISODate, tone?: Re
       .map((e) => ({ e, phase: errorState(e, ws).phase }))
       .filter(({ phase }) => phase !== 'corrigee')
       .map(({ e, phase }) => ({ notee_le: e.createdAt, chapitre: chapterTitle(e.chapterId), type: errorCategoryLabels[e.category], quoi: e.description, etape: phase })),
+  }
+}
+
+const KNOWN_LINES = 8
+/** Ce que Jarvis a observé dans l'application : habitudes assez répétées, et effet de ses phrases. */
+function learned(ws: Workspace, now: Date, today: ISODate) {
+  const said = triedLines(ws, now.getTime()).filter((t) => t.text !== '')
+  const lines = (worked: boolean) => [...new Set(said.filter((t) => t.worked === worked).map((t) => t.text).reverse())].slice(0, KNOWN_LINES)
+  const working = lines(true)
+  return {
+    note: 'Observé dans Majorant seulement. « Sans effet » veut dire : rien de noté dans la demi-heure, ou il a arrêté quand même. Il a pu travailler sans le noter.',
+    habitudes: habitsOf(ws, today).map((h) => ({ constat: h.text, sur_quoi: h.basis })),
+    messages: messageEffects(ws).map((e) => ({ moment: e.slot, recus: e.sent, suivis_d_un_depart: e.followed })),
+    phrases_qui_l_ont_remis_au_travail: working,
+    phrases_sans_effet: lines(false).filter((text) => !working.includes(text)),
+    raisons_d_arret: ws.signals.filter((s) => s.kind === 'raison' && s.reason !== null).slice(-10).map((s) => ({ le: s.date, raison: reasonLabels[s.reason!] })),
+  }
+}
+
+/** Dernier portrait écrit par Claude, avec l'avis de l'étudiant. */
+function portraitOf(ws: Workspace) {
+  const { portrait, refused, path } = aboutOf(ws)
+  if (!portrait && !refused?.length) return null
+  return {
+    ecrit_le: portrait?.date ?? null,
+    traits: (portrait?.traits ?? []).map((t) => ({ theme: t.theme, texte: t.text, preuve: t.proof, confiance: t.trust, confirme_par_lui: t.confirmed })),
+    comment_lui_parler: portrait?.talk ?? null,
+    refuses_par_lui: (refused ?? []).map((r) => ({ faux: r.text, vrai: r.truth || null })),
+    evolution: path ?? [],
   }
 }
 

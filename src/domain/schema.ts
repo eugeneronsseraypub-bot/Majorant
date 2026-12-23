@@ -208,20 +208,59 @@ export const reviewSchema = entity.extend({
   date: isoDate,
 })
 
+export const signalKinds = ['depart', 'arret', 'report', 'evite', 'message', 'raison'] as const
+export const signalSlots = ['visite', 'seance', 'relance', 'retour'] as const
+export const stopReasons = ['fatigue', 'difficulte', 'ennui', 'telephone', 'imprevu', 'fini'] as const
+
+/** Un geste fait dans Majorant : c'est de là que Jarvis apprend. Aucun contenu de travail, aucune activité hors de l'application. */
+export const signalSchema = entity.extend({
+  date: isoDate,
+  kind: z.enum(signalKinds),
+  /** Message reçu : à quel moment de la journée. */
+  slot: z.enum(signalSlots).nullable(),
+  /** Phrase dite par Jarvis ; pour « evite », la matière laissée de côté. */
+  text: z.string().max(300),
+  /** Arrêt ou report : vrai si l'étudiant est finalement resté. */
+  stayed: z.boolean().nullable(),
+  /** Arrêt : minutes faites au minuteur. */
+  minutes: z.number().nonnegative().nullable(),
+  /** « raison » : pourquoi il s'est arrêté ; null s'il n'a pas voulu le dire. */
+  reason: z.enum(stopReasons).nullable(),
+})
+
+export const portraitThemes = ['declic', 'frein', 'rythme', 'methode', 'moral', 'matiere', 'ambition'] as const
+export const portraitTrusts = ['hypothese', 'probable', 'sur'] as const
+/** Ce que Claude conclut de ses données. Une interprétation, jamais un fait : l'étudiant tranche. */
+export const portraitSchema = z.object({
+  date: isoDate,
+  traits: z.array(z.object({ theme: z.enum(portraitThemes), text: z.string().max(300), proof: z.string().max(300), trust: z.enum(portraitTrusts), confirmed: z.boolean().default(false) })).max(8),
+  /** Ce qui a changé depuis le portrait précédent. */
+  evolution: z.string().max(400),
+  /** Comment lui parler pour qu'il se mette au travail. */
+  talk: z.string().max(400),
+  questions: z.array(z.object({ id: z.string().max(40), text: z.string().max(200), use: z.string().max(200) })).max(3),
+})
+
 export const dayForms = ['en_forme', 'ca_va', 'a_plat', 'stress'] as const
 
-/** Ce que l'étudiant a raconté de lui à Jarvis, avec ses mots. Rien n'y est déduit ni deviné. */
+/** Ce que l'étudiant a raconté de lui à Jarvis, avec ses mots. Seul `portrait` est déduit, par Claude, et reste signalé comme tel. */
 export const aboutSchema = z.object({
   /** Prénom ou surnom choisi. */
   name: z.string().max(40).default(''),
   /** Réponses aux questions de Jarvis : une par question, la dernière donnée. */
-  facts: z.array(z.object({ id: z.string().max(40), text: z.string().max(300), date: isoDate })).max(60).default([]),
+  facts: z.array(z.object({ id: z.string().max(40), text: z.string().max(300), date: isoDate, /** Texte de la question, quand elle n'est pas dans la liste de l'application. */ question: z.string().max(200).optional() })).max(60).default([]),
   /** Questions passées : Jarvis attend avant d'y revenir. */
   skipped: z.array(z.object({ id: z.string().max(40), date: isoDate })).max(60).default([]),
   /** Forme du jour, dite d'un geste. */
   days: z.array(z.object({ date: isoDate, form: z.enum(dayForms) })).max(60).default([]),
   /** Dernier jour des vacances en cours. */
   holidayUntil: isoDate.nullable().default(null),
+  /** Dernier portrait écrit par Claude. */
+  portrait: portraitSchema.optional(),
+  /** Traits refusés par l'étudiant, et ce qui est vrai s'il l'a dit : Claude n'y revient pas. */
+  refused: z.array(z.object({ text: z.string().max(300), truth: z.string().max(300), date: isoDate })).max(30).optional(),
+  /** Ce qui a changé, portrait après portrait. */
+  path: z.array(z.object({ date: isoDate, text: z.string().max(400) })).max(30).optional(),
 })
 
 export const settingsSchema = z.object({
@@ -253,6 +292,9 @@ export type Exercise = z.infer<typeof exerciseSchema>
 export type Figure = z.infer<typeof figureSchema>
 export type Attempt = z.infer<typeof attemptSchema>
 export type AttemptStage = Attempt['stage']
+export type Signal = z.infer<typeof signalSchema>
+export type StopReason = (typeof stopReasons)[number]
+export type Portrait = z.infer<typeof portraitSchema>
 export type Settings = z.infer<typeof settingsSchema>
 export type About = z.infer<typeof aboutSchema>
 export type DayForm = (typeof dayForms)[number]
@@ -301,5 +343,7 @@ export interface Workspace {
   exercises: Exercise[]
   /** Du plus ancien au plus récent. */
   attempts: Attempt[]
+  /** Gestes notés pour que Jarvis apprenne. Du plus ancien au plus récent. */
+  signals: Signal[]
   settings: Settings
 }

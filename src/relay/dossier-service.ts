@@ -19,7 +19,7 @@ export interface Memory {
 export async function syncDossier(ws: Workspace, now: Date, today: ISODate): Promise<boolean> {
   const link = await relayDb.link.get('app')
   if (!link) return false
-  const body = JSON.stringify(buildDossier(ws, now, today, jarvisTone(loadPrefs(), loadMemory()), loadChallenge(today), loadVoiceState().voice, loadPrefs().demand))
+  const body = JSON.stringify(buildDossier(ws, now, today, jarvisTone(loadPrefs(), loadMemory()), loadChallenge(today), loadVoiceState().voice, loadPrefs().demand, loadPrefs().learn !== false))
   if (link.dossierSent === body) return false
   await signedCall(link, 'POST', '/dossier', body)
   await updateLink(link, () => ({ dossierSent: body }))

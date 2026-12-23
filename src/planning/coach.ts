@@ -10,6 +10,7 @@ import { closing, moodOf, morningTitle, nudgeTitle, returnTitle, reviewTitle, vi
 import { effortOn, type Demand } from './drive'
 import { buildDayPlan } from './engine'
 import { EVENING_DAYS } from './evening'
+import { usualStart } from './habits'
 import type { Voice } from './voice'
 import { cheerFor, notedOn, quitWord, whenSentence, whySentence } from './word'
 
@@ -47,10 +48,22 @@ const REST_MINUTES = 30
 /** Un passage trop près de la séance ferait doublon avec le programme du soir. */
 const BEFORE_EVENING = 60
 
+/** Un jour libre, passer juste avant l'heure où il commence d'habitude : ni trop tôt pour être ignoré, ni trop tard. */
+const AHEAD_MINUTES = 20
+const EARLIEST_VISIT = 8 * 60
+const NOON = 12 * 60
+function freeVisits(ws: Workspace, date: ISODate): string[] {
+  const usual = usualStart(ws, date, true)
+  if (!usual) return FREE_VISITS
+  const [morning, afternoon] = FREE_VISITS.map(toMinutes) as [number, number]
+  const before = Math.max(EARLIEST_VISIT, usual.minutes - AHEAD_MINUTES)
+  return (before < NOON ? [Math.min(morning, before), afternoon] : [morning, Math.min(17 * 60, before)]).map(toClock)
+}
+
 /** Heures des passages de ce jour, avant la séance du soir. */
 export function visitTimes(ws: Workspace, date: ISODate, eveningTime: string): string[] {
   const last = classesOn(ws, date).at(-1)
-  const times = isDayOff(ws, date) ? FREE_VISITS : [last ? toClock(Math.ceil((toMinutes(last.end) + REST_MINUTES) / 5) * 5) : AFTER_CLASS]
+  const times = isDayOff(ws, date) ? freeVisits(ws, date) : [last ? toClock(Math.ceil((toMinutes(last.end) + REST_MINUTES) / 5) * 5) : AFTER_CLASS]
   return times.filter((t) => toMinutes(t) <= toMinutes(eveningTime) - BEFORE_EVENING)
 }
 
@@ -140,11 +153,12 @@ export function coachMessages(ws: Workspace, now: Date, eveningTime: string, coa
       times.forEach((time, rank) => {
         // Travail noté : un seul mot suffit, le dernier de la journée.
         if (!later(time) || (started && rank < times.length - 1)) return
+        const said = !started || short ? cheerFor(ws, date, 1 + rank, true, started, voice, demand) : null
         const text = started
-          ? short ? [noted ? `Déjà noté aujourd’hui : ${noted}.` : 'Tes cinq minutes sont faites.', `C’est un début, pas une journée. ${reserve}`, cheerFor(ws, date, 1 + rank, true, true, voice, demand)]
+          ? short ? [noted ? `Déjà noté aujourd’hui : ${noted}.` : 'Tes cinq minutes sont faites.', `C’est un début, pas une journée. ${reserve}`, said]
           : [noted ? `Déjà noté aujourd’hui : ${noted}.` : 'Tes cinq minutes sont faites, c’était le plus dur.', evening ? `Il reste pour ce soir : ${evening}.` : 'Ton programme du jour est terminé : la soirée est à toi.']
-          : [firm ? (rank === 0 ? `Commence maintenant : ${evening}. Ce soir, tu iras plus loin.` : `Si tu as travaillé, note-le, que je suive. Sinon, la journée file, et tu le sais : ${evening}.`) : rank === 0 ? `Cinq minutes maintenant, et ta soirée sera plus légère : ${evening}.` : `Ta journée avance. Si tu as travaillé, note-le, que je suive. Sinon, on commence petit : ${evening}.`, when ?? why, cheerFor(ws, date, 1 + rank, true, started, voice, demand)]
-        messages.push({ date, time, title: visitTitle(date, rank, started, name), text: text.filter(Boolean).join('\n') })
+          : [firm ? (rank === 0 ? `Commence maintenant : ${evening}. Ce soir, tu iras plus loin.` : `Si tu as travaillé, note-le, que je suive. Sinon, la journée file, et tu le sais : ${evening}.`) : rank === 0 ? `Cinq minutes maintenant, et ta soirée sera plus légère : ${evening}.` : `Ta journée avance. Si tu as travaillé, note-le, que je suive. Sinon, on commence petit : ${evening}.`, when ?? why, said]
+        messages.push({ date, time, title: visitTitle(date, rank, started, name), text: text.filter(Boolean).join('\n'), slot: 'visite', ...(said && { said }) })
       })
     }
 
@@ -153,13 +167,16 @@ export function coachMessages(ws: Workspace, now: Date, eveningTime: string, coa
     nudges.forEach((delay, rank) => {
       const minutes = toMinutes(eveningTime) + delay
       if (!coach.nudge || !evening || started || minutes >= 24 * 60 || !later(toClock(minutes))) return
-      messages.push({ date, time: toClock(minutes), title: nudgeTitle(date, rank, name), text: (firm && i < STRONG_DAYS ? firmNudge : nudgeText)(rank, evening, mood === 'normal' ? cheerFor(ws, date, 2, true, started, voice, demand) : when ?? '', closing('relance', date, humor, mood)).replace(/\n\n+/g, '\n') })
+      const said = mood === 'normal' ? cheerFor(ws, date, 2, true, started, voice, demand) : null
+      const text = (firm && i < STRONG_DAYS ? firmNudge : nudgeText)(rank, evening, said ?? when ?? '', closing('relance', date, humor, mood)).replace(/\n\n+/g, '\n')
+      messages.push({ date, time: toClock(minutes), title: nudgeTitle(date, rank, name), text, slot: 'relance', ...(said && text.includes(said) && { said }) })
     })
 
     if (coach.nudge && i === 0 && short && mood !== 'examen') {
       returnTimes(ws, date, eveningTime).filter(later).forEach((time, rank) => {
-        const text = [count && `${count}.`, quitWord(ws, at(date, time), demand, voice, { rank }), reserve, 'Tu as continué sans noter ? Note-le, et je retire ce que j’ai dit. 😉']
-        messages.push({ date, time, title: returnTitle(rank, name), text: text.filter(Boolean).join('\n') })
+        const said = quitWord(ws, at(date, time), demand, voice, { rank })
+        const text = [count && `${count}.`, said, reserve, 'Tu as continué sans noter ? Note-le, et je retire ce que j’ai dit. 😉']
+        messages.push({ date, time, title: returnTitle(rank, name), text: text.filter(Boolean).join('\n'), slot: 'retour', ...(said && { said }) })
       })
     }
 

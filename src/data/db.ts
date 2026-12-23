@@ -11,6 +11,7 @@ import type {
   Knowledge,
   Review,
   Settings,
+  Signal,
   Skill,
   Slot,
   Subject,
@@ -22,7 +23,7 @@ import { upgradeDocumentToV3, upgradeErrorToV4, upgradeSkillToV4, upgradeSourced
  * Version du schéma de données, enregistrée dans chaque sauvegarde.
  * Toute évolution ajoute un bloc `this.version(n)` : ne jamais modifier un bloc publié.
  */
-export const SCHEMA_VERSION = 8
+export const SCHEMA_VERSION = 9
 
 export class MajorantDatabase extends Dexie {
   subjects!: Table<Subject, string>
@@ -39,6 +40,7 @@ export class MajorantDatabase extends Dexie {
   knowledge!: Table<Knowledge, string>
   exercises!: Table<Exercise, string>
   attempts!: Table<Attempt, string>
+  signals!: Table<Signal, string>
   settings!: Table<Settings, string>
 
   constructor(name = 'majorant') {
@@ -105,6 +107,8 @@ export class MajorantDatabase extends Dexie {
     this.version(7).stores({})
     // Réglages : `about` facultatif, ce que l'étudiant raconte à Jarvis. Contenus : `figures` facultatif, schémas gardés en image. Rien à convertir, aucune donnée touchée.
     this.version(8).stores({})
+    // Journal de ce que l'étudiant fait dans Majorant, pour que Jarvis apprenne. Table ajoutée, aucune donnée touchée.
+    this.version(9).stores({ signals: 'id, date' })
   }
 }
 
@@ -124,6 +128,7 @@ export const entityTables = [
   'knowledge',
   'exercises',
   'attempts',
+  'signals',
 ] as const
 
 export type EntityTableName = (typeof entityTables)[number]

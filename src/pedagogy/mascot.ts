@@ -33,6 +33,8 @@ export interface MascotPrefs {
   discreetInClass: boolean
   /** Claude écrit lui-même les mots de Jarvis, par le relais. Absent = oui, l'étudiant l'a demandé. */
   ownWords?: boolean
+  /** Jarvis retient départs, arrêts et effets de ses phrases, et Claude en tire un portrait. Absent = oui, l'étudiant l'a demandé. */
+  learn?: boolean
 }
 export const defaultPrefs: MascotPrefs = { look: 'robot', intensity: 2, humor: 1, demand: 2, frequency: 'souvent', animations: true, discreetInClass: true }
 

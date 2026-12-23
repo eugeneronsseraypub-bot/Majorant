@@ -64,11 +64,15 @@ export async function testReminder(device: string, env: Env): Promise<object> {
   throw new HttpError(502, delivery === 'perdu' ? 'Cet appareil n’accepte plus les notifications. Désactive-les puis réactive-les.' : 'Le service de notification a refusé l’envoi. Réessaie dans un instant.')
 }
 
+type Message = RelayReminder['messages'][number]
+/** Ce que l'appareil reçoit. Le moment et la phrase servent à l'application, qui retient ce qui a marché. */
+const sentOf = ({ title, text, slot, said }: Message) => ({ title, text, ...(slot && { slot }), ...(said && { said }) })
+
 /** Null s'il n'y a rien à faire ce soir-là : aucune notification. */
 function messageFor(row: ReminderRow, day: string): { title: string; text: string } | null {
   if (day > row.jusqu_au) return { title: '🗓️ Ton programme du soir', text: 'Ouvre Majorant pour le préparer : il n’a pas été mis à jour depuis une semaine. Je t’attends ! 🙂' }
   const message = (JSON.parse(row.messages) as RelayReminder['messages']).find((m) => m.date === day && !m.time)
-  return message ? { title: message.title, text: message.text } : null
+  return message ? sentOf(message) : null
 }
 
 const clockOf = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
@@ -87,7 +91,7 @@ async function sendTimed(env: Env, day: string, minutes: number): Promise<void> 
     if (!due) continue
     const claimed = await env.DB.prepare('UPDATE rappels SET envoye_jusqu = ? WHERE appareil = ? AND (envoye_jusqu IS NULL OR envoye_jusqu < ?) RETURNING appareil').bind(due.key, row.appareil, due.key).first()
     if (!claimed) continue
-    const delivery = await push(subscriptionOf(row), { title: due.title, text: due.text }, env)
+    const delivery = await push(subscriptionOf(row), sentOf(due), env)
     if (delivery === 'perdu') await stopReminder(row.appareil, env)
     if (delivery === 'echec') await env.DB.prepare('UPDATE rappels SET envoye_jusqu = ? WHERE appareil = ?').bind(row.envoye_jusqu, row.appareil).run()
   }

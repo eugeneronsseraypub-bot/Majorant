@@ -4,6 +4,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { startFocus, useFocus } from '../../data/focus-store'
 import { useMascotPrefs } from '../../data/jarvis-store'
 import { launchedOn, useLaunches } from '../../data/launch-store'
+import { noteSignal } from '../../data/signals'
 import { useVoiceState } from '../../data/voice-store'
 import { useRelayLink } from '../../data/relay-db'
 import { tasks as taskRepository } from '../../data/repositories'
@@ -55,10 +56,11 @@ export function LaunchScreen() {
   const start = useCallback(() => {
     if (!item || gone.current) return
     gone.current = true
+    if (dodge) noteSignal({ kind: 'report', text: dodge, stayed: true })
     startFocus({ ...launchTarget(ws, item, today), launch: true })
     if (item.source === 'task' && !item.inProgress) void taskRepository.update(item.refId, { status: 'en_cours' })
     navigate('/focus', { replace: true })
-  }, [item, navigate, today, ws])
+  }, [item, navigate, today, ws, dodge])
 
   useEffect(() => {
     if (help || dodge) return
@@ -91,7 +93,10 @@ export function LaunchScreen() {
           <Button className="flex-1 px-3" onClick={() => {
             const line = dodge ? null : quitWord(ws, now, prefs.demand, voice, { dodge: true })
             if (line && prefs.frequency !== 'silencieux') setDodge(line)
-            else navigate('/', { replace: true })
+            else {
+              if (dodge) noteSignal({ kind: 'report', text: dodge, stayed: false })
+              navigate('/', { replace: true })
+            }
           }}>{dodge ? 'Repousser quand même' : 'Pas maintenant'}</Button>
           {!guard && !dodge && <Button className="flex-1 px-3 whitespace-nowrap" onClick={() => setHelp(true)}>Bloquer l’iPhone</Button>}
         </div>

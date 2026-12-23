@@ -13,6 +13,7 @@ import { answer, answersAfter, ask, nextQuestion, purgeChat, readPhoto, storePho
 import { forget, MAX_DOSSIER, memories, memoryInput, readDossier, remember, saveDossier } from './dossier'
 import { HttpError, parseJson, readText, same, sha256, toHex, type Env } from './common'
 import { oauth, purgeTokens, refuseMcp } from './oauth'
+import { latestPortrait, portraitInput, writePortrait } from './portrait'
 import { proposalInput, proposalOf, propose } from './proposals'
 import { reminderKey, saveReminder, sendReminders, stopReminder, testReminder } from './reminders'
 import { createWidgetToken, readWidgets, stopWidgets, widgetState } from './widgets'
@@ -64,6 +65,7 @@ export default {
         return reply(await saveDossier(body, await authenticate(request, url, env, body), env))
       }
       if (url.pathname === '/mots' && request.method === 'GET') return reply(await latestWords(await authenticate(request, url, env), env))
+      if (url.pathname === '/portrait' && request.method === 'GET') return reply(await latestPortrait(await authenticate(request, url, env), env))
       if (url.pathname === '/souvenirs' && request.method === 'GET') {
         await authenticate(request, url, env)
         return reply({ souvenirs: await memories(env) })
@@ -234,7 +236,7 @@ const tools: Record<string, Tool> = {
     run: (input: { id: string }, env: Env) => forget(input.id, env),
   },
   prochaine_question: {
-    description: 'Prend la plus ancienne demande de l’étudiant encore sans réponse, avec les échanges précédents de la même conversation. « type » vaut « question », « analyse » (relever le contenu d’un cours ou d’un TD) ou « mots » (écrire ce que Jarvis dira ces jours-ci). Chaque demande prise doit finir par « repondre », ou par « ecrire_mots » pour « mots ».',
+    description: 'Prend la plus ancienne demande de l’étudiant encore sans réponse, avec les échanges précédents de la même conversation. « type » vaut « question », « analyse » (relever le contenu d’un cours ou d’un TD), « mots » (écrire ce que Jarvis dira ces jours-ci) ou « portrait » (dire ce que Jarvis a compris de lui). Chaque demande prise doit finir par « repondre », par « ecrire_mots » pour « mots », ou par « ecrire_portrait » pour « portrait ».',
     input: z.object({}),
     readOnly: false,
     run: nextQuestion,
@@ -257,6 +259,12 @@ const tools: Record<string, Tool> = {
     readOnly: false,
     run: writeWords,
   },
+  ecrire_portrait: {
+    description: 'Pour une demande de type « portrait » : enregistre ce que Jarvis a compris de l’étudiant, d’après son dossier. L’étudiant le lit, le corrige et peut l’effacer. Refusé si un texte reprend ses confidences mot pour mot.',
+    input: portraitInput,
+    readOnly: false,
+    run: writePortrait,
+  },
   repondre: {
     description: 'Envoie la réponse à l’étudiant dans Majorant. Une seule réponse par question ; les photos sont alors effacées du relais.',
     input: z.object({
@@ -269,8 +277,9 @@ const tools: Record<string, Tool> = {
 }
 
 async function answerQuestion(input: { id: string; texte: string }, env: Env): Promise<string> {
-  const words = await env.DB.prepare("SELECT id FROM questions WHERE id = ? AND genre = 'mots'").bind(input.id).first()
-  if (words) throw new HttpError(400, 'Cette demande attend les mots de Jarvis : utilise ecrire_mots.')
+  const asked = await env.DB.prepare('SELECT genre FROM questions WHERE id = ?').bind(input.id).first<{ genre: string }>()
+  if (asked?.genre === 'mots') throw new HttpError(400, 'Cette demande attend les mots de Jarvis : utilise ecrire_mots.')
+  if (asked?.genre === 'portrait') throw new HttpError(400, 'Cette demande attend un portrait : utilise ecrire_portrait.')
   return answer(input, env)
 }
 

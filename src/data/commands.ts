@@ -24,6 +24,7 @@ const linkedTables = [
   db.knowledge,
   db.exercises,
   db.attempts,
+  db.signals,
 ]
 
 /** `spentMinutes` : durée du minuteur, si la tâche a été faite avec lui. */

@@ -5,6 +5,7 @@
 import { quietMinutes } from '../data/focus-store'
 import { loadMemory, loadPrefs } from '../data/jarvis-store'
 import { launchedOn } from '../data/launch-store'
+import { savePortraitState } from '../data/portrait-store'
 import { relayDb, type RelayLink } from '../data/relay-db'
 import { emptyVoice, loadVoiceState, saveVoiceState } from '../data/voice-store'
 import { addDays, toISODate } from '../domain/dates'
@@ -13,6 +14,7 @@ import type { Workspace } from '../domain/schema'
 import { wantedHumor } from '../pedagogy/mascot'
 import { coachMessages } from '../planning/coach'
 import { EVENING_DAYS, eveningMessages } from '../planning/evening'
+import { emptyPortraitState } from '../planning/portrait'
 import { disconnectRelay, RelayError, signedCall, updateLink } from './relay-service'
 import { stopWidgets } from './widget-service'
 
@@ -120,5 +122,6 @@ export async function disconnectDevice(): Promise<void> {
   if ((await relayDb.link.get('app'))?.reminder) await disableReminder().catch(() => undefined)
   await stopWidgets().catch(() => undefined)
   saveVoiceState(emptyVoice)
+  savePortraitState(emptyPortraitState)
   await disconnectRelay()
 }

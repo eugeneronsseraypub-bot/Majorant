@@ -52,7 +52,7 @@ export async function remember(input: z.infer<typeof memoryInput>, env: Env): Pr
   if ((count?.n ?? 0) >= MAX_MEMORIES) throw new HttpError(409, `Déjà ${MAX_MEMORIES} souvenirs : mets à jour ou oublie un ancien.`)
   const id = crypto.randomUUID()
   await env.DB.prepare('INSERT INTO souvenirs (id, sujet, texte, cree_le, maj_le) VALUES (?, ?, ?, ?, ?)').bind(id, input.sujet, input.texte, now, now).run()
-  return `Retenu (${id}). L’étudiant le verra dans « Ce que Jarvis sait de toi ».`
+  return `Retenu (${id}). L’étudiant le verra dans « Ce qu’il retient de vos discussions ».`
 }
 
 export async function forget(id: string, env: Env): Promise<string> {

@@ -199,7 +199,7 @@ export function MemoryList() {
   }, [])
   useEffect(load, [load])
   return (
-    <FoldedSection title={`Ce que Jarvis sait de toi${memories ? ` (${memories.length})` : ''}`}>
+    <FoldedSection title={`Ce qu’il retient de vos discussions${memories ? ` (${memories.length})` : ''}`}>
       {error && <Notice tone="danger">{error}</Notice>}
       {memories?.length === 0 && <p className="px-1 text-[15px] text-muted">Rien pour l’instant. Dis-lui tes objectifs ou ce qui te bloque : il s’en souviendra et tu pourras l’effacer ici.</p>}
       {memories && memories.length > 0 && (
@@ -275,6 +275,7 @@ export function MascotSettings() {
       </Card>
       <Card className="mb-3 divide-y divide-line py-1.5">
         <Switch label="Ses mots écrits par Claude" detail={writing} disabled={!connected} checked={ownWords} onChange={() => { set({ ownWords: !ownWords }); if (ownWords) saveVoiceState(emptyVoice) }} />
+        <Switch label="Apprendre de mes habitudes" detail="Il retient quand tu commences, quand tu arrêtes et ce qui te relance. Dans Majorant seulement." checked={prefs.learn !== false} onChange={() => set({ learn: prefs.learn === false })} />
         <Switch label="Discret en cours" detail="Il se tait pendant ton emploi du temps." checked={prefs.discreetInClass} onChange={() => set({ discreetInClass: !prefs.discreetInClass })} />
         <Switch label="Animations" checked={prefs.animations} onChange={() => set({ animations: !prefs.animations })} />
       </Card>

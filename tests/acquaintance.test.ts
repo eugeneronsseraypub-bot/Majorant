@@ -30,20 +30,20 @@ const confided: Partial<About> = {
 }
 
 describe('faire connaissance', () => {
-  it('demande le prénom, puis le but, puis la forme du jour, puis une seule chose par jour', () => {
-    const ask = (a: About, day = today) => nextQuestion(workspace({ slots: [slot({ weekday: 2 }), slot({ weekday: 3 })], settings: { ...defaultSettings, about: a } }), day)?.id ?? null
+  it('demande le prénom, puis le but, puis la forme du jour, puis deux questions par jour, davantage s’il en redemande', () => {
+    const ask = (a: About, day = today, more = 0) => nextQuestion(workspace({ slots: [slot({ weekday: 2 }), slot({ weekday: 3 })], settings: { ...defaultSettings, about: a } }), day, more)?.id ?? null
     let a = emptyAbout
     const order: (string | null)[] = []
-    for (const text of ['Camille', 'une école', 'ca_va', 'comprendre']) {
+    for (const text of ['Camille', 'une école', 'ca_va', 'comprendre', 'la fatigue']) {
       const id = ask(a)
       order.push(id)
       a = answered(a, id!, text, today)
     }
-    expect(order).toEqual(['prenom', 'but', 'forme', 'pourquoi'])
-    expect(ask(a)).toBeNull()
+    expect(order).toEqual(['prenom', 'but', 'forme', 'pourquoi', 'obstacle'])
+    expect([ask(a), ask(a, today, 1)]).toEqual([null, 'excuse'])
     // Le lendemain : la forme d'abord, puis la question suivante.
     expect(ask(a, '2026-12-23')).toBe('forme')
-    expect(ask(answered(a, 'forme', 'stress', '2026-12-23'), '2026-12-23')).toBe('obstacle')
+    expect(ask(answered(a, 'forme', 'stress', '2026-12-23'), '2026-12-23')).toBe('excuse')
   })
 
   it('n’insiste pas : une question passée ne revient pas avant deux semaines', () => {

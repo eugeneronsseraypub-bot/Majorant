@@ -136,7 +136,7 @@ describe('notification du soir', () => {
     await Promise.all([tick(), tick()])
     at('18:35')
     await tick()
-    expect(messages()).toEqual([{ title: '📚 Ce soir : 20 min de travail', text: expect.stringMatching(/^• S’exercer : Étudier une suite récurrente \(20 min\)\n[^]+$/) as string }])
+    expect(messages()).toEqual([{ title: '📚 Ce soir : 20 min de travail', text: expect.stringMatching(/^• S’exercer : Étudier une suite récurrente \(20 min\)\n[^]+$/) as string, slot: 'seance', said: expect.any(String) as string }])
   })
   it('est signée pour le service de notification, sans adresse personnelle', async () => {
     await enableReminder(ws, '18:30')
