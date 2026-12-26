@@ -14,22 +14,29 @@ export const LATE_ANALYSIS_MS = 20 * 60_000
 /** Un envoi resté dans cet état a été interrompu, par exemple par la fermeture de l'application. */
 const SENDING_MS = 90_000
 
-/** Exercice transmis avec la question, limité à ce que l'étudiant a lui-même saisi. */
-export function exerciseSubject({ title, statement, solution }: Pick<Exercise, 'title' | 'statement' | 'solution'>): { title: string; content: string } {
+/** Exercice transmis avec la question, limité à ce que l'étudiant a lui-même saisi. `more` : ce qui aide à le corriger. */
+export function exerciseSubject({ title, statement, solution }: Pick<Exercise, 'title' | 'statement' | 'solution'>, more: string[] = []): { title: string; content: string } {
   const content = [
-    `Exercice : ${title}`,
+    [`Exercice : ${title}`, ...more].join('\n'),
     statement ? `Énoncé :\n${statement}` : 'Énoncé non enregistré dans Majorant.',
     solution && `Corrigé enregistré :\n${solution}`,
   ]
   return { title, content: content.filter(Boolean).join('\n\n').slice(0, MAX_TEXT) }
 }
 
-export interface NewQuestion extends Pick<ChatMessage, 'text' | 'subject' | 'photos' | 'analysis'> {
+export interface NewQuestion extends Pick<ChatMessage, 'text' | 'subject' | 'photos' | 'analysis' | 'answer' | 'voice'> {
   /** Chose à faire dont on parle ; absente pour la conversation générale. */
   thread?: { id: string; title: string; context: string }
 }
 
-export async function sendQuestion({ thread, ...input }: NewQuestion): Promise<void> {
+/** Rend l'identifiant de la question dès qu'elle est enregistrée ; l'envoi continue seul. */
+export async function sendQuestion(question: NewQuestion): Promise<string> {
+  const id = await addQuestion(question)
+  await deliver(id)
+  return id
+}
+
+export async function addQuestion({ thread, ...input }: NewQuestion): Promise<string> {
   const id = createId()
   const now = new Date().toISOString()
   await relayDb.transaction('rw', relayDb.messages, relayDb.threads, async () => {
@@ -39,7 +46,7 @@ export async function sendQuestion({ thread, ...input }: NewQuestion): Promise<v
       status: 'envoi', sentAt: null, error: '', unread: false,
     })
   })
-  await deliver(id)
+  return id
 }
 
 /** Envoie ou renvoie une question. Le relais ignore ce qu'il a déjà : on peut réessayer sans risque. */
@@ -59,6 +66,7 @@ export async function deliver(id: string): Promise<void> {
     const question: RelayQuestion = {
       id, kind: message.analysis ? 'analyse' : 'question', thread: message.thread, text: message.text, photos: message.photos.length,
       subject: [message.context, message.subject?.content].filter(Boolean).join('\n\n'),
+      ...(message.answer && { report: true }), ...(message.voice && { voice: true }),
     }
     await signedCall(link, 'POST', '/questions', JSON.stringify(question))
     result = { status: 'attente' }

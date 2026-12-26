@@ -18,6 +18,8 @@ export interface Env {
   ROUTINE_TOKEN?: string
   /** Clé privée P-256 (JWK) qui signe les notifications. Absente : elles sont désactivées. */
   VAPID_KEY?: string
+  /** Transcription de la dictée, sur l'offre gratuite de Cloudflare. Absente : la dictée répond qu'elle n'est pas activée. */
+  AI?: { run(model: string, input: object): Promise<{ text?: string }> }
 }
 
 export class HttpError extends Error {

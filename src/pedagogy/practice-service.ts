@@ -24,7 +24,8 @@ export interface ExerciseReport {
 export const needsAnalysis = (report: Pick<ExerciseReport, 'result' | 'writing'>) =>
   report.result === 'echec' || report.result === 'partiel' || report.writing === 'insuffisante'
 
-export async function recordExercise(exercise: Exercise, chapter: Chapter, report: ExerciseReport, today: ISODate): Promise<Attempt> {
+/** `filled` : fiche remplie par Claude. Son identifiant empêche de la noter deux fois. */
+export async function recordExercise(exercise: Exercise, chapter: Chapter, report: ExerciseReport, today: ISODate, filled?: { id: string }): Promise<Attempt> {
   const { result, autonomy, writing, minutes } = report
   if (!result) throw new Error('Indique le résultat obtenu.')
   if (!autonomy) throw new Error('Indique si tu as travaillé seul.')
@@ -36,7 +37,10 @@ export async function recordExercise(exercise: Exercise, chapter: Chapter, repor
   const errorSkillIds = report.errorSkillIds ?? exercise.skillIds
   if (cause && exercise.skillIds.length > 0 && errorSkillIds.length === 0) throw new Error('Indique au moins une compétence en cause.')
 
+  const origin = filled && { origin: 'genere' as const }
   return db.transaction('rw', trackedTables, async () => {
+    const known = filled && (await db.attempts.get(filled.id))
+    if (known) return known
     const error =
       cause &&
       (await errors.create({
@@ -49,8 +53,10 @@ export async function recordExercise(exercise: Exercise, chapter: Chapter, repor
         description: mistake,
         correction: report.correction.trim(),
         ...startReviews(today),
+        ...origin,
       }))
     const attempt = await attempts.create({
+      ...origin,
       chapterId: chapter.id,
       targetType: 'exercice',
       targetId: exercise.id,
@@ -65,7 +71,7 @@ export async function recordExercise(exercise: Exercise, chapter: Chapter, repor
       cause,
       errorId: error ? error.id : null,
       date: today,
-    })
+    }, filled?.id)
     // Un exercice trop facile et réussi ne change rien à une erreur commise plus haut.
     await followErrors(attempt.skillIds, today, (e) => result !== 'reussi' || STAGE_RANK[exercise.stage] >= STAGE_RANK[errorLevel(e)])
     return attempt
@@ -113,6 +119,22 @@ export async function removeAttempt(attempt: Attempt, today: ISODate): Promise<v
       if (errorState(e, before).phase === 'verification' && errorState(e, after).phase !== 'verification') weakened.add(e.id)
     }
     await followErrors(attempt.skillIds, today, (e) => weakened.has(e.id), [...weakened])
+  })
+}
+
+/** Retire un essai et l'erreur qu'il avait mise dans le carnet. */
+export async function discardExercise(attempt: Attempt, today: ISODate): Promise<void> {
+  await db.transaction('rw', trackedTables, async () => {
+    await removeAttempt(attempt, today)
+    if (attempt.errorId) await db.errors.delete(attempt.errorId)
+  })
+}
+
+/** Corrige une fiche déjà notée : l'essai et son erreur sont refaits d'après ce que l'étudiant a changé. */
+export async function reviseExercise(attempt: Attempt, exercise: Exercise, chapter: Chapter, report: ExerciseReport): Promise<Attempt> {
+  return db.transaction('rw', trackedTables, async () => {
+    await discardExercise(attempt, attempt.date)
+    return recordExercise(exercise, chapter, report, attempt.date, { id: attempt.id })
   })
 }
 

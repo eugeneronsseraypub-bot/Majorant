@@ -3,10 +3,11 @@ import { db } from '../data/db'
 import { relayDb, type RelayLink } from '../data/relay-db'
 import { toISODate } from '../domain/dates'
 import { relayActionSchema, signedText, type RelayAction, type RelayDeadline, type RelayExercise, type RelayPathway } from '../domain/relay'
-import { defaultSettings, type Chapter, type Deadline, type Exercise, type Task } from '../domain/schema'
-import { fold } from '../documents/text'
+import { defaultSettings, type Deadline, type Exercise, type Task } from '../domain/schema'
 import { setPathway } from '../pedagogy/review-service'
 import { plainTitle } from './math-text'
+import { chapterNamed, exerciseNamed, isSame } from './names'
+import { receiveReport } from './report-service'
 
 export class RelayError extends Error {}
 
@@ -114,9 +115,16 @@ async function applyActions(actions: RelayAction[]): Promise<string[]> {
     const asked = await relayDb.messages.get(action.exercise.question)
     if (asked) threads.set(action.id, asked.thread)
   }
+  // Une fiche touche aussi la conversation : chacune s'enregistre seule, et une seule fois.
+  for (const action of actions) {
+    if (action.type !== 'remplir_fiche') continue
+    const said = await receiveReport(action.id, action.report)
+    if (said) added.push(said)
+  }
   await db.transaction('rw', [db.tasks, db.deadlines, db.subjects, db.chapters, db.skills, db.exercises, db.settings], async () => {
     for (const action of actions) {
       const { id, createdAt } = action
+      if (action.type === 'remplir_fiche') continue
       if (action.type === 'creer_echeance') {
         if (await db.deadlines.get(id)) continue
         await db.deadlines.add({ id, createdAt, updatedAt: createdAt, ...(await linkDeadline(action.deadline)) })
@@ -151,16 +159,6 @@ async function applyActions(actions: RelayAction[]): Promise<string[]> {
   return added
 }
 
-const isSame = (a: string, b: string) => fold(a).trim() === fold(b).trim()
-
-/** Titre exact, sinon début de titre s'il ne désigne qu'un chapitre : « M2 ». */
-function chapterNamed(chapters: Chapter[], name: string): Chapter | undefined {
-  const exact = chapters.find((c) => isSame(c.title, name))
-  if (exact) return exact
-  const close = chapters.filter((c) => fold(c.title).startsWith(fold(name).trim()))
-  return close.length === 1 ? close[0] : undefined
-}
-
 /**
  * Point de départ d'une matière, demandé à Claude. Un appareil reconnecté reçoit à nouveau les anciennes
  * demandes : un chapitre modifié depuis garde son avancement. Rend ce qu'il faut dire, null si rien n'a changé.
@@ -174,18 +172,6 @@ async function placePathway({ subject: subjectName, first, last }: RelayPathway,
   if (from === undefined || !to) return `rien, chapitre introuvable en ${subject.name} : ${from === undefined ? first : last}`
   const changed = await setPathway(subject.id, { from: from?.id ?? null, to: to.id }, toISODate(new Date()), createdAt)
   return changed > 0 ? `${subject.name}, ${from ? `tu apprends à partir de ${from.title}` : 'tout est connu'}` : null
-}
-
-/** Titre exact, dans le chapitre nommé d'abord. `loose` : à défaut, un titre abrégé qui ne désigne qu'un exercice. */
-function exerciseNamed(exercises: Exercise[], title: string, chapterId: string | undefined, loose: boolean): Exercise | undefined {
-  const own = chapterId ? exercises.filter((e) => e.chapterId === chapterId) : exercises
-  const same = own.filter((e) => isSame(e.title, title))
-  if (same.length > 0) return same.length === 1 || chapterId ? same[0] : undefined
-  if (!loose) return undefined
-  const elsewhere = exercises.filter((e) => isSame(e.title, title))
-  if (elsewhere.length === 1) return elsewhere[0]
-  const close = own.filter((e) => fold(e.title).startsWith(fold(title).trim()))
-  return close.length === 1 ? close[0] : undefined
 }
 
 /**

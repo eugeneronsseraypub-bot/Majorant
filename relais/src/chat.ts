@@ -12,6 +12,10 @@ const HISTORY = 6
 const HISTORY_DAYS = 7
 const DAY_MS = 24 * 60 * 60_000
 const KEEP_TEXT_DAYS = 30
+/** Conversation à voix haute : durée d'une attente, rythme des regards, et délai au bout duquel une écoute muette est considérée comme perdue. */
+const LISTEN_MS = 25_000
+const LOOK_MS = 1500
+const LISTENING_MS = 6000
 
 const now = () => new Date().toISOString()
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
@@ -33,7 +37,7 @@ export async function ask(body: unknown, device: string, env: Env): Promise<{ et
   const parsed = relayQuestionSchema.safeParse(body)
   if (!parsed.success) throw new HttpError(400, 'Question invalide.')
   if (!env.ROUTINE_URL || !env.ROUTINE_TOKEN) throw new HttpError(503, 'Le chat n’est pas encore activé sur ton relais.')
-  const { id, kind, thread, subject, text, photos } = parsed.data
+  const { id, kind, thread, subject, text, photos, report, voice } = parsed.data
   const known = await env.DB.prepare('SELECT appareil, reponse_seq, pris_le FROM questions WHERE id = ?')
     .bind(id)
     .first<{ appareil: string; reponse_seq: number | null; pris_le: string | null }>()
@@ -42,16 +46,32 @@ export async function ask(body: unknown, device: string, env: Env): Promise<{ et
   if (known?.pris_le && known.pris_le > ago(CLAIM_MS[kind])) return { etat: 'attente' }
   const received = await env.DB.prepare('SELECT COUNT(*) AS n FROM photos WHERE question = ? AND appareil = ?').bind(id, device).first<{ n: number }>()
   if (received!.n !== photos) throw new HttpError(409, 'Une photo n’est pas arrivée. Réessaie.')
-  await reserveWake(env)
+  const heard = await isListening(env)
+  if (!heard) await reserveWake(env)
   await env.DB.prepare(
-    `INSERT INTO questions (id, appareil, genre, fil, sujet, texte, photos, cree_le) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO questions (id, appareil, genre, fil, sujet, texte, photos, fiche, voix, cree_le) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (id) DO UPDATE SET cree_le = excluded.cree_le WHERE reponse_seq IS NULL AND questions.cree_le < ?`,
   )
     // Relancée après un jour, une question redevient visible pour Claude.
-    .bind(id, device, kind, thread, subject, text, photos, now(), ago(DAY_MS))
+    .bind(id, device, kind, thread, subject, text, photos, Number(report), Number(voice), now(), ago(DAY_MS))
     .run()
+  if (heard) {
+    // Claude écoute déjà : il la prendra dans la seconde. S'il vient de s'arrêter, on le réveille.
+    if (await isListening(env)) return { etat: 'attente' }
+    await reserveWake(env)
+  }
   await wake(env)
   return { etat: 'attente' }
+}
+
+const isListening = async (env: Env): Promise<boolean> => (await env.DB.prepare('SELECT id FROM ecoute WHERE jusqu_a > ?').bind(now()).first()) !== null
+const listenUntil = (date: string, env: Env) =>
+  env.DB.prepare('INSERT INTO ecoute (id, jusqu_a) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET jusqu_a = excluded.jusqu_a').bind(date).run()
+
+/** L'étudiant a fermé la conversation : Claude cesse d'attendre au lieu de consommer l'abonnement. */
+export async function endConversation(env: Env): Promise<object> {
+  await env.DB.prepare("INSERT INTO ecoute (id, jusqu_a, finie_le) VALUES (1, '', ?) ON CONFLICT (id) DO UPDATE SET jusqu_a = '', finie_le = excluded.finie_le").bind(now()).run()
+  return {}
 }
 
 async function reserveWake(env: Env): Promise<void> {
@@ -97,16 +117,37 @@ export async function answersAfter(after: number, device: string, env: Env): Pro
 // --- Côté Claude -----------------------------------------------------------
 
 /** Prend la plus ancienne question en attente. Le portrait puis les mots de Jarvis passent après : personne n'attend devant l'écran, et les mots s'appuient sur le portrait. Une analyse en dernier. Deux sessions simultanées n'obtiennent jamais la même. */
-export async function nextQuestion(_input: unknown, env: Env): Promise<string> {
+export async function nextQuestion({ attendre }: { attendre: boolean }, env: Env): Promise<string> {
+  const nothing = 'Aucune question en attente. Il n’y a rien à faire : termine.'
+  if (!attendre) return (await claim(env)) ?? nothing
+  const end = Date.now() + LISTEN_MS
+  while (Date.now() < end) {
+    // Fermée depuis la dernière phrase : plus personne n'écoutera la réponse.
+    const closed = await env.DB.prepare('SELECT id FROM ecoute WHERE finie_le > COALESCE((SELECT MAX(cree_le) FROM questions WHERE voix = 1), \'\')').first()
+    if (closed) return (await claim(env)) ?? 'La conversation est terminée. Il n’y a rien à faire : termine.'
+    await listenUntil(new Date(Date.now() + LISTENING_MS).toISOString(), env)
+    const found = await claim(env)
+    if (found) {
+      await listenUntil('', env)
+      return found
+    }
+    await new Promise((resolve) => setTimeout(resolve, LOOK_MS))
+  }
+  // L'écoute s'arrête avant le dernier regard : une question posée ensuite réveille Claude, aucune ne se perd.
+  await listenUntil('', env)
+  return (await claim(env)) ?? 'Personne n’a encore parlé. Rappelle cet outil avec « attendre », quatre fois de suite au plus, puis termine.'
+}
+
+async function claim(env: Env): Promise<string | null> {
   const row = await env.DB.prepare(
     `UPDATE questions SET pris_le = ? WHERE id = (
        SELECT id FROM questions WHERE reponse_seq IS NULL AND cree_le > ? AND (pris_le IS NULL OR pris_le < CASE genre WHEN 'analyse' THEN ? ELSE ? END)
        ORDER BY CASE genre WHEN 'question' THEN 0 WHEN 'portrait' THEN 1 WHEN 'mots' THEN 2 ELSE 3 END, cree_le LIMIT 1
-     ) RETURNING id, appareil, genre, fil, sujet, texte, photos, cree_le`,
+     ) RETURNING id, appareil, genre, fil, sujet, texte, photos, fiche, voix, cree_le`,
   )
     .bind(now(), ago(DAY_MS), ago(CLAIM_MS.analyse), ago(CLAIM_MS.question))
-    .first<{ id: string; appareil: string; genre: 'question' | 'analyse' | 'mots' | 'portrait'; fil: string; sujet: string; texte: string; photos: number; cree_le: string }>()
-  if (!row) return 'Aucune question en attente. Il n’y a rien à faire : termine.'
+    .first<{ id: string; appareil: string; genre: 'question' | 'analyse' | 'mots' | 'portrait'; fil: string; sujet: string; texte: string; photos: number; fiche: number; voix: number; cree_le: string }>()
+  if (!row) return null
   const { results } = await env.DB.prepare(
     `SELECT q.sujet AS sujet, q.texte AS question, r.texte AS reponse FROM questions q JOIN reponses r ON r.question = q.id
      WHERE q.appareil = ? AND q.fil = ? AND q.cree_le < ? AND q.cree_le > ? ORDER BY q.cree_le DESC LIMIT ?`,
@@ -115,6 +156,7 @@ export async function nextQuestion(_input: unknown, env: Env): Promise<string> {
     .all<{ sujet: string; question: string; reponse: string }>()
   return JSON.stringify({
     id: row.id, type: row.genre, sujet: row.sujet || null, question: row.texte, photos_a_lire: row.photos,
+    ...(row.fiche && { fiche_attendue: true }), ...(row.voix && { voix: true }),
     // Le sujet n'est répété que s'il a changé.
     echanges_precedents: results.reverse().map((e) => ({ ...(e.sujet !== row.sujet && e.sujet && { sujet: e.sujet }), question: e.question, reponse: e.reponse })),
   })
@@ -149,5 +191,6 @@ export async function purgeChat(env: Env): Promise<void> {
     env.DB.prepare('DELETE FROM questions WHERE cree_le < ?').bind(old),
     env.DB.prepare('DELETE FROM propositions WHERE cree_le < ?').bind(old),
     env.DB.prepare('DELETE FROM reveils WHERE cree_le < ?').bind(ago(DAY_MS)),
+    env.DB.prepare('DELETE FROM dictees WHERE cree_le < ?').bind(ago(DAY_MS)),
   ])
 }

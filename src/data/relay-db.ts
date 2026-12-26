@@ -4,7 +4,8 @@
  */
 import Dexie, { type Table } from 'dexie'
 import { useLiveQuery } from 'dexie-react-hooks'
-import type { CoachSettings, RelayProposal } from '../domain/relay'
+import type { CoachSettings, RelayProposal, RelayReport } from '../domain/relay'
+import type { Attempt } from '../domain/schema'
 
 export interface RelayLink {
   id: 'app'
@@ -34,6 +35,13 @@ export interface PageSource {
   page: number | null
 }
 
+/** Réponse à un exercice : ce que seul l'étudiant sait. Claude corrige et remplit le reste de la fiche. */
+export interface SentAnswer {
+  exerciseId: string
+  autonomy: Attempt['autonomy']
+  minutes: number | null
+}
+
 export interface ChatMessage {
   id: string
   author: 'moi' | 'claude'
@@ -58,6 +66,15 @@ export interface ChatMessage {
   /** Présent sur la réponse à une analyse. `added` : déjà ajouté au chapitre. */
   proposal?: RelayProposal
   added?: boolean
+  /** Question dite à voix haute, pendant une conversation. */
+  voice?: boolean
+  /** Présent quand l'étudiant envoie sa réponse depuis un exercice. */
+  answer?: SentAnswer
+  /**
+   * Fiche remplie par Claude. `attemptId` : essai enregistré, il porte l'identifiant de l'action reçue.
+   * Absent tant que l'étudiant n'a pas dit s'il avait travaillé seul.
+   */
+  report?: RelayReport & { id: string; exerciseId: string; attemptId?: string }
 }
 
 export interface ChatThread {
@@ -84,8 +101,10 @@ class RelayDatabase extends Dexie {
 
 export const relayDb = new RelayDatabase()
 
-/** `undefined` pendant la lecture, `null` si aucun relais n'est connecté. */
-export const useRelayLink = (): RelayLink | null | undefined => useLiveQuery(async () => (await relayDb.link.get('app')) ?? null, [])
+/** Dernière lecture : un écran qui s'ouvre sait tout de suite s'il est connecté, sans changer d'aspect un instant plus tard. */
+let knownLink: RelayLink | null | undefined
+/** `undefined` pendant la toute première lecture, `null` si aucun relais n'est connecté. */
+export const useRelayLink = (): RelayLink | null | undefined => useLiveQuery(async () => (knownLink = (await relayDb.link.get('app')) ?? null), [], knownLink)
 
 /** Derniers messages seulement : les photos pèsent en mémoire. Les plus anciens restent enregistrés. */
 const SHOWN_MESSAGES = 40
@@ -98,6 +117,14 @@ export const useChat = (thread: string): ChatMessage[] | undefined =>
 const SHOWN_THREADS = 30
 export const useThreads = (): ChatThread[] => useLiveQuery(() => relayDb.threads.orderBy('updatedAt').reverse().limit(SHOWN_THREADS).toArray(), []) ?? []
 export const useChatMessage = (id: string): ChatMessage | null | undefined => useLiveQuery(async () => (await relayDb.messages.get(id)) ?? null, [id])
+
+/** Dernière réponse envoyée pour cet exercice : où la relire, et si elle attend encore sa correction. */
+export const useSentAnswer = (exerciseId: string): Pick<ChatMessage, 'id' | 'thread' | 'status' | 'createdAt'> | undefined =>
+  useLiveQuery(async () => {
+    const sent = await relayDb.messages.filter((m) => m.answer?.exerciseId === exerciseId).toArray()
+    const last = sent.sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1)
+    return last && { id: last.id, thread: last.thread, status: last.status, createdAt: last.createdAt }
+  }, [exerciseId])
 
 /** Identifiant d'une réponse, déduit de sa question. Permet de les retrouver sans relire les photos. */
 export const ANSWER_PREFIX = 'reponse-'

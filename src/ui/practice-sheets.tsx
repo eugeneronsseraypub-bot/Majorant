@@ -6,23 +6,24 @@ import { pickExercise, unpickExercise } from '../data/commands'
 import { startFocus } from '../data/focus-store'
 import { useRelayLink } from '../data/relay-db'
 import { formatMinutes, formatShortDate } from '../domain/dates'
-import { attemptResultLabels, autonomyLabels, contentOrigin, errorCategoryCriteria, errorCategoryLabels, knowledgeKindLabels, skillLevelLabels, stageLabels, writingLabels } from '../domain/labels'
-import { attemptResults, autonomyLevels, errorCategories, writingLevels, type Attempt, type Exercise, type Knowledge, type Skill } from '../domain/schema'
+import { attemptResultLabels, autonomyLabels, contentOrigin, errorCategoryLabels, knowledgeKindLabels, skillLevelLabels, stageLabels, writingLabels } from '../domain/labels'
+import { attemptResults, type Attempt, type Exercise, type Knowledge, type Skill } from '../domain/schema'
 import { isRecallable, isSlow, knowledgeState, knowledgeStateLabels, skillMastery } from '../pedagogy/mastery'
-import { VERIFY_AFTER_DAYS } from '../pedagogy/error-cycle'
 import { practiceMethod } from '../pedagogy/method'
 import { isPicked, pickedReason } from '../pedagogy/picked'
-import { needsAnalysis, recordExercise, recordRecall, removeAttempt, type ExerciseReport } from '../pedagogy/practice-service'
+import { recordExercise, recordRecall, removeAttempt, type ExerciseReport } from '../pedagogy/practice-service'
 import { assessSkill } from '../pedagogy/review-service'
 import { listedToday } from '../planning/day-list'
 import { buildDayPlan } from '../planning/engine'
 import { exerciseSubject } from '../relay/chat-service'
 import { exerciseThread, threadPath } from '../relay/threads'
-import { CheckList, NumberField, SelectField, TextArea, useDraft } from './components/fields'
+import { AnswerSheet, FoldedStatement } from './answer-sheet'
+import { useDraft } from './components/fields'
 import { MathText } from './components/MathText'
 import { Figures } from './components/page-image'
 import { Button, ButtonLink, ConfirmButton, Meta, Notice, Segmented } from './components/primitives'
 import { FormSheet, Sheet } from './components/Sheet'
+import { ReportFields } from './report-fields'
 import { useWorkspace } from './workspace'
 
 /** Origine et lien vers la page du PDF. Un contenu généré est toujours signalé. */
@@ -46,6 +47,20 @@ export function SourceLine({ item }: { item: Pick<Knowledge, 'origin' | 'documen
         </Link>
       )}
     </>
+  )
+}
+
+/** La même information en une petite ligne, quand la place manque. Un contenu généré y reste signalé. */
+export function SourceNote({ item, className = '' }: { item: Pick<Knowledge, 'origin' | 'documentId' | 'page' | 'transcribed'>; className?: string }) {
+  const { ws } = useWorkspace()
+  const document = ws.documents.find((d) => d.id === item.documentId)
+  if (item.origin !== 'genere' && !document) return null
+  return (
+    <p className={`text-[13px] text-muted ${className}`}>
+      {contentOrigin(item)}
+      {/* La zone à toucher déborde du texte, sans prendre de place. */}
+      {document && <>. <Link to={`/document/${document.id}${item.page ? `?page=${item.page}` : ''}`} className="relative font-semibold text-accent before:absolute before:-inset-x-2 before:-inset-y-3">{item.page ? `Voir la page ${item.page}` : 'Voir le document'}</Link></>}
+    </p>
   )
 }
 
@@ -121,26 +136,24 @@ export function RecallBody({ item, onDone }: { item: Knowledge; onDone?: () => v
   )
 }
 
-function Choice<T extends string>({ label, values, labels, value, onChange }: { label: string; values: readonly T[]; labels: Record<T, string>; value: T | null; onChange: (value: T) => void }) {
-  return (
-    <div>
-      <p className="mb-1 text-sm font-medium text-muted">{label}</p>
-      <Segmented label={label} value={value} options={values.map((v) => ({ value: v, label: labels[v] }))} onChange={onChange} />
-    </div>
-  )
-}
-
-export function ExerciseSheet({ exercise, minutes = null, onEdit, onSaved, onClose }: {
+export function ExerciseSheet({ exercise, minutes = null, onEdit, onSaved, onSent, onClose }: {
   exercise: Exercise
   /** Durée mesurée par le minuteur, à confirmer. */
   minutes?: number | null
   onEdit?: () => void
   onSaved?: () => void
+  /** Réponse envoyée à Claude : reçoit l'adresse de la discussion. */
+  onSent?: (path: string) => void
   onClose: () => void
 }) {
   const { ws, today, chapter } = useWorkspace()
   const [showSolution, setShowSolution] = useState(false)
-  const connected = Boolean(useRelayLink())
+  const [answering, setAnswering] = useState(false)
+  const link = useRelayLink()
+  const connected = Boolean(link)
+  const [filling, setManual] = useState(false)
+  /** Sans relais, personne d'autre ne peut remplir la fiche. Indéfini : pas encore lu. */
+  const manual = filling || link === null
   const navigate = useNavigate()
   // Aucun résultat présélectionné : il faut se prononcer.
   const { draft, set } = useDraft<ExerciseReport>({ result: null, autonomy: null, writing: null, minutes, cause: null, mistake: '', correction: '', errorSkillIds: exercise.skillIds })
@@ -152,8 +165,9 @@ export function ExerciseSheet({ exercise, minutes = null, onEdit, onSaved, onClo
     await recordExercise(exercise, owner, draft, today)
     onSaved?.()
   }
+  if (answering) return <AnswerSheet exercise={exercise} minutes={minutes} onSent={onSent} onClose={onClose} />
   return (
-    <FormSheet title="Exercice" onClose={onClose} onSubmit={save} closeLabel={draft.result ? 'Annuler' : 'Fermer'}>
+    <FormSheet title="Exercice" onClose={onClose} onSubmit={save} submitLabel={manual ? undefined : null} closeLabel={draft.result ? 'Annuler' : 'Fermer'}>
       <div>
         <h3 className="text-xl font-bold break-words">{exercise.title}</h3>
         <Meta items={[stageLabels[exercise.stage], exercise.targetMinutes && `${formatMinutes(exercise.targetMinutes)} visées`, contentOrigin(exercise)]} />
@@ -169,14 +183,25 @@ export function ExerciseSheet({ exercise, minutes = null, onEdit, onSaved, onClo
       ) : (
         <Notice>Cet exercice n’est relié à aucune compétence : son résultat ne prouvera rien.</Notice>
       )}
-      {exercise.statement && <MathText text={exercise.statement} className="rounded-xl bg-bg px-3 py-2.5 text-[15px]" />}
-      <Figures item={exercise} />
-      <SourceLine item={exercise} />
-      {connected && <Button className="w-full" onClick={() => {
-        // La discussion peut être l'écran du dessous : la feuille se referme d'elle-même.
-        onClose()
-        navigate(threadPath(exerciseThread(exercise, chapter(exercise.chapterId)?.status === 'connu')), { state: { subject: exerciseSubject(exercise) } })
-      }}>Montrer ma réponse à Claude</Button>}
+      {onSaved ? <FoldedStatement exercise={exercise} /> : (
+        <>
+          {exercise.statement && <MathText text={exercise.statement} className="rounded-xl bg-bg px-3 py-2.5 text-[15px]" />}
+          <Figures item={exercise} />
+          <SourceLine item={exercise} />
+        </>
+      )}
+      {connected && (
+        <div>
+          <Button variant={onSaved ? 'primary' : 'secondary'} className="w-full" onClick={() => setAnswering(true)}>Envoyer ma réponse</Button>
+          <p className="mt-1.5 text-sm text-muted">Claude la corrige et remplit la fiche à ta place.</p>
+          <Button className="mt-3 w-full" onClick={() => {
+            const path = threadPath(exerciseThread(exercise, chapter(exercise.chapterId)?.status === 'connu'))
+            // La discussion peut être l'écran du dessous : la feuille se referme d'elle-même.
+            onClose()
+            navigate(path, { state: { subject: exerciseSubject(exercise) } })
+          }}>Poser une question</Button>
+        </div>
+      )}
       {exercise.solution &&
         (showSolution ? (
           <MathText text={exercise.solution} className="rounded-xl bg-accent-soft px-3 py-2.5 text-[15px]" />
@@ -184,32 +209,7 @@ export function ExerciseSheet({ exercise, minutes = null, onEdit, onSaved, onClo
           <Button className="w-full" onClick={() => setShowSolution(true)}>Voir le corrigé</Button>
         ))}
 
-      <Choice label="Résultat" values={attemptResults} labels={attemptResultLabels} value={draft.result} onChange={set('result')} />
-      <Choice label="Autonomie" values={autonomyLevels} labels={autonomyLabels} value={draft.autonomy} onChange={set('autonomy')} />
-      <Choice label="Rédaction, si elle a été relue" values={writingLevels} labels={writingLabels} value={draft.writing} onChange={(v) => set('writing')(v === draft.writing ? null : v)} />
-      <NumberField label="Durée réelle (min)" value={draft.minutes} onChange={set('minutes')} />
-      {needsAnalysis(draft) && (
-        <fieldset className="space-y-4 border-t border-line pt-4">
-          <legend className="sr-only">Analyse de l’erreur</legend>
-          <div>
-            <SelectField
-              label="Cause principale"
-              value={draft.cause ?? ''}
-              labels={{ '': 'À choisir', ...errorCategoryLabels }}
-              onChange={(cause) => set('cause')(cause === '' ? null : cause)}
-            />
-            {draft.cause ? <p className="mt-1 text-sm text-muted">{errorCategoryCriteria[draft.cause]}</p> : <CauseHelp onChoose={set('cause')} />}
-          </div>
-          {skills.length > 1 && <CheckList legend="Compétences en cause" options={skills} value={draft.errorSkillIds ?? []} onChange={set('errorSkillIds')} />}
-          <TextArea label="Ce qui n’a pas marché" value={draft.mistake} onChange={set('mistake')} />
-          <TextArea label="Ce qu’il fallait faire" value={draft.correction} onChange={set('correction')} hint={
-              skills.length > 0
-                ? `Noté dans le carnet. L’erreur sera corrigée après deux exercices différents réussis seul, à ${VERIFY_AFTER_DAYS} jours d’écart.`
-                : 'Noté dans le carnet d’erreurs, à revoir demain.'
-            }
-          />
-        </fieldset>
-      )}
+      {manual ? <ReportFields draft={draft} set={set} skills={skills} /> : <Button variant="ghost" className="w-full" onClick={() => setManual(true)}>Remplir la fiche moi-même</Button>}
       {history.length > 0 && <AttemptHistory attempts={history} />}
       {onEdit && <Button variant="ghost" className="w-full" onClick={onEdit}>Modifier l’exercice</Button>}
     </FormSheet>
@@ -238,25 +238,6 @@ function ExerciseActions({ exercise, onClose }: { exercise: Exercise; onClose: (
       </div>
       {(picked || planned) && <p className="mt-1.5 text-sm text-muted" role="status">{picked ? `Dans ta liste. ${pickedReason(exercise)}.` : 'Déjà prévu dans ta liste d’aujourd’hui.'}</p>}
     </div>
-  )
-}
-
-/** Choisir la cause par son critère plutôt que par son nom. */
-function CauseHelp({ onChoose }: { onChoose: (cause: Attempt['cause']) => void }) {
-  return (
-    <details>
-      <summary className="flex min-h-11 items-center text-[15px] font-medium text-accent">Comment trancher ?</summary>
-      <ul className="divide-y divide-line rounded-xl bg-bg px-3">
-        {errorCategories.map((category) => (
-          <li key={category}>
-            <button type="button" onClick={() => onChoose(category)} className="min-h-11 w-full py-2.5 text-left text-[15px] leading-snug">
-              {errorCategoryCriteria[category]}
-              <span className="block text-sm text-muted">{errorCategoryLabels[category]}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </details>
   )
 }
 

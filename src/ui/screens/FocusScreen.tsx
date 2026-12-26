@@ -10,7 +10,6 @@ import { noteSignal } from '../../data/signals'
 import { useVoiceState } from '../../data/voice-store'
 import { useRelayLink } from '../../data/relay-db'
 import { bindPunctuation, formatMinutes, isLate } from '../../domain/dates'
-import type { Exercise } from '../../domain/schema'
 import { moodOf } from '../../planning/cheer'
 import { effortOn } from '../../planning/drive'
 import { buildDayPlan } from '../../planning/engine'
@@ -19,15 +18,15 @@ import { LAUNCH_MS, launchLine } from '../../planning/launch'
 import { quitWord } from '../../planning/word'
 import { exerciseThread, threadPath } from '../../relay/threads'
 import { Mascot } from '../components/Mascot'
-import { MathText } from '../components/MathText'
-import { Figures } from '../components/page-image'
 import { bigButton, Button, ButtonLink, ConfirmButton, Meta, Notice } from '../components/primitives'
 import { Ring } from '../components/progress-charts'
 import { Scene } from '../components/Scene'
 import { Speech } from '../components/Speech'
 import { useMascot } from '../jarvis'
 import { startLabel, useMission } from '../mission'
-import { ExerciseSheet, SourceLine } from '../practice-sheets'
+import { useScreenAwake } from '../awake'
+import { ExerciseSheet, SourceNote } from '../practice-sheets'
+import { hasStatement, StatementFrame } from '../statement'
 import { useWorkspace } from '../workspace'
 
 export function FocusScreen() {
@@ -89,32 +88,6 @@ function useQuit(elapsed: number, leave: () => void) {
   return { said, ask, stay, demanding: objection !== null }
 }
 
-/** Garde l'écran allumé pendant le travail, là où le téléphone le permet. Renvoie si l'accord a été donné. */
-function useScreenAwake(active: boolean) {
-  const granted = useRef(false)
-  useEffect(() => {
-    if (!active || !('wakeLock' in navigator)) return
-    let lock: WakeLockSentinel | null = null
-    let stopped = false
-    const ask = () => {
-      if (document.visibilityState !== 'visible') return
-      navigator.wakeLock.request('screen').then((sentinel) => {
-        granted.current = true
-        if (stopped) void sentinel.release()
-        else lock = sentinel
-      }, () => undefined)
-    }
-    ask()
-    document.addEventListener('visibilitychange', ask)
-    return () => {
-      stopped = true
-      document.removeEventListener('visibilitychange', ask)
-      void lock?.release().catch(() => undefined)
-    }
-  }, [active])
-  return granted
-}
-
 /**
  * Les cinq premières minutes : un compte à rebours, un seul geste à faire, pas de bouton pause.
  * Quitter Majorant arrête le compte ; revenir le relance. Si l'iPhone n'a pas accepté de garder
@@ -164,34 +137,49 @@ function Launch({ timer, onLeave }: { timer: FocusTimer; onLeave: (to: string) =
   const week = reached ? launchesThisWeek(today) : 0
   const quit = useQuit(elapsed, () => onLeave('/'))
   const goOn = () => (continues ? endLaunch() : onLeave(timer.back))
+  const compact = exercise !== undefined && hasStatement(exercise)
+  const share = Math.min(1, elapsed / LAUNCH_MS)
+  const clock = (
+    <p role="timer" aria-label={reached ? 'Cinq minutes faites' : `Temps restant : ${clockOf(LAUNCH_MS - elapsed)}`} className="text-[52px] leading-none font-semibold tracking-[-0.03em] tabular-nums">
+      {reached ? '5:00' : clockOf(Math.ceil((LAUNCH_MS - elapsed) / 1000) * 1000)}
+    </p>
+  )
+  const heading = reached ? (prefs.demand > 1 ? 'C’est lancé. On continue.' : 'C’est lancé. On continue ?') : timer.first
   return (
-    <Dusk kind="crepuscule">
+    <Dusk kind="crepuscule" fit={compact}>
+      {compact ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <p className="mt-1 line-clamp-2 text-[15px] leading-snug break-words">{bindPunctuation(timer.title)}</p>
+          <div className="mt-3 flex shrink-0 items-center justify-between gap-4">
+            {clock}
+            <Ring value={share} size={56} stroke={6} tone="soir" />
+          </div>
+          <h1 className="mt-2 text-[18px] leading-snug font-semibold">{heading}{reached && week > 1 && <span className="font-normal"> {week} départs cette semaine.</span>}</h1>
+          <StatementFrame exercise={exercise} clock={reached ? '5:00' : clockOf(LAUNCH_MS - elapsed)} />
+        </div>
+      ) : (
       <div className="flex flex-1 flex-col items-center justify-center py-3 text-center">
         <p className="max-w-md text-[15px] leading-snug text-balance break-words">{bindPunctuation(timer.title)}</p>
         <div className="mt-5">
-          <Ring value={Math.min(1, elapsed / LAUNCH_MS)} size={196} stroke={10} tone="soir">
-            <p role="timer" aria-label={reached ? 'Cinq minutes faites' : `Temps restant : ${clockOf(LAUNCH_MS - elapsed)}`} className="text-[52px] leading-none font-semibold tracking-[-0.03em] tabular-nums">
-              {reached ? '5:00' : clockOf(Math.ceil((LAUNCH_MS - elapsed) / 1000) * 1000)}
-            </p>
-          </Ring>
+          <Ring value={share} size={196} stroke={10} tone="soir">{clock}</Ring>
         </div>
-        <h1 className="mt-5 max-w-md text-[23px] leading-tight font-semibold tracking-[-0.015em] text-balance">{reached ? (prefs.demand > 1 ? 'C’est lancé. On continue.' : 'C’est lancé. On continue ?') : timer.first}</h1>
+        <h1 className="mt-5 max-w-md text-[23px] leading-tight font-semibold tracking-[-0.015em] text-balance">{heading}</h1>
         {reached && week > 1 && <p className="mt-2 text-[16px]">{week} départs menés au bout cette semaine.</p>}
         {!reached && timer.points && timer.points.length > 0 && (
           <ul className="mt-3 w-full list-disc space-y-1.5 rounded-2xl bg-surface py-3 pr-4 pl-8 text-left text-[16px] leading-snug marker:text-accent">
             {timer.points.map((point) => <li key={point}>{point}</li>)}
           </ul>
         )}
-        {exercise && <Statement exercise={exercise} />}
+        {exercise && <SourceNote item={exercise} className="mt-4" />}
       </div>
-      <div className="mb-3 flex items-end gap-3">
-        <Mascot mood={quit.said ? 'decu' : reached ? 'fete' : 'determine'} posture={reached ? 'debout' : 'lecture'} size={124} big={reached && !quit.said && prefs.intensity > 1} animate={prefs.animations} />
-        {prefs.frequency !== 'silencieux' && <Speech className="mb-7 min-w-0 flex-1"><p aria-live="polite">{bindPunctuation(quit.said ?? line)}</p></Speech>}
-      </div>
+      )}
+      <Aside compact={compact} mascot={<Mascot mood={quit.said ? 'decu' : reached ? 'fete' : 'determine'} posture={reached ? 'debout' : 'lecture'} size={compact ? SMALL : 124} big={!compact && reached && !quit.said && prefs.intensity > 1} animate={prefs.animations} />}>
+        {prefs.frequency !== 'silencieux' && bindPunctuation(quit.said ?? line)}
+      </Aside>
       {reached ? (
-        <div className="space-y-2">
-          <Button variant="primary" className={bigButton} onClick={() => { quit.stay(); goOn() }}>{quit.said ? 'Je reste' : timer.points && timer.points.length > 0 && !continues ? 'Comparer et continuer' : 'Je continue'}</Button>
-          <Button className="w-full" onClick={quit.ask}>{quit.said ? 'Arrêter quand même' : 'Je m’arrête là'}</Button>
+        <div className={compact ? 'flex flex-row-reverse gap-2' : 'space-y-2'}>
+          <Button variant="primary" className={compact ? 'min-h-12 flex-1 text-[17px]' : bigButton} onClick={() => { quit.stay(); goOn() }}>{quit.said ? 'Je reste' : timer.points && timer.points.length > 0 && !continues ? 'Comparer et continuer' : 'Je continue'}</Button>
+          <Button className={compact ? 'min-h-12 flex-1 px-3' : 'w-full'} onClick={quit.ask}>{quit.said ? 'Arrêter quand même' : 'Je m’arrête là'}</Button>
         </div>
       ) : (
         <ConfirmButton quiet className="w-full" label="Arrêter" confirmLabel={`Plus que ${clockOf(LAUNCH_MS - elapsed)}. Arrêter quand même ?`} onConfirm={() => {
@@ -237,13 +225,31 @@ function Running({ timer, onDone, onLeave }: { timer: FocusTimer; onDone: (done:
   /** Juste avant le moment où il lâche d'habitude, Jarvis passe devant. */
   const warning = useMemo(() => beforeStop(ws, today, minute), [ws, today, minute])
   const line = quit.said ?? (running && quit.demanding && prefs.frequency !== 'silencieux' ? warning : null)
+  /** Avec un énoncé, il est l'essentiel : tout le reste se réduit pour qu'il tienne à l'écran. */
+  const compact = exercise !== undefined && hasStatement(exercise)
+  const long = elapsed >= 3_600_000
+  const clock = (
+    <p role="timer" aria-label={`Temps écoulé : ${clockOf(elapsed)}`} className={`leading-none font-semibold tracking-[-0.03em] tabular-nums ${compact ? 'text-[48px]' : long ? 'mt-4 text-[60px]' : 'mt-4 text-[76px]'}`}>
+      {clockOf(elapsed)}
+    </p>
+  )
+  const aim = !running ? 'En pause' : target === null ? 'Sans durée visée' : over ? `${formatMinutes(timer.minutes!)} visées, dépassées. Termine ta ligne.` : `sur ${formatMinutes(timer.minutes!)}`
+  const icon = compact ? 24 : 34
+  const pause = (
+    <Ring value={target === null ? 0 : elapsed / target} size={compact ? 72 : 116} stroke={compact ? 5 : 6} tone="soir">
+      <button type="button" aria-label={running ? 'Pause' : 'Continuer'} onClick={() => (running ? pauseFocus() : resumeFocus())} className={`grid place-items-center rounded-full bg-white text-[#a83a13] active:opacity-80 ${compact ? 'size-[52px]' : 'size-[84px]'}`}>
+        {running ? <Pause size={icon} fill="currentColor" strokeWidth={0} aria-hidden /> : <Play size={icon} fill="currentColor" strokeWidth={0} aria-hidden className="ml-1" />}
+      </button>
+    </Ring>
+  )
 
   return (
-    <Dusk kind="crepuscule">
-      <div className="flex items-center justify-between">
+    <Dusk kind="crepuscule" fit={compact}>
+      <div className="flex shrink-0 items-center justify-between gap-1">
         <Link to={timer.back} aria-label="Réduire, le minuteur continue" className="-ml-2 grid size-11 place-items-center">
           <ChevronDown size={26} aria-hidden />
         </Link>
+        {compact && <h1 className="line-clamp-3 min-w-0 flex-1 text-center text-[16px] leading-tight font-semibold text-balance break-words">{bindPunctuation(timer.title)}</h1>}
         {connected && (
           <Link to={threadPath(exercise ? exerciseThread(exercise, ws.chapters.some((c) => c.id === exercise.chapterId && c.status === 'connu')) : `tache:${id}`)} aria-label="Je bloque : demander à Claude" className="-mr-2 grid size-11 place-items-center">
             <MessageCircle size={22} aria-hidden />
@@ -251,40 +257,43 @@ function Running({ timer, onDone, onLeave }: { timer: FocusTimer; onDone: (done:
         )}
       </div>
 
-      <div className="flex flex-1 flex-col items-center justify-center py-3 text-center">
-        <h1 className={`max-w-md font-semibold tracking-[-0.01em] text-balance break-words ${timer.title.length > 60 ? 'text-[17px] leading-snug' : 'text-[20px] leading-tight'}`}>{bindPunctuation(timer.title)}</h1>
-        <p role="timer" aria-label={`Temps écoulé : ${clockOf(elapsed)}`} className={`mt-4 leading-none font-semibold tracking-[-0.03em] tabular-nums ${elapsed >= 3_600_000 ? 'text-[60px]' : 'text-[76px]'}`}>
-          {clockOf(elapsed)}
-        </p>
-        <p className="mt-2.5 text-[16px]">
-          {!running ? 'En pause' : target === null ? 'Sans durée visée' : over ? `${formatMinutes(timer.minutes!)} visées, dépassées. Termine ta ligne.` : `sur ${formatMinutes(timer.minutes!)}`}
-        </p>
-        <div className="mt-6">
-          <Ring value={target === null ? 0 : elapsed / target} size={116} stroke={6} tone="soir">
-            <button type="button" aria-label={running ? 'Pause' : 'Continuer'} onClick={() => (running ? pauseFocus() : resumeFocus())} className="grid size-[84px] place-items-center rounded-full bg-white text-[#a83a13] active:opacity-80">
-              {running ? <Pause size={34} fill="currentColor" strokeWidth={0} aria-hidden /> : <Play size={34} fill="currentColor" strokeWidth={0} aria-hidden className="ml-1" />}
-            </button>
-          </Ring>
+      {compact ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="mt-2 flex shrink-0 items-center justify-between gap-4">
+            <div className="min-w-0">
+              {clock}
+              <p className="mt-1.5 text-[15px] leading-snug">{aim}</p>
+            </div>
+            {pause}
+          </div>
+          <StatementFrame exercise={exercise} clock={clockOf(elapsed)} />
         </div>
-        {exercise && <Statement exercise={exercise} />}
-      </div>
+      ) : (
+        <div className="flex flex-1 flex-col items-center justify-center py-3 text-center">
+          <h1 className={`max-w-md font-semibold tracking-[-0.01em] text-balance break-words ${timer.title.length > 60 ? 'text-[17px] leading-snug' : 'text-[20px] leading-tight'}`}>{bindPunctuation(timer.title)}</h1>
+          {clock}
+          <p className="mt-2.5 text-[16px]">{aim}</p>
+          <div className="mt-6">{pause}</div>
+          {exercise && <SourceNote item={exercise} className="mt-5" />}
+        </div>
+      )}
 
-      <div className="mb-3 flex items-end gap-3">
-        <Mascot mood={quit.said ? 'decu' : running ? 'concentre' : 'neutre'} posture="lecture" size={132} animate={prefs.animations} />
-        {(line ?? timer.method) && <Speech className="mb-8 min-w-0 flex-1"><p aria-live="polite">{line ? bindPunctuation(line) : timer.method}</p></Speech>}
-      </div>
+      <Aside compact={compact} mascot={<Mascot mood={quit.said ? 'decu' : running ? 'concentre' : 'neutre'} posture="lecture" size={compact ? SMALL : 132} animate={prefs.animations} />}>
+        {line ? bindPunctuation(line) : timer.method}
+      </Aside>
       {forgotten && <div className="mb-3"><Notice>Ce minuteur tourne depuis plus de trois heures : sa durée ne sera pas notée.</Notice></div>}
-      <div className="flex gap-2">
-        <Button className={`min-h-14 flex-1 ${quit.said ? 'text-[15px]' : 'text-[17px]'}`} onClick={quit.ask}>{quit.said ? 'Arrêter quand même' : 'Arrêter'}</Button>
+      <div className={`flex shrink-0 gap-2 ${compact ? '*:min-h-12' : '*:min-h-14'}`}>
+        <Button className={`flex-1 ${quit.said ? 'text-[15px]' : 'text-[17px]'}`} onClick={quit.ask}>{quit.said ? 'Arrêter quand même' : 'Arrêter'}</Button>
         {quit.said
-          ? <Button variant="primary" className="min-h-14 flex-1 text-[17px]" onClick={() => { resumeFocus(); quit.stay() }}>Je reste</Button>
-          : <Button variant="primary" className="min-h-14 flex-[2] text-[17px]" onClick={finish}>{exercise ? 'J’ai fini' : 'Terminer'}</Button>}
+          ? <Button variant="primary" className="flex-1 text-[17px]" onClick={() => { resumeFocus(); quit.stay() }}>Je reste</Button>
+          : <Button variant="primary" className="flex-[2] text-[17px]" onClick={finish}>{exercise ? 'J’ai fini' : 'Terminer'}</Button>}
       </div>
       {reporting && exercise && (
         <ExerciseSheet
           exercise={exercise}
           minutes={workedMinutes(timer, now)}
           onSaved={stop}
+          onSent={onLeave}
           onClose={() => setReporting(false)}
         />
       )}
@@ -292,24 +301,26 @@ function Running({ timer, onDone, onLeave }: { timer: FocusTimer; onDone: (done:
   )
 }
 
-/** Plein écran nocturne, dans les deux thèmes. */
-export function Dusk({ kind, children }: { kind: 'crepuscule' | 'nuit'; children: ReactNode }) {
+/** Jarvis à côté d'un énoncé : présent, sans prendre la place du travail. */
+const SMALL = 56
+
+/** Jarvis et sa bulle, sous le chrono. */
+function Aside({ compact, mascot, children }: { compact: boolean; mascot: ReactNode; children: ReactNode }) {
   return (
-    <main className="nuit relative isolate flex w-full flex-1 flex-col">
-      <div className="scene-band absolute inset-0 -z-10 overflow-hidden"><Scene kind={kind} tall /></div>
-      <div className="mx-auto flex w-full max-w-xl flex-1 flex-col px-5 pt-[calc(var(--safe-top)+0.75rem)] pb-[calc(env(safe-area-inset-bottom)+1.25rem)]">{children}</div>
-    </main>
+    <div className={`flex shrink-0 gap-3 ${compact ? 'my-2.5 items-center' : 'mb-3 items-end'}`}>
+      {mascot}
+      {children && <Speech className={`min-w-0 flex-1 ${compact ? '[&_p]:text-[14px]' : 'mb-7'}`}><p aria-live="polite">{children}</p></Speech>}
+    </div>
   )
 }
 
-function Statement({ exercise }: { exercise: Exercise }) {
-  if (!exercise.statement && !exercise.documentId) return null
+/** Plein écran nocturne, dans les deux thèmes. `fit` : ne dépasse jamais l'écran, l'énoncé prend la place qui reste. */
+export function Dusk({ kind, fit = false, children }: { kind: 'crepuscule' | 'nuit'; fit?: boolean; children: ReactNode }) {
   return (
-    <div className="mt-5 w-full space-y-2 text-left">
-      {exercise.statement && <MathText text={exercise.statement} className="rounded-2xl bg-surface px-4 py-3 text-[16px]" />}
-      <Figures item={exercise} />
-      <SourceLine item={exercise} />
-    </div>
+    <main className={`nuit relative isolate flex w-full flex-1 flex-col ${fit ? 'min-h-0' : ''}`}>
+      <div className="scene-band absolute inset-0 -z-10 overflow-hidden"><Scene kind={kind} tall /></div>
+      <div className={`mx-auto flex w-full max-w-xl flex-1 flex-col px-5 pt-[calc(var(--safe-top)+0.75rem)] pb-[calc(env(safe-area-inset-bottom)+1.25rem)] ${fit ? 'min-h-0' : ''}`}>{children}</div>
+    </main>
   )
 }
 

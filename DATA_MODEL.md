@@ -17,11 +17,11 @@ Les dates civiles sont au format `AAAA-MM-JJ` et les heures au format `HH:MM`, e
 | `skills` | `chapterId`, `label`, `level` (auto-évaluation de 0 à 4, sans valeur de preuve), `assessedAt`, `knowledgeIds` (cours nécessaire ; vide = celui du chapitre) |
 | `knowledge` | `chapterId`, `kind`, `title`, `content`, `origin`, `documentId`, `page`, `transcribed`, `figures` |
 | `exercises` | `chapterId`, `title`, `stage`, `skillIds`, `statement`, `solution`, `targetMinutes`, `origin`, `documentId`, `page`, `transcribed`, `figures`, `picked` (mis dans la liste à faire, facultatif : `at`, `by` `etudiant` ou `claude`, `question` du chat, `removed`) |
-| `attempts` | `chapterId`, `targetType` (`connaissance`, `exercice`), `targetId`, `label`, `skillIds`, `stage`, `result`, `autonomy`, `writing`, `minutes`, `targetMinutes`, `cause`, `errorId`, `date` |
+| `attempts` | `chapterId`, `targetType` (`connaissance`, `exercice`), `targetId`, `label`, `skillIds`, `stage`, `result`, `autonomy`, `writing`, `minutes`, `targetMinutes`, `cause`, `errorId`, `date`, `origin` (`genere` si Claude a rempli la fiche, sinon absent) |
 | `tasks` | `title`, `kind`, `status`, `priority`, `estimatedMinutes`, `spentMinutes` (minuteur, facultatif), `dueDate`, `plannedFor`, `completedAt`, `subjectId`, `chapterId`, `deadlineId`, `notes` |
 | `deadlines` | `title`, `kind`, `date`, `time`, `subjectId`, `chapterIds`, `knowledgeIds` (questions de cours d'une khôlle, facultatif), `notes` |
 | `slots` | `title`, `kind`, `weekday` (1 lundi à 7 dimanche), `start`, `end`, `week`, `subjectId`, `location` |
-| `errors` | `subjectId`, `chapterId`, `category`, `skillIds` (compétences en cause), `stage` (niveau de l'exercice raté, vide = application directe), `source`, `description`, `correction`, `reviewStage`, `nextReviewOn` (vide si corrigée) |
+| `errors` | `subjectId`, `chapterId`, `category`, `skillIds` (compétences en cause), `stage` (niveau de l'exercice raté, vide = application directe), `source`, `description`, `correction`, `reviewStage`, `nextReviewOn` (vide si corrigée), `origin` (`genere` si Claude l'a rédigée, sinon absent) |
 | `documents` | `name`, `kind`, `subjectId`, `chapterIds`, `origin` (vide = à préciser), `sha256` (vide tant qu'elle n'est pas calculée), `size`, `pageCount`, `lastPage` |
 | `documentFiles` | `id` (celui du document), `data` |
 | `documentPages` | clé `documentId` + `page`, `status`, `text`, `version` (de l'extracteur) |
@@ -109,6 +109,7 @@ Après une restauration sans PDF, les renvois vers les documents absents sont co
 | 9 | Ajout de la table `signals`, vide, et facultatif de `portrait`, `refused`, `path` et `facts[].question` dans `settings.about`. Rien n'est converti, aucune valeur existante n'est modifiée. |
 | 10 | `status` accepte `connu` dans `chapters`. Rien n'est converti, aucune valeur existante n'est modifiée. |
 | 11 | Ajout facultatif de `picked` dans `exercises` et de `focus` dans `settings`. Rien n'est converti, aucune valeur existante n'est modifiée. |
+| 12 | Ajout facultatif de `origin` (`genere`) dans `attempts` et `errors` : essai noté et erreur rédigée par Claude. Rien n'est converti, aucune valeur existante n'est modifiée. |
 
 ## Faire évoluer le schéma
 

@@ -9,15 +9,16 @@ import { db } from './db'
 import { createId } from './id'
 
 export interface Repository<T extends Entity> {
-  create(input: NewEntity<T>): Promise<T>
+  /** `id` : identifiant déjà connu, pour ce qui peut arriver deux fois. */
+  create(input: NewEntity<T>, id?: string): Promise<T>
   update(id: string, patch: Partial<NewEntity<T>>): Promise<void>
 }
 
 function createRepository<T extends Entity>(table: Table<T, string>): Repository<T> {
   return {
-    async create(input) {
+    async create(input, id = createId()) {
       const now = new Date().toISOString()
-      const record = { ...input, id: createId(), createdAt: now, updatedAt: now } as unknown as T
+      const record = { ...input, id, createdAt: now, updatedAt: now } as unknown as T
       await table.add(record)
       return record
     },

@@ -178,6 +178,8 @@ export const attemptSchema = entity.extend({
   cause: z.enum(errorCategories).nullable(),
   errorId: reference,
   date: isoDate,
+  /** Corrigé et noté par Claude, d'après la réponse envoyée. Absent : noté par l'étudiant. */
+  origin: z.literal('genere').optional(),
 })
 
 export const errorSchema = entity.extend({
@@ -194,6 +196,8 @@ export const errorSchema = entity.extend({
   reviewStage: z.number().int().min(0),
   /** null = erreur considérée comme corrigée. */
   nextReviewOn: isoDate.nullable(),
+  /** Rédigée par Claude en corrigeant une réponse. Absent : notée par l'étudiant. */
+  origin: z.literal('genere').optional(),
 })
 
 export const documentSchema = entity.extend({

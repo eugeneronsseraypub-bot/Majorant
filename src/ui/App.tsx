@@ -93,7 +93,7 @@ function Shell() {
   // Rien autour de la mission en cours : ni onglets, ni menu.
   const focused = pathname === '/focus' || pathname === '/depart'
   return (
-    <div className={focused ? 'flex min-h-dvh flex-col' : 'min-h-dvh md:pl-56'}>
+    <div className={focused ? 'flex h-dvh flex-col' : 'min-h-dvh md:pl-56'}>
       <div className="status-bar" aria-hidden />
       {!focused && <Navigation />}
       <DemoBanner />

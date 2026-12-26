@@ -7,6 +7,7 @@ import type { ErrorEntry } from '../domain/schema'
 import { errorCycle, type ErrorCycle } from '../pedagogy/error-cycle'
 import { reviewError } from '../pedagogy/review-service'
 import { OutcomeButtons } from './components/items'
+import { MathText } from './components/MathText'
 import { Button, Meta } from './components/primitives'
 import { ErrorForm } from './forms'
 import { describe, PracticePanels, type PracticePanel } from './practice-panels'
@@ -65,10 +66,10 @@ function Entry({ cycle, onEdit, onOpen }: { cycle: ErrorCycle; onEdit: () => voi
   const missing = next?.type === 'a_ajouter'
   return (
     <li className="rounded-2xl bg-surface p-4">
-      <p className="whitespace-pre-wrap break-words">{error.description}</p>
+      <MathText text={error.description} />
       <Meta
         subject={subject(error.subjectId)}
-        items={[chapter(error.chapterId)?.title, errorCategoryLabels[error.category], error.source, (!linked || !open) && !(due && !linked) && errorStatus(cycle, today)]}
+        items={[chapter(error.chapterId)?.title, errorCategoryLabels[error.category], error.source, error.origin && 'Rempli par Claude', (!linked || !open) && !(due && !linked) && errorStatus(cycle, today)]}
       />
       {occurrence > 1 && <p className="mt-1 text-sm font-medium text-danger">{occurrence}e erreur de ce type sur cette compétence</p>}
       {linked && open && (
@@ -81,9 +82,7 @@ function Entry({ cycle, onEdit, onOpen }: { cycle: ErrorCycle; onEdit: () => voi
         </>
       )}
       {revealed && (
-        <div className="mt-3 rounded-xl bg-accent-soft px-3 py-2.5 text-[15px] whitespace-pre-wrap break-words">
-          {error.correction || 'Aucune correction notée. Complète-la dès que tu l’as comprise.'}
-        </div>
+        <MathText text={error.correction || 'Aucune correction notée. Complète-la dès que tu l’as comprise.'} className="mt-3 rounded-xl bg-accent-soft px-3 py-2.5 text-[15px]" />
       )}
       <div className="mt-3 space-y-2">
         {activity && (

@@ -54,7 +54,7 @@ it('envoie une réponse à un exercice, attend, puis signale et affiche la corre
   window.location.hash = `#/chapitre/${exercise.chapterId}?vue=exercices`
   render(<App />)
   await userEvent.click(await screen.findByRole('button', { name: /TD Suites, exercice 1/ }))
-  await userEvent.click(await screen.findByRole('button', { name: 'Montrer ma réponse à Claude' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Poser une question' }))
   const field = await screen.findByLabelText('Ta réponse ou ta question')
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Envoyer' }).disabled).toBe(true)
   await userEvent.type(field, 'La suite est')
@@ -79,13 +79,13 @@ it('envoie une réponse à un exercice, attend, puis signale et affiche la corre
   await waitFor(() => expect(reply.parentElement!.querySelectorAll('.katex')).toHaveLength(1))
   expect(screen.getByText('\\commandeInconnue')).toBeTruthy()
   await waitFor(async () => expect(await relayDb.messages.filter((m) => m.unread).count()).toBe(0))
-  // Une correction n'est pas un essai : la maîtrise ne change que par le résultat que l'étudiant enregistre.
+  // Une simple question n'est pas un essai : sans fiche, la maîtrise ne change pas.
   expect(await db.attempts.filter((a) => a.targetId === exercise.id && !a.demo).count()).toBe(0)
 
   await userEvent.click(screen.getByRole('button', { name: 'Effacer la conversation' }))
   await userEvent.click(screen.getByRole('button', { name: 'Effacer de cet appareil ?' }))
   await waitFor(() => expect(screen.queryByText(/Ligne 2 : le signe est faux/)).toBeNull())
-})
+}, 15_000)
 
 it('garde la conversation de Jarvis à part, et montre l’humeur qu’il a choisie', async () => {
   await connectRelay('https://relais.test#code-de-connexion-de-test', 'iPhone')

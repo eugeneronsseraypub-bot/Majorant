@@ -1,0 +1,191 @@
+// @vitest-environment jsdom
+/** Écrans : envoyer sa réponse, fiche remplie par Claude, dictée, conversation, chrono d'un exercice. Micro et voix sont simulés. */
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { deleteAllData } from '../src/backup/backup-service'
+import { db } from '../src/data/db'
+import { loadFocus } from '../src/data/focus-store'
+import { relayDb } from '../src/data/relay-db'
+import { connectRelay } from '../src/relay/relay-service'
+import { App } from '../src/ui/App'
+import { chapter, exercise, skill, subject } from './factories'
+
+const mic = vi.hoisted(() => ({ onLevel: (_: number) => {}, stopped: 0, cancelled: 0 }))
+vi.mock('../src/audio/recorder', () => ({
+  MicError: class extends Error {},
+  canRecord: () => true,
+  openAudio: () => undefined,
+  audioMode: () => undefined,
+  record: async (onLevel: (level: number) => void) => {
+    mic.onLevel = onLevel
+    return { stop: async () => { mic.stopped++; return new Float32Array(16_000) }, cancel: () => { mic.cancelled++ } }
+  },
+}))
+const spoken: { text: string; end: () => void }[] = []
+vi.mock('../src/audio/speech', () => ({
+  canSpeak: () => true,
+  unlockSpeech: () => undefined,
+  say: (text: string, end: () => void) => { spoken.push({ text, end }); return () => undefined },
+}))
+
+interface Sent { id: string; text: string; subject: string; thread: string; report?: boolean; voice?: boolean }
+let sent: Sent[]
+let answers: object[]
+let actions: object[]
+let ended: number
+const heard = 'j’ai trouvé deux'
+
+const user = userEvent.setup()
+const press = async (name: string | RegExp) => user.click(await screen.findByRole('button', { name }))
+const open = (hash: string) => {
+  window.location.hash = `#${hash}`
+  render(<App />)
+}
+
+beforeEach(async () => {
+  await deleteAllData()
+  await relayDb.link.clear()
+  await relayDb.messages.clear()
+  await relayDb.threads.clear()
+  localStorage.clear()
+  sent = []
+  answers = []
+  actions = []
+  ended = 0
+  spoken.length = 0
+  mic.stopped = mic.cancelled = 0
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    const after = Number(/apres=(\d+)/.exec(url)?.[1] ?? 0)
+    if (url.endsWith('/appairage')) return Response.json({ appareil: 'd1' })
+    if (url.endsWith('/dictee')) return Response.json({ texte: heard })
+    if (url.endsWith('/conversation/fin')) {
+      ended++
+      return Response.json({})
+    }
+    if (url.endsWith('/questions')) {
+      sent.push(JSON.parse(String(init?.body)) as Sent)
+      return Response.json({ etat: 'attente' })
+    }
+    if (url.includes('/reponses')) return Response.json({ reponses: answers.slice(after) })
+    return Response.json({ actions: actions.slice(after) })
+  })
+  await db.subjects.add(subject({ id: 's' }))
+  await db.chapters.add(chapter({ id: 'c', subjectId: 's', status: 'en_cours' }))
+  await db.skills.add(skill({ id: 'k', chapterId: 'c', label: 'Étudier une suite' }))
+  await db.exercises.add(exercise({ id: 'x', chapterId: 'c', title: 'Suite récurrente, ex. 3', skillIds: ['k'], statement: 'Étudier la suite.', origin: 'genere', transcribed: true }))
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+const reply = (question: string, text: string) => ({ seq: answers.length + 1, question, text, createdAt: new Date().toISOString() })
+const correct = () => {
+  const { id } = sent[0]!
+  actions.push({ id: 'fiche-1', seq: 1, createdAt: new Date().toISOString(), type: 'remplir_fiche', report: { question: id, title: 'Suite récurrente, ex. 3', result: 'partiel', writing: null, cause: 'methode', mistake: 'Il fallait montrer que la suite converge.', correction: 'Croissante et majorée, donc convergente.', skills: [] } })
+  answers.push(reply(id, 'Incomplet, ligne 2.'))
+}
+
+it('envoie la réponse depuis le chrono, puis montre la fiche remplie et propose une nouvelle version', async () => {
+  await connectRelay('https://relais.test#bon', 'iPhone')
+  localStorage.setItem('majorant-focus', JSON.stringify({ key: 'exercise:x', title: 'Suite récurrente, ex. 3', method: 'Cherche seul.', minutes: 25, back: '/', elapsed: 12 * 60_000, startedAt: Date.now() }))
+  open('/focus')
+  // L'énoncé est dans son cadre ; un contenu généré reste signalé, en une ligne.
+  expect(within(await screen.findByRole('region', { name: 'Énoncé' })).getByText('Étudier la suite.')).toBeTruthy()
+  expect(screen.getByText('Relevé par Claude, à vérifier')).toBeTruthy()
+  await press('J’ai fini')
+  // La fiche à la main reste possible, sans s'imposer.
+  expect(screen.queryByRole('group', { name: 'Résultat' })).toBeNull()
+  await press('Remplir la fiche moi-même')
+  expect(await screen.findByRole('group', { name: 'Résultat' })).toBeTruthy()
+  await press('Envoyer ma réponse')
+
+  await user.type(await screen.findByLabelText('Ta réponse, ou ce qui t’a bloqué'), 'La limite vaut 2.')
+  await press('Envoyer')
+  expect(await screen.findByText('Indique si tu as travaillé seul.')).toBeTruthy()
+  await press('Dicter')
+  await press('Terminer la dictée')
+  expect(await screen.findByDisplayValue(`La limite vaut 2. ${heard}`)).toBeTruthy()
+  await user.click(within(screen.getByRole('group', { name: 'Tu l’as fait comment ?' })).getByRole('button', { name: 'Seul' }))
+  expect(screen.getByLabelText<HTMLInputElement>('Durée réelle (min), si tu la connais').value).toBe('12')
+  await press('Envoyer')
+
+  // Dans la discussion de travail, pas dans celle de Jarvis.
+  expect(await screen.findByRole('heading', { level: 1, name: 'Étudier une suite' })).toBeTruthy()
+  expect(loadFocus()).toBeNull()
+  await waitFor(() => expect(sent).toMatchObject([{ report: true, thread: 'competence:k', text: `La limite vaut 2. ${heard}`, subject: expect.stringContaining('Compétences : Étudier une suite') as string }]))
+  expect(await screen.findByText(/^Claude corrige et remplit la fiche/)).toBeTruthy()
+
+  correct()
+  const card = within(await screen.findByRole('region', { name: 'Fiche de l’exercice' }, { timeout: 8000 }))
+  expect(await card.findByText('Il fallait montrer que la suite converge.')).toBeTruthy()
+  expect(await db.attempts.toArray()).toMatchObject([{ result: 'partiel', autonomy: 'seul', minutes: 12, origin: 'genere' }])
+  // Il peut encore chercher : ce qu'il fallait faire reste replié.
+  expect(card.getByText('Voir ce qu’il fallait faire').closest('details')!.open).toBe(false)
+
+  await press('Envoyer une nouvelle version')
+  expect(within(await screen.findByRole('group', { name: 'Tu l’as fait comment ?' })).getByRole('button', { name: 'Avec aide' }).getAttribute('aria-pressed')).toBe('true')
+  await press('Fermer')
+  await press('Corriger la fiche')
+  const mistake = await screen.findByLabelText<HTMLTextAreaElement>('Ce qui n’a pas marché')
+  await user.clear(mistake)
+  await user.type(mistake, 'J’ai oublié la convergence.')
+  await press('Enregistrer')
+  await waitFor(async () => expect((await db.errors.toArray()).map((e) => e.description)).toEqual(['J’ai oublié la convergence.']))
+  await press('Retirer')
+  await press('Retirer l’essai ?')
+  expect(await screen.findByText('Fiche retirée')).toBeTruthy()
+  expect(await db.attempts.count()).toBe(0)
+}, 20_000)
+
+it('demande seulement « seul ou aidé » quand la réponse a été écrite dans la discussion', async () => {
+  await connectRelay('https://relais.test#bon', 'iPhone')
+  open('/jarvis')
+  await user.type(await screen.findByLabelText('Ta question'), 'Pour l’ex. 3 je trouve 2')
+  await press('Envoyer')
+  await waitFor(() => expect(sent).toHaveLength(1))
+  expect(sent[0]!.report).toBeUndefined()
+  correct()
+  const card = within(await screen.findByRole('region', { name: 'Fiche de l’exercice' }, { timeout: 8000 }))
+  expect(await db.attempts.count()).toBe(0)
+  await user.click(card.getByRole('button', { name: 'Avec aide' }))
+  await waitFor(async () => expect(await db.attempts.toArray()).toMatchObject([{ autonomy: 'indice', result: 'partiel' }]))
+}, 15_000)
+
+it('envoie sa réponse à un exercice proposé, depuis la conversation de Jarvis', async () => {
+  await connectRelay('https://relais.test#bon', 'iPhone')
+  await relayDb.messages.add({ id: 'reponse-q', author: 'claude', thread: 'jarvis', context: '', text: '[humeur:determine] Fais celui-ci.', subject: null, photos: [], createdAt: new Date().toISOString(), status: null, sentAt: null, error: '', unread: false })
+  await db.exercises.update('x', { picked: { at: '2020-01-01T00:00:00.000Z', by: 'claude', question: 'q' } })
+  open('/jarvis')
+  await press('Envoyer ma réponse')
+  await user.type(await screen.findByLabelText('Ta réponse, ou ce qui t’a bloqué'), 'Convergente')
+  await press('Avec corrigé')
+  await press('Envoyer')
+  expect(await screen.findByRole('heading', { level: 1, name: 'Étudier une suite' })).toBeTruthy()
+  cleanup()
+  open('/jarvis')
+  expect(await screen.findByText(/^Réponse envoyée/)).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Voir ma réponse' })).toBeTruthy()
+})
+
+it('parle avec Jarvis : écoute, réponse dite, tour suivant, puis fin', async () => {
+  await connectRelay('https://relais.test#bon', 'iPhone')
+  open('/jarvis')
+  await press('Parler avec Jarvis')
+  const call = within(await screen.findByRole('dialog', { name: 'Conversation avec Jarvis' }))
+  await user.click(await call.findByRole('button', { name: 'J’ai fini de parler' }))
+  expect(await call.findByText(heard)).toBeTruthy()
+  await waitFor(() => expect(sent).toMatchObject([{ voice: true, thread: 'jarvis', text: heard }]))
+  answers.push(reply(sent[0]!.id, '[humeur:fier] Bien. Pourquoi $u_n \\le 2$ ?'))
+  await waitFor(() => expect(spoken).toHaveLength(1), { timeout: 4000 })
+  expect(spoken[0]!.text).not.toMatch(/humeur|\$/)
+  spoken[0]!.end()
+  expect(await call.findByRole('button', { name: 'J’ai fini de parler' })).toBeTruthy()
+  await user.click(call.getByRole('button', { name: 'Terminer la conversation' }))
+  await waitFor(() => expect(ended).toBe(1))
+  expect([mic.stopped, mic.cancelled]).toEqual([1, 1])
+  // Ce qui a été dit reste dans la conversation, et compte comme lu.
+  expect(await screen.findByText(heard)).toBeTruthy()
+  expect(await relayDb.messages.filter((m) => m.unread).count()).toBe(0)
+}, 15_000)

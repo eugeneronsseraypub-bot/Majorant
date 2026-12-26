@@ -13,5 +13,7 @@
   },
   // Ménage quotidien (photos sans réponse, vieux échanges) et notification du soir, à l'heure choisie dans l'application.
   "triggers": { "crons": ["17 3 * * *", "*/5 * * * *"] },
+  // Dictée : transcription sur l'offre gratuite, plafonnée dans src/dictation.ts. Le son n'est pas conservé.
+  "ai": { "binding": "AI" },
   "d1_databases": [{ "binding": "DB", "database_name": "majorant-relais", "database_id": "3ab9d135-adeb-4058-be4a-4090d6fc13ae", "migrations_dir": "migrations" }]
 }

@@ -3,7 +3,7 @@
  * Le relais valide ce que Claude demande, Majorant le valide à nouveau avant d'écrire.
  */
 import { z } from 'zod'
-import { deadlineKinds, exerciseStages, knowledgeKinds, portraitThemes, portraitTrusts, priorities, signalSlots, taskKinds } from './schema'
+import { attemptResults, deadlineKinds, errorCategories, exerciseStages, knowledgeKinds, portraitThemes, portraitTrusts, priorities, signalSlots, taskKinds, writingLevels } from './schema'
 
 /** Refuse aussi une date bien écrite mais impossible, comme le 31 février. */
 const calendarDate = z
@@ -66,6 +66,24 @@ export const relayExerciseSchema = z.object({
 /** Matière que l'étudiant veut travailler ce jour-là. Vide : l'ordre habituel. */
 export const relayFocusSchema = z.object({ title: z.string().trim().min(1).max(200), subject: z.string().trim().max(100) })
 
+/**
+ * Fiche remplie par Claude après avoir corrigé une réponse. La durée et l'autonomie n'y figurent pas :
+ * seul l'étudiant les connaît, il les donne en envoyant sa réponse.
+ */
+export const relayReportSchema = z.object({
+  /** Titre de l'exercice corrigé. */
+  title: z.string().trim().min(1).max(200),
+  /** Question du chat qui contenait la réponse. */
+  question: z.string().min(1).max(60),
+  result: z.enum(attemptResults),
+  writing: z.enum(writingLevels).nullable(),
+  cause: z.enum(errorCategories).nullable(),
+  mistake: z.string().trim().max(800),
+  correction: z.string().trim().max(1500),
+  /** Compétences en cause, par leur intitulé. Vide : toutes celles de l'exercice. */
+  skills: z.array(z.string().trim().min(1).max(200)).max(6),
+})
+
 const action = z.object({ id: z.string().min(1), seq: z.number().int().positive(), createdAt: z.string() })
 /** Action rangée par le relais, dans l'ordre de `seq`, et appliquée une seule fois par appareil. */
 export const relayActionSchema = z.discriminatedUnion('type', [
@@ -74,12 +92,14 @@ export const relayActionSchema = z.discriminatedUnion('type', [
   action.extend({ type: z.literal('regler_parcours'), pathway: relayPathwaySchema }),
   action.extend({ type: z.literal('lister_exercice'), exercise: relayExerciseSchema }),
   action.extend({ type: z.literal('choisir_matiere'), focus: relayFocusSchema }),
+  action.extend({ type: z.literal('remplir_fiche'), report: relayReportSchema }),
 ])
 
 export type RelayTask = z.infer<typeof relayTaskSchema>
 export type RelayDeadline = z.infer<typeof relayDeadlineSchema>
 export type RelayPathway = z.infer<typeof relayPathwaySchema>
 export type RelayExercise = z.infer<typeof relayExerciseSchema>
+export type RelayReport = z.infer<typeof relayReportSchema>
 export type RelayAction = z.infer<typeof relayActionSchema>
 
 /** Une copie de DS entière. Chaque photo occupe la mémoire de l'iPhone et consomme l'abonnement Claude. */
@@ -88,6 +108,9 @@ export const MAX_PHOTOS = 10
 export const MAX_PAGES = 20
 /** Longueur d'une photo en base64 : la base du relais refuse les lignes de plus de 2 Mo. */
 export const MAX_PHOTO_LENGTH = 1_400_000
+
+/** Longueur d'un enregistrement en base64 : une demi-minute de WAV à 16 kHz. Une dictée plus longue part en plusieurs morceaux. */
+export const MAX_AUDIO_LENGTH = 1_400_000
 
 export const relayQuestionSchema = z
   .object({
@@ -100,12 +123,17 @@ export const relayQuestionSchema = z
     subject: z.string().max(8000),
     text: z.string().max(4000),
     photos: z.number().int().min(0).max(MAX_PAGES),
+    /** Réponse à un exercice : Claude remplit la fiche avant de répondre. */
+    report: z.boolean().default(false),
+    /** Dite à voix haute, et la réponse sera écoutée : courte, sans formule à lire. */
+    voice: z.boolean().default(false),
   })
   .refine((q) => (q.kind === 'analyse' ? q.photos > 0 : q.photos <= MAX_PHOTOS && (q.text.trim() !== '' || q.photos > 0)))
 
 export const relayAnswerSchema = z.object({ seq: z.number().int().positive(), question: z.string().min(1), text: z.string().min(1), createdAt: z.string() })
 
-export type RelayQuestion = z.infer<typeof relayQuestionSchema>
+/** Telle que l'application l'envoie : ce qui a une valeur par défaut peut manquer. */
+export type RelayQuestion = z.input<typeof relayQuestionSchema>
 export type RelayAnswer = z.infer<typeof relayAnswerSchema>
 
 /** Mots de Jarvis pour un jour. Ils servent aussi aux notifications : rien d'intime, l'écran peut être vu. */

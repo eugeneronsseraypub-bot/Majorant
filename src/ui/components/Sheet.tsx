@@ -49,6 +49,7 @@ export function FormSheet({
   deleteWarning = 'Confirmer la suppression',
   submitLabel = 'Enregistrer',
   closeLabel,
+  onDismiss = onClose,
   children,
 }: {
   title: string
@@ -57,9 +58,12 @@ export function FormSheet({
   onSubmit: () => Promise<unknown>
   onDelete?: () => Promise<unknown>
   deleteWarning?: string
-  submitLabel?: string
+  /** Null : rien à enregistrer pour l'instant, le bouton disparaît. */
+  submitLabel?: string | null
   /** « Fermer » quand rien n'a encore été saisi. */
   closeLabel?: string
+  /** Fermeture sans enregistrer, si elle doit garder quelque chose. */
+  onDismiss?: () => void
   children: ReactNode
 }) {
   const formId = useId()
@@ -91,9 +95,9 @@ export function FormSheet({
   return (
     <Sheet
       title={title}
-      onClose={onClose}
+      onClose={onDismiss}
       closeLabel={closeLabel}
-      header={
+      header={submitLabel !== null &&
         <button type="submit" form={formId} disabled={busy} className="min-h-12 px-2 text-[15px] font-semibold text-accent disabled:opacity-40">
           {submitLabel}
         </button>

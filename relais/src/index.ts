@@ -8,14 +8,16 @@
  * chaque appareil signe ses requêtes avec une clé qui ne quitte pas son navigateur.
  */
 import { z } from 'zod'
-import { MAX_PAGES, MAX_PHOTO_LENGTH, relayDeadlineSchema, relayExerciseSchema, relayFocusSchema, relayPathwaySchema, relayTaskSchema, signedText, type RelayAction } from '../../src/domain/relay'
-import { answer, answersAfter, ask, nextQuestion, purgeChat, readPhoto, storePhoto } from './chat'
+import { MAX_AUDIO_LENGTH, MAX_PAGES, MAX_PHOTO_LENGTH, relayDeadlineSchema, relayExerciseSchema, relayFocusSchema, relayPathwaySchema, relayTaskSchema, signedText, type RelayAction } from '../../src/domain/relay'
+import { answer, answersAfter, ask, endConversation, nextQuestion, purgeChat, readPhoto, storePhoto } from './chat'
+import { transcribe } from './dictation'
 import { forget, MAX_DOSSIER, memories, memoryInput, readDossier, remember, saveDossier } from './dossier'
 import { HttpError, parseJson, readText, same, sha256, toHex, type Env } from './common'
 import { oauth, purgeTokens, refuseMcp } from './oauth'
 import { latestPortrait, portraitInput, writePortrait } from './portrait'
 import { proposalInput, proposalOf, propose } from './proposals'
 import { reminderKey, saveReminder, sendReminders, stopReminder, testReminder } from './reminders'
+import { reportInput, reportKey, reportOf } from './report'
 import { createWidgetToken, readWidgets, stopWidgets, widgetState } from './widgets'
 import { latestWords, wordsInput, writeWords } from './words'
 
@@ -46,6 +48,15 @@ export default {
       if (url.pathname === '/questions' && request.method === 'POST') {
         const body = await readText(request, MAX_BODY)
         return reply(await ask(parseJson(body), await authenticate(request, url, env, body), env))
+      }
+      if (url.pathname === '/dictee' && request.method === 'POST') {
+        const body = await readText(request, MAX_AUDIO_LENGTH)
+        await authenticate(request, url, env, body)
+        return reply(await transcribe(body, env))
+      }
+      if (url.pathname === '/conversation/fin' && request.method === 'POST') {
+        await authenticate(request, url, env, await readText(request, 200))
+        return reply(await endConversation(env))
       }
       const proposal = /^\/propositions\/([0-9a-f-]{36})$/.exec(url.pathname)
       if (proposal && request.method === 'GET') return reply(await proposalOf(proposal[1]!, await authenticate(request, url, env), env))
@@ -157,7 +168,7 @@ async function pendingActions(device: string, after: number, env: Env): Promise<
   return { actions: results.map((r) => ({ id: r.id, seq: r.seq, createdAt: r.cree_le, type: r.type, [contentField[r.type]]: JSON.parse(r.contenu) as object }) as RelayAction) }
 }
 
-const contentField = { creer_tache: 'task', creer_echeance: 'deadline', regler_parcours: 'pathway', lister_exercice: 'exercise', choisir_matiere: 'focus' } as const
+const contentField = { creer_tache: 'task', creer_echeance: 'deadline', regler_parcours: 'pathway', lister_exercice: 'exercise', choisir_matiere: 'focus', remplir_fiche: 'report' } as const
 
 interface ActionRow {
   seq: number
@@ -253,6 +264,12 @@ const tools: Record<string, Tool> = {
     readOnly: false,
     run: setFocus,
   },
+  remplir_fiche: {
+    description: 'Remplit la fiche d’un exercice que l’étudiant vient de t’envoyer : résultat, cause de l’erreur, ce qui n’a pas marché, ce qu’il fallait faire. Majorant enregistre l’essai et range l’erreur dans son carnet ; il peut corriger la fiche. Une fiche par réponse. À appeler avant « repondre », seulement après avoir refait l’exercice toi-même.',
+    input: reportInput,
+    readOnly: false,
+    run: fillReport,
+  },
   etat_du_relais: {
     description: 'Liste les dernières tâches, échéances et réglages envoyés et indique quels appareils les ont réellement reçues.',
     input: z.object({}),
@@ -278,8 +295,8 @@ const tools: Record<string, Tool> = {
     run: (input: { id: string }, env: Env) => forget(input.id, env),
   },
   prochaine_question: {
-    description: 'Prend la plus ancienne demande de l’étudiant encore sans réponse, avec les échanges précédents de la même conversation. « type » vaut « question », « analyse » (relever le contenu d’un cours ou d’un TD), « mots » (écrire ce que Jarvis dira ces jours-ci) ou « portrait » (dire ce que Jarvis a compris de lui). Chaque demande prise doit finir par « repondre », par « ecrire_mots » pour « mots », ou par « ecrire_portrait » pour « portrait ».',
-    input: z.object({}),
+    description: 'Prend la plus ancienne demande de l’étudiant encore sans réponse, avec les échanges précédents de la même conversation. « type » vaut « question », « analyse » (relever le contenu d’un cours ou d’un TD), « mots » (écrire ce que Jarvis dira ces jours-ci) ou « portrait » (dire ce que Jarvis a compris de lui). Chaque demande prise doit finir par « repondre », par « ecrire_mots » pour « mots », ou par « ecrire_portrait » pour « portrait ». « fiche_attendue » : c’est la réponse à un exercice, appelle « remplir_fiche » avant « repondre ». « voix » : il a parlé et écoutera ta réponse.',
+    input: z.object({ attendre: z.boolean().default(false).describe('Pendant une conversation à voix haute seulement : attend jusqu’à 25 secondes que l’étudiant parle.') }),
     readOnly: false,
     run: nextQuestion,
   },
@@ -312,17 +329,23 @@ const tools: Record<string, Tool> = {
     input: z.object({
       id: z.string().max(60),
       texte: z.string().trim().min(1).max(8000).describe('Texte simple, sans Markdown. Toute expression mathématique en LaTeX : $u_n \\le 2$ dans une phrase, $$u_{n+1} = \\sqrt{2 + u_n}$$ sur sa propre ligne.'),
+      sans_fiche: z.string().max(300).default('').describe('Seulement si « fiche_attendue » et que tu ne peux pas corriger : photo illisible, réponse absente. Dis pourquoi ; l’essai ne sera pas noté.'),
     }),
     readOnly: false,
     run: answerQuestion,
   },
 }
 
-async function answerQuestion(input: { id: string; texte: string }, env: Env): Promise<string> {
-  const asked = await env.DB.prepare('SELECT genre FROM questions WHERE id = ?').bind(input.id).first<{ genre: string }>()
+async function answerQuestion({ sans_fiche, ...input }: { id: string; texte: string; sans_fiche: string }, env: Env): Promise<string> {
+  const asked = await env.DB.prepare('SELECT genre, fiche AND NOT EXISTS (SELECT 1 FROM actions WHERE cle = ?) AS fiche FROM questions WHERE id = ?').bind(reportKey(input.id), input.id).first<{ genre: string; fiche: number }>()
   if (asked?.genre === 'mots') throw new HttpError(400, 'Cette demande attend les mots de Jarvis : utilise ecrire_mots.')
   if (asked?.genre === 'portrait') throw new HttpError(400, 'Cette demande attend un portrait : utilise ecrire_portrait.')
+  if (asked?.fiche && !sans_fiche.trim()) throw new HttpError(400, 'Réponse non envoyée : il attend sa fiche. Appelle d’abord remplir_fiche, puis repondre. Si tu ne peux pas corriger, renvoie ta réponse avec « sans_fiche » et la raison.')
   return answer(input, env)
+}
+
+async function fillReport(input: z.infer<typeof reportInput>, env: Env): Promise<string> {
+  return addAction('remplir_fiche', reportKey(input.id), await reportOf(input, env), env)
 }
 
 function createTask(input: z.infer<typeof createTaskInput>, env: Env): Promise<string> {
