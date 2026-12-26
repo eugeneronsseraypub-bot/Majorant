@@ -94,7 +94,7 @@ describe('couverture des compétences', () => {
   })
   it('garde les exercices sans compétence, et laisse les erreurs dues au carnet', () => {
     const free = workspace({ chapters: [chapter({ id: 'c', title: 'Suites' })], exercises: [exercise({ title: 'Récurrence', skillIds: [] })] })
-    expect(training(free).items).toMatchObject([{ key: 'practice:c', title: 'S’exercer : Récurrence' }])
+    expect(training(free).items).toMatchObject([{ key: 'practice:c', title: 'Récurrence', exerciseId: free.exercises[0]!.id }])
     const ws = merge(course('c', 1))
     const known = { ...ws, attempts: [recalled('n-c0', today)], errors: [errorEntry({ chapterId: 'c', skillIds: ['k-c0'], nextReviewOn: today })] }
     expect(training(known).items).toEqual([])
@@ -146,7 +146,7 @@ describe('message du soir', () => {
   it('résume le programme et rappelle l’évaluation proche', () => {
     const message = eveningMessage(ws, buildDayPlan(ws, evening(today)), today)!
     expect(message.title).toMatch(/^📚 Ce soir : .+ de travail$/)
-    expect(message.text).toMatch(/^• S’exercer : Compétence c0 \(\d+ min\)\n/)
+    expect(message.text).toMatch(/^• Cours puis exercice : Compétence c0 \(\d+ min\)\n/)
     expect(message.text).toMatch(/DS de maths dans 3 jours\.\n.+\n.+$/)
     expect(message.text.length).toBeLessThan(600)
   })

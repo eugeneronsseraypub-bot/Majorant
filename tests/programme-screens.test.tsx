@@ -118,7 +118,7 @@ it('fait relire le contenu relevé, puis n’ajoute que ce qui est gardé', asyn
   expect((await db.exercises.toArray()).map((e) => [e.title, e.origin])).toEqual([['TD 1, exercice 2', 'genere']])
   await userEvent.click(screen.getByRole('link', { name: 'Voir mon programme' }))
   const first = await screen.findByRole('region', { name: 'En priorité' })
-  expect(within(first).getByText('S’exercer : Montrer qu’une suite est bornée')).toBeTruthy()
+  expect(within(first).getByText('Cours puis exercice : Montrer qu’une suite est bornée')).toBeTruthy()
   expect((await relayDb.messages.get('reponse-1'))!.added).toBe(true)
 })
 

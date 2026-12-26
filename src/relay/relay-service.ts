@@ -2,10 +2,11 @@
 import { db } from '../data/db'
 import { relayDb, type RelayLink } from '../data/relay-db'
 import { toISODate } from '../domain/dates'
-import { relayActionSchema, signedText, type RelayAction, type RelayDeadline, type RelayPathway } from '../domain/relay'
-import type { Chapter, Deadline, Task } from '../domain/schema'
+import { relayActionSchema, signedText, type RelayAction, type RelayDeadline, type RelayExercise, type RelayPathway } from '../domain/relay'
+import { defaultSettings, type Chapter, type Deadline, type Exercise, type Task } from '../domain/schema'
 import { fold } from '../documents/text'
 import { setPathway } from '../pedagogy/review-service'
+import { plainTitle } from './math-text'
 
 export class RelayError extends Error {}
 
@@ -106,7 +107,14 @@ export const syncRelay = shared(async () => {
 /** Ajoute les tâches et échéances absentes. Ce qui est déjà reçu n'est jamais réécrit, même modifié depuis. */
 async function applyActions(actions: RelayAction[]): Promise<string[]> {
   const added: string[] = []
-  await db.transaction('rw', db.tasks, db.deadlines, db.subjects, db.chapters, async () => {
+  // Discussion d'où vient chaque exercice, lue avant la transaction : elle est dans une autre base.
+  const threads = new Map<string, string>()
+  for (const action of actions) {
+    if (action.type !== 'lister_exercice' || !action.exercise.question) continue
+    const asked = await relayDb.messages.get(action.exercise.question)
+    if (asked) threads.set(action.id, asked.thread)
+  }
+  await db.transaction('rw', [db.tasks, db.deadlines, db.subjects, db.chapters, db.skills, db.exercises, db.settings], async () => {
     for (const action of actions) {
       const { id, createdAt } = action
       if (action.type === 'creer_echeance') {
@@ -117,6 +125,16 @@ async function applyActions(actions: RelayAction[]): Promise<string[]> {
       }
       if (action.type === 'regler_parcours') {
         const said = await placePathway(action.pathway, createdAt)
+        if (said) added.push(said)
+        continue
+      }
+      if (action.type === 'lister_exercice') {
+        const said = await listExercise(id, action.exercise, createdAt, threads.get(id) ?? '')
+        if (said) added.push(said)
+        continue
+      }
+      if (action.type === 'choisir_matiere') {
+        const said = await focusOn(action.focus.subject, createdAt)
         if (said) added.push(said)
         continue
       }
@@ -156,6 +174,64 @@ async function placePathway({ subject: subjectName, first, last }: RelayPathway,
   if (from === undefined || !to) return `rien, chapitre introuvable en ${subject.name} : ${from === undefined ? first : last}`
   const changed = await setPathway(subject.id, { from: from?.id ?? null, to: to.id }, toISODate(new Date()), createdAt)
   return changed > 0 ? `${subject.name}, ${from ? `tu apprends à partir de ${from.title}` : 'tout est connu'}` : null
+}
+
+/** Titre exact, dans le chapitre nommé d'abord. `loose` : à défaut, un titre abrégé qui ne désigne qu'un exercice. */
+function exerciseNamed(exercises: Exercise[], title: string, chapterId: string | undefined, loose: boolean): Exercise | undefined {
+  const own = chapterId ? exercises.filter((e) => e.chapterId === chapterId) : exercises
+  const same = own.filter((e) => isSame(e.title, title))
+  if (same.length > 0) return same.length === 1 || chapterId ? same[0] : undefined
+  if (!loose) return undefined
+  const elsewhere = exercises.filter((e) => isSame(e.title, title))
+  if (elsewhere.length === 1) return elsewhere[0]
+  const close = own.filter((e) => fold(e.title).startsWith(fold(title).trim()))
+  return close.length === 1 ? close[0] : undefined
+}
+
+/**
+ * Met un exercice dans la liste à faire : retrouvé par son titre, ou créé s'il est écrit par Claude. Rend ce qu'il
+ * faut dire, null si rien n'a changé. Une demande reçue deux fois ne défait pas ce que l'étudiant a changé depuis.
+ * `thread` : discussion d'où il vient. Elle désigne le chapitre et la compétence quand leur titre est mal recopié.
+ */
+async function listExercise(id: string, { statement, question, ...asked }: RelayExercise, createdAt: string, thread: string): Promise<string | null> {
+  const title = plainTitle(asked.title) || asked.title
+  const picked = { at: createdAt, by: 'claude' as const, ...(question && { question }) }
+  const updatedAt = new Date().toISOString()
+  const [chapters, skills, exercises] = await Promise.all([db.chapters.toArray(), db.skills.toArray(), db.exercises.toArray()])
+  if (exercises.some((e) => e.id === id)) return null
+  const about = thread.slice(thread.indexOf(':') + 1)
+  const discussed = exercises.find((e) => thread === `exercice:${e.id}`)
+  const named = (asked.chapter ? chapterNamed(chapters, asked.chapter) : undefined)
+    ?? chapters.find((c) => thread === `chapitre:${c.id}` || c.id === discussed?.chapterId)
+  const skill = skills.find((s) => asked.skill && isSame(s.label, asked.skill) && (!named || s.chapterId === named.id))
+    ?? skills.find((s) => (thread === `competence:${about}` ? s.id === about : discussed?.skillIds.includes(s.id)) && (!named || s.chapterId === named.id))
+  const chapterId = named?.id ?? skill?.chapterId
+  const found = exerciseNamed(exercises, title, chapterId, !statement)
+  if (found && (!statement || isSame(found.statement, statement))) {
+    if (found.updatedAt >= createdAt) return null
+    await db.exercises.put({ ...found, picked, updatedAt })
+    return found.title
+  }
+  if (!statement) return `rien, exercice introuvable : ${title}`
+  if (!chapterId) return `rien, chapitre introuvable pour : ${title}`
+  const exercise: Exercise = {
+    // Un autre énoncé sous un titre déjà pris : les deux restent, avec deux noms.
+    id, createdAt, updatedAt, chapterId, title: found ? `${title} (variante)` : title, statement, solution: asked.solution, stage: asked.stage, targetMinutes: asked.minutes,
+    skillIds: skill ? [skill.id] : [], origin: 'genere', documentId: null, page: null, picked,
+  }
+  await db.exercises.add(exercise)
+  return exercise.title
+}
+
+/** Matière du jour demandée à Claude. Reçue un autre jour, elle ne compte plus. */
+async function focusOn(subjectName: string, createdAt: string): Promise<string | null> {
+  const date = toISODate(new Date(createdAt))
+  if (date !== toISODate(new Date())) return null
+  const subject = subjectName ? (await db.subjects.toArray()).find((s) => isSame(s.name, subjectName)) : null
+  if (subject === undefined) return `rien, matière introuvable : ${subjectName}`
+  const current = (await db.settings.get('app')) ?? defaultSettings
+  await db.settings.put({ ...current, focus: subject && { date, subjectId: subject.id } })
+  return subject ? `${subject.name} en premier aujourd’hui` : 'ordre habituel de ta liste'
 }
 
 /** Relie une échéance à la matière et aux chapitres de cet appareil. Un nom inconnu reste écrit dans les notes. */

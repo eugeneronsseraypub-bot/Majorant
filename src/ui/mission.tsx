@@ -6,7 +6,7 @@ import { setTaskDone } from '../data/commands'
 import { loadFocus, startFocus } from '../data/focus-store'
 import { tasks as taskRepository } from '../data/repositories'
 import { formatMinutes } from '../domain/dates'
-import type { Chapter, Deadline, NewEntity, Task } from '../domain/schema'
+import type { Chapter, Deadline, Exercise, NewEntity, Task } from '../domain/schema'
 import type { WorkItem } from '../planning/engine'
 import { threadOf, threadPath } from '../relay/threads'
 import { ChapterReviewSheet, CheckCircle } from './components/items'
@@ -91,7 +91,7 @@ export function useMission() {
       {panel?.type === 'review' && <ChapterReviewSheet chapter={panel.chapter} onClose={() => setPanel(null)} />}
     </>
   )
-  return { open, start, launch, complete, addTask: () => setPanel({ type: 'task' }), sheets }
+  return { open, start, launch, complete, addTask: () => setPanel({ type: 'task' }), openExercise: ({ id }: Exercise) => setPanel({ type: 'exercise', id }), sheets }
 }
 
 /** Ouvre la conversation propre à cette chose à faire. */

@@ -44,6 +44,14 @@ Cinq onglets : **Accueil** `/` (et `/bilan`, `/recitation`), **Planning** `/sema
 
 Le score additionne l'urgence (retard 100 et plus, aujourd'hui 90, demain 75, puis décroissant), le choix « à faire aujourd'hui » (+45), la priorité, une tâche déjà commencée, la fragilité du chapitre et l'importance de la matière. Une tâche hérite de la date de l'échéance à laquelle elle est liée.
 
+### Une seule liste à faire (`pedagogy/picked.ts`, `day-list.ts`)
+
+Tout ce qui propose un exercice lit la même liste, celle de `buildDayPlan` : accueil, Jarvis, Focus, notifications, widgets, page du chapitre (`chapterNext`) et dossier transmis à Claude. Une activité qui désigne un exercice porte son titre exact, et la compétence en dessous (`detail`) : la même chose n'a jamais deux noms.
+
+- **Choisir** : un exercice ajouté par l'étudiant (écran `/exercices`, feuille de l'exercice, chapitre) ou par Claude reçoit `picked`. Il passe devant le calcul, partout, derrière ce qui est en retard ou à rendre le jour même, et entre dans la journée même pleine. Sa compétence n'est pas proposée une deuxième fois. Il quitte la liste après un essai, ou quand l'étudiant le retire (`removed`).
+- **Matière du jour** : `settings.focus` fait passer une matière devant, pour la date choisie seulement. Elle remplit la journée d'abord ; les autres prennent le temps qui reste.
+- **Fait aujourd'hui** (`doneToday`) : tâches, exercices avec leur résultat, points récités.
+
 ### Programme par compétences (`training.ts`)
 
 But : que chaque compétence des chapitres commencés devienne solide, sans en oublier.
@@ -197,7 +205,7 @@ Claude ── connecteur MCP ──> relais (Cloudflare Worker + D1) <── req
 
 Le relais permet à Claude d'agir dans l'application, PC éteint. Il est facultatif : sans connexion, l'application n'appelle rien.
 
-- **Actions** : Claude ne peut faire que ce que `tools` décrit dans `relais/src/index.ts`. Aujourd'hui : `creer_tache`, `creer_echeance`, `regler_parcours`, `etat_du_relais`, et pour le chat `prochaine_question`, `lire_photo`, `proposer_contenu`, `repondre`. Le format commun est dans `domain/relay.ts` ; il est contrôlé par le relais, puis par l'application. Une échéance arrive avec le nom de la matière et des chapitres ; un nom inconnu reste dans ses notes. `regler_parcours` ne touche pas un chapitre modifié depuis la demande : un appareil reconnecté reçoit à nouveau les anciennes.
+- **Actions** : Claude ne peut faire que ce que `tools` décrit dans `relais/src/index.ts`. Aujourd'hui : `creer_tache`, `creer_echeance`, `regler_parcours`, `mettre_dans_la_liste`, `matiere_du_jour`, `etat_du_relais`, et pour le chat `prochaine_question`, `lire_photo`, `proposer_contenu`, `repondre`. Le format commun est dans `domain/relay.ts` ; il est contrôlé par le relais, puis par l'application. Une échéance arrive avec le nom de la matière et des chapitres ; un nom inconnu reste dans ses notes. `regler_parcours` ne touche pas un chapitre modifié depuis la demande : un appareil reconnecté reçoit à nouveau les anciennes. `mettre_dans_la_liste` retrouve un exercice par son titre, ou en crée un écrit par Claude (`origin: 'genere'`, corrigé obligatoire) ; la discussion d'où il vient désigne le chapitre et la compétence si leur titre est mal recopié. L'exercice s'affiche sous la réponse (`picked.question`). La consigne interdit de proposer un exercice seulement dans le texte.
 - **Réception** : l'application demande la suite après la dernière action enregistrée, à l'ouverture, au retour et chaque minute. Cette demande vaut accusé de réception. Une action n'est appliquée qu'une fois et ne réécrit jamais une tâche existante.
 - **Répétitions** : chaque demande de Claude porte une `cle` ; la même clé ne crée qu'une tâche ou une échéance. Limite de 80 ajouts par jour.
 - **Accès** : chaque appareil crée une clé ECDSA non extractible et signe ses requêtes ; le code de connexion ne sert qu'à l'enregistrer (5 appareils). Le lien est dans une base à part, `majorant-relais`, jamais sauvegardée.
@@ -233,6 +241,7 @@ Le service worker met en cache toute l'application, ressources PDF.js comprises.
 - `relay.test.ts` trajet complet de Claude à Majorant avec le vrai code du relais, accès refusés, répétitions
 - `chat.test.ts` question, photos, réponse, plafond, ménage, connexion du connecteur ; `fake-relay.ts` fait tourner le vrai relais en mémoire
 - `chat-screen.test.tsx` écran du chat
+- `day-list.test.ts`, `day-list-screens.test.tsx` liste unique : exercices choisis, matière du jour, mêmes titres partout, exercice donné dans le chat
 - `training.test.ts` couverture de toutes les compétences simulée soir après soir, rythme, alternance, récitation, message du soir
 - `analysis.test.ts` analyse d'un cours jusqu'au programme, conversations séparées, échéances
 - `push.test.ts` chiffrement vérifié avec l'exemple de la norme, envoi à l'heure, reprises, arrêt

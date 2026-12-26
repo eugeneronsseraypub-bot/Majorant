@@ -2,7 +2,7 @@
  * Page d'un chapitre. Le bilan répond d'emblée à quatre questions : que dois-je savoir,
  * qu'est-ce que je maîtrise, que dois-je travailler, quel est le prochain exercice ?
  */
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useRelayLink } from '../../data/relay-db'
 import type { PendingPdf } from '../../documents/document-service'
@@ -12,8 +12,10 @@ import { chapterStatuses, exerciseStages, knowledgeKinds, type Chapter } from '.
 import { errorCycle } from '../../pedagogy/error-cycle'
 import { courseRoleLabels } from '../../pedagogy/course-role'
 import { chapterMastery, isRecallable, knowledgeStateLabels } from '../../pedagogy/mastery'
+import { exerciseState, isPicked } from '../../pedagogy/picked'
 import { chapterProgress, type ChapterProgress } from '../../pedagogy/progress'
 import { setChapterStatus } from '../../pedagogy/review-service'
+import { chapterNext } from '../../planning/day-list'
 import { ChapterReviewSheet, TaskList } from '../components/items'
 import { PdfPicker } from '../components/pdf'
 import { Button, Card, Empty, List, MasteryBar, Meta, Page, RowChevron, Section, Segmented } from '../components/primitives'
@@ -89,11 +91,12 @@ interface ViewProps {
 const PREVIEW = 4
 
 function Overview({ chapter, progress, onOpen, onShow }: ViewProps & { chapter: Chapter; onShow: (view: View) => void }) {
-  const { today } = useWorkspace()
+  const { ws, now, today } = useWorkspace()
   const [expanded, setExpanded] = useState(false)
   const connected = Boolean(useRelayLink())
   const navigate = useNavigate()
-  const { mastered, toWork, next } = progress
+  const { mastered, toWork } = progress
+  const { next, listed } = useMemo(() => chapterNext(ws, chapter.id, now), [ws, chapter.id, now])
   const done = mastered.skills.length + mastered.knowledge.length
   const todo = toWork.skills.length + toWork.knowledge.length
   const reviewDue = chapter.nextReviewOn !== null && chapter.nextReviewOn <= today
@@ -138,7 +141,7 @@ function Overview({ chapter, progress, onOpen, onShow }: ViewProps & { chapter: 
         ))}
       </dl>
       {next ? (
-        <NextStep label="Prochain exercice" next={next} showSession onOpen={onOpen} />
+        <NextStep label="Prochain exercice" next={next} showSession listed={listed} onOpen={onOpen} />
       ) : (
         <Card className="mb-7">
           <p className="font-medium">Rien de plus à faire aujourd’hui sur ce chapitre.</p>
@@ -276,12 +279,6 @@ function CourseView({ chapter, progress, onOpen }: ViewProps & { chapter: Chapte
 function PracticeView({ chapterId, progress, onOpen }: ViewProps & { chapterId: string }) {
   const { ws } = useWorkspace()
   const exercises = ws.exercises.filter((e) => e.chapterId === chapterId)
-  const lastResult = (exerciseId: string) => {
-    const last = ws.attempts.findLast((a) => a.targetId === exerciseId)
-    if (!last) return 'Pas encore fait'
-    if (last.result === 'reussi') return last.autonomy === 'seul' ? 'Réussi seul' : 'Réussi avec aide'
-    return last.result === 'partiel' ? 'Partiel' : 'Échoué'
-  }
   return (
     <>
       <Section title="Compétences" aside={<Add label="Ajouter une compétence" onClick={() => onOpen({ type: 'skill-form' })} />}>
@@ -304,7 +301,7 @@ function PracticeView({ chapterId, progress, onOpen }: ViewProps & { chapterId: 
               exercises
                 .filter((e) => e.stage === stage)
                 .map((e) => (
-                  <Row key={e.id} title={e.title} items={[exerciseStageLabels[stage], lastResult(e.id), e.origin === 'genere' && contentOrigin(e)]} onClick={() => onOpen({ type: 'practice', id: e.id })} />
+                  <Row key={e.id} title={e.title} items={[isPicked(e, ws) && 'Dans ta liste', exerciseStageLabels[stage], exerciseState(e, ws), e.origin === 'genere' && contentOrigin(e)]} onClick={() => onOpen({ type: 'practice', id: e.id })} />
                 )),
             )}
           </List>

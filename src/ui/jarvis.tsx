@@ -127,7 +127,7 @@ export function JarvisHeader() {
   const exams = ws.deadlines.filter((d) => d.date >= today && daysBetween(today, d.date) <= SOON_DAYS && d.kind !== 'autre' && !reaction.line?.includes(d.title))
   const facts = [
     ...exams.map((d) => `${d.title}, ${daysBetween(today, d.date) === 0 ? 'aujourd’hui' : daysBetween(today, d.date) === 1 ? 'demain' : `dans ${daysBetween(today, d.date)} jours`}`),
-    plan.today.length > 0 && `${plan.today.length} chose${plan.today.length > 1 ? 's' : ''} à faire, ${formatMinutes(plan.plannedMinutes)}`,
+    plan.today.length > 0 && `${plan.today.length} chose${plan.today.length > 1 ? 's' : ''} dans ta liste, ${formatMinutes(plan.plannedMinutes)}`,
   ].filter(Boolean)
   return (
     <>

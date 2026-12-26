@@ -4,10 +4,12 @@
  * raison de son rang, affichée telle quelle à l'étudiant.
  */
 import { addDays, clockToMinutes, daysBetween, formatDueDate, minutesOfDay, toISODate, weekdayOf, type ISODate } from '../domain/dates'
-import type { Deadline, Task, Workspace } from '../domain/schema'
+import type { Deadline, Exercise, Task, Workspace } from '../domain/schema'
 import { errorCycle } from '../pedagogy/error-cycle'
 import { isWeakChapter } from '../pedagogy/mastery'
-import { CHAPTER_METHOD, ERROR_METHOD, taskMethods } from '../pedagogy/method'
+import { CHAPTER_METHOD, ERROR_METHOD, practiceMethod, taskMethods } from '../pedagogy/method'
+import { pickedExercises, pickedReason } from '../pedagogy/picked'
+import { STAGE_MINUTES } from '../pedagogy/durations'
 import { ERROR_REVIEW_MINUTES } from '../pedagogy/spaced-repetition'
 import { remainingStudyMinutes, slotsOn } from './timetable'
 import { examOf } from './pathway'
@@ -22,11 +24,15 @@ export interface WorkItem {
   refId: string
   /** Chapitre concerné, quand `refId` ne le dit pas et qu'il n'y en a qu'un (récitation). */
   chapterId?: string
-  /** Compétence à travailler en séance guidée (source « practice »). */
+  /** Compétence travaillée (source « practice »). Sans exercice précis, elle se travaille en séance guidée. */
   skillId?: string
-  /** Exercice précis à faire (rappel d'un chapitre connu). */
+  /** Exercice précis à faire. L'activité porte alors son titre exact, le même que dans le chapitre et le chat. */
   exerciseId?: string
+  /** Mis dans la liste par l'étudiant ou par Claude, et non par le calcul. */
+  picked?: 'etudiant' | 'claude'
   title: string
+  /** Compétence travaillée, en toutes lettres, quand le titre est celui d'un exercice. */
+  detail?: string
   subjectId: string | null
   minutes: number
   score: number
@@ -57,6 +63,9 @@ const PREPARATION: Record<Deadline['kind'], { days: number; minutes: number }> =
   autre: { days: 2, minutes: 30 },
 }
 
+/** Un choix passe devant tout, sauf ce qui est en retard ou à rendre le jour même. */
+const PICKED_SCORE = 88
+
 function urgency(days: number): number {
   if (days < 0) return 100 + Math.min(30, -days * 3)
   if (days === 0) return 90
@@ -68,6 +77,31 @@ function urgency(days: number): number {
 }
 
 export const buildWorkItems = (ws: Workspace, today: ISODate): WorkItem[] => gather(ws, today).items
+
+function pickedItem(ws: Workspace, exercise: Exercise, rank: number): WorkItem {
+  const chapter = ws.chapters.find((c) => c.id === exercise.chapterId)
+  const skill = ws.skills.find((s) => s.id === exercise.skillIds[0])
+  return {
+    key: `picked:${exercise.id}`,
+    source: 'practice',
+    refId: exercise.chapterId,
+    // Un chapitre connu n'a pas de séance en cours : l'exercice s'y discute seul.
+    ...(skill && chapter?.status !== 'connu' && { skillId: skill.id }),
+    exerciseId: exercise.id,
+    picked: exercise.picked!.by,
+    title: exercise.title,
+    ...(skill && { detail: skill.label }),
+    subjectId: chapter?.subjectId ?? null,
+    minutes: exercise.targetMinutes ?? STAGE_MINUTES[exercise.stage],
+    // Les rangs ne servent qu'à garder l'ordre des choix.
+    score: PICKED_SCORE - Math.min(rank, 90) / 100,
+    reason: [pickedReason(exercise), chapter?.title].filter(Boolean).join(', '),
+    method: practiceMethod(exercise.stage),
+    dueDate: null,
+    inProgress: false,
+    mandatory: true,
+  }
+}
 
 function gather(ws: Workspace, today: ISODate): { items: WorkItem[]; ahead: Training['ahead'] } {
   const weights = new Map(ws.subjects.map((s) => [s.id, s.weight]))
@@ -178,7 +212,13 @@ function gather(ws: Workspace, today: ISODate): { items: WorkItem[]; ahead: Trai
     })
   }
 
-  const { items: training, ahead } = trainingOf(ws, today, importance)
+  const picks = pickedExercises(ws)
+  items.push(...picks.map((e, i) => pickedItem(ws, e, i)))
+  /** Déjà travaillé par un exercice choisi : le proposer une deuxième fois, sous un autre nom, ferait doublon. */
+  const claimed = new Set(picks.flatMap((e) => e.skillIds.map((id) => `skill:${id}`)))
+  const picked = new Set(picks.map((e) => e.id))
+  const program = trainingOf(ws, today, importance)
+  const training = program.items.filter((i) => !claimed.has(i.key) && !(i.exerciseId && picked.has(i.exerciseId)))
   items.push(...training)
   /** Chapitres déjà travaillés compétence par compétence, aujourd'hui ou ce soir. */
   const trained = new Set([...training.map((i) => i.refId), ...ws.attempts.filter((a) => a.date === today).map((a) => a.chapterId)])
@@ -206,7 +246,7 @@ function gather(ws: Workspace, today: ISODate): { items: WorkItem[]; ahead: Trai
     })
   }
 
-  return { items: items.sort(byScore), ahead }
+  return { items: items.sort(byScore), ahead: (minutes, skip, only) => program.ahead(minutes, new Set([...skip, ...claimed]), only) }
 }
 
 const byScore = (a: WorkItem, b: WorkItem) => b.score - a.score || a.minutes - b.minutes || a.key.localeCompare(b.key)
@@ -229,11 +269,17 @@ export function doneMinutesBetween(ws: Workspace, from: ISODate, to: ISODate): n
   return total
 }
 
+/** Matière choisie par l'étudiant pour ce jour. Le lendemain, l'ordre de l'application reprend. */
+export function focusOf({ settings: { focus }, subjects }: Pick<Workspace, 'settings' | 'subjects'>, today: ISODate): string | null {
+  return focus?.date === today && subjects.some((s) => s.id === focus.subjectId) ? focus.subjectId : null
+}
+
 /**
  * Remplit la journée par ordre de priorité jusqu'au temps disponible.
  * Le travail obligatoire (retard, échéance du jour, prévu aujourd'hui) y figure
  * toujours : une journée surchargée doit se voir, pas se cacher.
  * S'il reste du temps avant l'objectif, les chapitres ouverts avancent plus vite que leur rythme minimal.
+ * La matière choisie pour ce jour passe devant : elle remplit la journée, les autres prennent le temps qui reste.
  * `skip` : activités déjà placées un autre jour, voir forecast.ts.
  */
 export function buildDayPlan(ws: Workspace, now: Date, skip: ReadonlySet<string> = new Set()): DayPlan {
@@ -247,18 +293,28 @@ export function buildDayPlan(ws: Workspace, now: Date, skip: ReadonlySet<string>
   const target = weekdayOf(today) >= 6 ? ws.settings.weekendMinutes : ws.settings.weekdayMinutes
   const capacityMinutes = study ?? Math.max(0, target - doneMinutes)
 
+  const focus = focusOf(ws, today)
   let plannedMinutes = items.filter((i) => i.mandatory).reduce((sum, i) => sum + i.minutes, 0)
   const chosen = new Set(items.filter((i) => i.mandatory))
-  for (const item of items) {
-    if (chosen.has(item) || plannedMinutes + item.minutes > capacityMinutes) continue
-    chosen.add(item)
-    plannedMinutes += item.minutes
+  const ahead: WorkItem[] = []
+  const placed = new Set([...skip, ...items.map((i) => i.key)])
+  const fill = (isWanted: (subjectId: string | null) => boolean) => {
+    for (const item of items) {
+      if (chosen.has(item) || !isWanted(item.subjectId) || plannedMinutes + item.minutes > capacityMinutes) continue
+      chosen.add(item)
+      plannedMinutes += item.minutes
+    }
+    const added = work.ahead(capacityMinutes - plannedMinutes, placed, isWanted)
+    ahead.push(...added)
+    plannedMinutes += added.reduce((sum, i) => sum + i.minutes, 0)
   }
-  const ahead = work.ahead(capacityMinutes - plannedMinutes, new Set([...skip, ...items.map((i) => i.key)]))
-  plannedMinutes += ahead.reduce((sum, i) => sum + i.minutes, 0)
+  if (focus !== null) fill((id) => id === focus)
+  fill((id) => focus === null || id !== focus)
+  /** La matière choisie d'abord, sans changer l'ordre à l'intérieur de chaque groupe. */
+  const ordered = (list: WorkItem[]) => (focus === null ? list : [...list.filter((i) => i.subjectId === focus), ...list.filter((i) => i.subjectId !== focus)])
   return {
-    today: [...items.filter((i) => chosen.has(i)), ...ahead],
-    later: items.filter((i) => !chosen.has(i)),
+    today: ordered([...items.filter((i) => chosen.has(i)), ...ahead]),
+    later: ordered(items.filter((i) => !chosen.has(i))),
     capacityMinutes,
     plannedMinutes,
     doneMinutes,

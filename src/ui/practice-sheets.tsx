@@ -1,15 +1,21 @@
 /** Feuilles de travail : restituer une connaissance, faire un exercice, consulter une compétence. */
-import { FileText } from 'lucide-react'
-import { useState } from 'react'
+import { ChevronRight, FileText } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { pickExercise, unpickExercise } from '../data/commands'
+import { startFocus } from '../data/focus-store'
 import { useRelayLink } from '../data/relay-db'
 import { formatMinutes, formatShortDate } from '../domain/dates'
 import { attemptResultLabels, autonomyLabels, contentOrigin, errorCategoryCriteria, errorCategoryLabels, knowledgeKindLabels, skillLevelLabels, stageLabels, writingLabels } from '../domain/labels'
 import { attemptResults, autonomyLevels, errorCategories, writingLevels, type Attempt, type Exercise, type Knowledge, type Skill } from '../domain/schema'
 import { isRecallable, isSlow, knowledgeState, knowledgeStateLabels, skillMastery } from '../pedagogy/mastery'
 import { VERIFY_AFTER_DAYS } from '../pedagogy/error-cycle'
+import { practiceMethod } from '../pedagogy/method'
+import { isPicked, pickedReason } from '../pedagogy/picked'
 import { needsAnalysis, recordExercise, recordRecall, removeAttempt, type ExerciseReport } from '../pedagogy/practice-service'
 import { assessSkill } from '../pedagogy/review-service'
+import { listedToday } from '../planning/day-list'
+import { buildDayPlan } from '../planning/engine'
 import { exerciseSubject } from '../relay/chat-service'
 import { exerciseThread, threadPath } from '../relay/threads'
 import { CheckList, NumberField, SelectField, TextArea, useDraft } from './components/fields'
@@ -147,14 +153,18 @@ export function ExerciseSheet({ exercise, minutes = null, onEdit, onSaved, onClo
     onSaved?.()
   }
   return (
-    <FormSheet title="Exercice" onClose={onClose} onSubmit={save}>
+    <FormSheet title="Exercice" onClose={onClose} onSubmit={save} closeLabel={draft.result ? 'Annuler' : 'Fermer'}>
       <div>
         <h3 className="text-xl font-bold break-words">{exercise.title}</h3>
         <Meta items={[stageLabels[exercise.stage], exercise.targetMinutes && `${formatMinutes(exercise.targetMinutes)} visées`, contentOrigin(exercise)]} />
       </div>
+      {/* Ouvert depuis le minuteur, l'exercice est déjà commencé. */}
+      {!onSaved && <ExerciseActions exercise={exercise} onClose={onClose} />}
       {skills.length > 0 ? (
-        <ul className="list-disc space-y-1 pl-5 text-[15px]">
-          {skills.map((s) => <li key={s.id}>{s.label}</li>)}
+        <ul className="text-[15px]">
+          {skills.map((s) => (
+            <li key={s.id}>{onSaved ? s.label : <Link to={`/seance/${s.id}`} onClick={onClose} className="flex min-h-11 items-center gap-1.5 text-accent"><span className="min-w-0 break-words">{s.label}</span><ChevronRight size={16} aria-hidden className="shrink-0" /></Link>}</li>
+          ))}
         </ul>
       ) : (
         <Notice>Cet exercice n’est relié à aucune compétence : son résultat ne prouvera rien.</Notice>
@@ -162,7 +172,11 @@ export function ExerciseSheet({ exercise, minutes = null, onEdit, onSaved, onClo
       {exercise.statement && <MathText text={exercise.statement} className="rounded-xl bg-bg px-3 py-2.5 text-[15px]" />}
       <Figures item={exercise} />
       <SourceLine item={exercise} />
-      {connected && <Button className="w-full" onClick={() => navigate(threadPath(exerciseThread(exercise, chapter(exercise.chapterId)?.status === 'connu')), { state: { subject: exerciseSubject(exercise) } })}>Montrer ma réponse à Claude</Button>}
+      {connected && <Button className="w-full" onClick={() => {
+        // La discussion peut être l'écran du dessous : la feuille se referme d'elle-même.
+        onClose()
+        navigate(threadPath(exerciseThread(exercise, chapter(exercise.chapterId)?.status === 'connu')), { state: { subject: exerciseSubject(exercise) } })
+      }}>Montrer ma réponse à Claude</Button>}
       {exercise.solution &&
         (showSolution ? (
           <MathText text={exercise.solution} className="rounded-xl bg-accent-soft px-3 py-2.5 text-[15px]" />
@@ -199,6 +213,31 @@ export function ExerciseSheet({ exercise, minutes = null, onEdit, onSaved, onClo
       {history.length > 0 && <AttemptHistory attempts={history} />}
       {onEdit && <Button variant="ghost" className="w-full" onClick={onEdit}>Modifier l’exercice</Button>}
     </FormSheet>
+  )
+}
+
+/** Le commencer tout de suite, ou le garder pour plus tard dans la seule liste à faire. */
+function ExerciseActions({ exercise, onClose }: { exercise: Exercise; onClose: () => void }) {
+  const { ws, now } = useWorkspace()
+  const navigate = useNavigate()
+  const { pathname, search } = useLocation()
+  const picked = isPicked(exercise, ws)
+  const planned = useMemo(() => listedToday(buildDayPlan(ws, now)).has(exercise.id), [ws, now, exercise.id])
+  const start = () => {
+    startFocus({ key: `exercise:${exercise.id}`, title: exercise.title, method: practiceMethod(exercise.stage), minutes: exercise.targetMinutes, back: pathname + search })
+    onClose()
+    navigate('/focus')
+  }
+  return (
+    <div>
+      <div className="flex gap-2">
+        <Button variant="primary" className="flex-1" onClick={start}>Commencer</Button>
+        <Button className="flex-1 px-3" onClick={() => void (picked ? unpickExercise(exercise) : pickExercise(exercise))}>
+          {picked ? 'Retirer de ma liste' : planned ? 'Faire en premier' : 'Ajouter à ma liste'}
+        </Button>
+      </div>
+      {(picked || planned) && <p className="mt-1.5 text-sm text-muted" role="status">{picked ? `Dans ta liste. ${pickedReason(exercise)}.` : 'Déjà prévu dans ta liste d’aujourd’hui.'}</p>}
+    </div>
   )
 }
 

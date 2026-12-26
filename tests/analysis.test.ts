@@ -111,7 +111,7 @@ describe('analyse d’un cours', () => {
     // Le chapitre entre dans le programme, sans qu'aucune compétence ne soit déclarée acquise.
     expect(ws.chapters[0]!.status).toBe('en_cours')
     expect(chapterPaces(ws, today)).toMatchObject([{ skills: 1, solid: 0, remaining: 2, blocked: [] }])
-    expect(trainingOf(ws, today, () => 0).items).toMatchObject([{ title: 'S’exercer : Montrer qu’une suite converge' }])
+    expect(trainingOf(ws, today, () => 0).items).toMatchObject([{ title: 'Cours puis exercice : Montrer qu’une suite converge' }])
 
     // Ajouter de nouveau ne double rien et ne change pas ce que l'étudiant a corrigé.
     await db.knowledge.update(ws.knowledge[0]!.id, { content: 'Mon énoncé corrigé.' })
@@ -221,7 +221,9 @@ describe('une conversation par chose à faire', () => {
     expect(read({ source: 'error-review', refId: '' })!.context).toContain('Signe oublié')
     expect(read({ source: 'recall', refId: '' })!.title).toBe('Récitation')
     expect(describeThread(ws, 'tache:disparue', today)).toBeNull()
-    expect(exerciseThread(exercise({ skillIds: [], chapterId: 'c' }))).toBe('chapitre:c')
+    // L'exercice se discute au même endroit, qu'on l'ouvre de la liste ou du chapitre.
+    expect(exerciseThread(exercise({ id: 'x', skillIds: ['k'] }))).toBe(threadOf({ source: 'practice', refId: 'c', skillId: 'k', exerciseId: 'x' }))
+    expect(exerciseThread(exercise({ id: 'x', skillIds: [] }))).toBe(threadOf({ source: 'practice', refId: 'c', exerciseId: 'x' }))
   })
 })
 

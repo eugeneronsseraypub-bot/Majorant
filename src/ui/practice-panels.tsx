@@ -1,6 +1,7 @@
 /** Prochaine activité et panneaux de travail, communs au chapitre, à la séance et au carnet d'erreurs. */
 import { Play } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { pickExercise } from '../data/commands'
 import { startFocus } from '../data/focus-store'
 import { stageLabels } from '../domain/labels'
 import type { Exercise, Knowledge, NewEntity, Skill } from '../domain/schema'
@@ -71,7 +72,7 @@ export function describe(next: Recommendation): { title: string; action: string;
 }
 
 /** Carte de la prochaine activité, avec sa raison. */
-export function NextStep({ label, next, showSession = false, onOpen }: { label: string; next: Recommendation; showSession?: boolean; onOpen: (panel: PracticePanel) => void }) {
+export function NextStep({ label, next, showSession = false, listed, onOpen }: { label: string; next: Recommendation; showSession?: boolean; /** Vrai : c'est aussi ce que dit la liste du jour. Faux : on peut l'y mettre. */ listed?: boolean; onOpen: (panel: PracticePanel) => void }) {
   const { title, action, panel } = describe(next)
   const skill = next.type === 'connaissance' ? null : next.skill
   const navigate = useNavigate()
@@ -85,7 +86,7 @@ export function NextStep({ label, next, showSession = false, onOpen }: { label: 
       <p className="text-[15px] font-semibold text-accent">{label}</p>
       <h2 className="mt-1 text-[22px] leading-[1.2] font-semibold tracking-[-0.02em] break-words">{title}</h2>
       {showSession && next.type === 'exercice' && skill && <p className="mt-0.5 text-[15px] break-words">{skill.label}</p>}
-      <p className="mt-1 text-[15px] text-muted">{next.reason}</p>
+      <p className="mt-1 text-[15px] text-muted">{next.reason}{listed && ' Dans ta liste du jour.'}</p>
       {next.error && (
         <p className="mt-2 line-clamp-3 rounded-xl bg-sunken px-3 py-2 text-[15px] break-words">Erreur en cause : {next.error.description}</p>
       )}
@@ -96,6 +97,7 @@ export function NextStep({ label, next, showSession = false, onOpen }: { label: 
             <Button className="flex-1" onClick={() => onOpen(panel)}>Noter le résultat</Button>
             {showSession && skill && <ButtonLink to={`/seance/${skill.id}`} className="flex-1">Séance guidée</ButtonLink>}
           </div>
+          {listed === false && <Button variant="ghost" className="mt-1 w-full" onClick={() => void pickExercise(next.exercise)}>Ajouter à ma liste du jour</Button>}
         </>
       ) : (
         <div className="mt-4 flex flex-wrap gap-2">

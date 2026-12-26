@@ -47,17 +47,39 @@ export const relayPathwaySchema = z.object({
   last: z.string().trim().max(200),
 })
 
+/**
+ * Exercice que Claude met dans la liste à faire. Sans énoncé : un exercice déjà enregistré, désigné par son titre.
+ * Avec énoncé : un nouvel exercice, écrit par lui. Chapitre et compétence arrivent par leur titre.
+ */
+export const relayExerciseSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  chapter: z.string().trim().max(200),
+  skill: z.string().trim().max(200),
+  statement: z.string().trim().max(4000),
+  solution: z.string().trim().max(6000),
+  stage: z.enum(exerciseStages),
+  minutes: z.number().int().min(2).max(180),
+  /** Question du chat à laquelle il répond : l'exercice s'affiche sous la réponse. */
+  question: z.string().max(60),
+})
+
+/** Matière que l'étudiant veut travailler ce jour-là. Vide : l'ordre habituel. */
+export const relayFocusSchema = z.object({ title: z.string().trim().min(1).max(200), subject: z.string().trim().max(100) })
+
 const action = z.object({ id: z.string().min(1), seq: z.number().int().positive(), createdAt: z.string() })
 /** Action rangée par le relais, dans l'ordre de `seq`, et appliquée une seule fois par appareil. */
 export const relayActionSchema = z.discriminatedUnion('type', [
   action.extend({ type: z.literal('creer_tache'), task: relayTaskSchema }),
   action.extend({ type: z.literal('creer_echeance'), deadline: relayDeadlineSchema }),
   action.extend({ type: z.literal('regler_parcours'), pathway: relayPathwaySchema }),
+  action.extend({ type: z.literal('lister_exercice'), exercise: relayExerciseSchema }),
+  action.extend({ type: z.literal('choisir_matiere'), focus: relayFocusSchema }),
 ])
 
 export type RelayTask = z.infer<typeof relayTaskSchema>
 export type RelayDeadline = z.infer<typeof relayDeadlineSchema>
 export type RelayPathway = z.infer<typeof relayPathwaySchema>
+export type RelayExercise = z.infer<typeof relayExerciseSchema>
 export type RelayAction = z.infer<typeof relayActionSchema>
 
 /** Une copie de DS entière. Chaque photo occupe la mémoire de l'iPhone et consomme l'abonnement Claude. */

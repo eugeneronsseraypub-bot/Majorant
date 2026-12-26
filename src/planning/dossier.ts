@@ -9,8 +9,9 @@ import { errorState } from '../pedagogy/error-cycle'
 import { earnedBadges, longestRun, notedDays, streak, weeklyChallenge, weekRecap, type ChallengeId, type MascotMemory, type MascotPrefs } from '../pedagogy/mascot'
 import { chapterMastery, MAX_LEVEL, skillMastery } from '../pedagogy/mastery'
 import { balanceAdvice, balanceOf } from './balance'
+import { subjectChoices } from './day-list'
 import { effortOn, type Demand } from './drive'
-import { buildDayPlan } from './engine'
+import { buildDayPlan, focusOf, type WorkItem } from './engine'
 import { habitsOf, messageEffects, reasonLabels, triedLines } from './habits'
 import { aboutOf, formLabels, formOn, onHoliday, questions, type FactId } from '../pedagogy/acquaintance'
 import { pathwayOf } from './pathway'
@@ -19,6 +20,7 @@ import type { Voice } from './voice'
 import { overallProgress, widgetDays } from './widget-days'
 
 const RECENT_ATTEMPTS = 15
+const WAITING_ITEMS = 10
 const DEADLINE_DAYS = 30
 /** Treize semaines de jours notés : de quoi dessiner la régularité, pour le widget comme pour Jarvis. */
 const REGULARITY_DAYS = 91
@@ -45,6 +47,10 @@ export function buildDossier(ws: Workspace, now: Date, today: ISODate, tone?: Re
   const about = aboutOf(ws)
   const form = formOn(about, today)
   const effort = effortOn(ws, today, demand)
+  const listed = (item: WorkItem) => ({
+    quoi: item.title, ...(item.detail && { competence: item.detail }), ...(item.source === 'practice' && { chapitre: chapterTitle(item.refId) }),
+    minutes: item.minutes, pourquoi: item.reason, matiere: subjectName(item.subjectId),
+  })
   return {
     note: 'Faits notés dans Majorant. Une séance ou un exercice non noté n’y figure pas : l’absence de données ne prouve pas l’absence de travail. Les niveaux viennent des essais notés, jamais d’une auto-évaluation.',
     aujourdhui: today,
@@ -65,8 +71,16 @@ export function buildDossier(ws: Workspace, now: Date, today: ISODate, tone?: Re
       serie: streak(ws, today),
       record: longestRun(notedDays(ws)),
     },
+    /** La liste que l'étudiant voit à l'accueil, dans cet ordre et avec ces titres. */
     programme_du_jour: {
-      a_faire: plan.today.map((item) => ({ quoi: item.title, minutes: item.minutes, pourquoi: item.reason, matiere: subjectName(item.subjectId) })),
+      matiere_choisie: subjectName(focusOf(ws, today)),
+      /** Ce que l'étudiant verra en premier s'il choisit cette matière. */
+      premier_si_matiere_choisie: subjectChoices(ws, plan, today).flatMap(({ id, name }) => {
+        const [first] = buildDayPlan({ ...ws, settings: { ...ws.settings, focus: { date: today, subjectId: id } } }, now).today
+        return first?.subjectId === id ? [{ ...listed(first), matiere: name }] : []
+      }),
+      a_faire: plan.today.map(listed),
+      peut_attendre: plan.later.slice(0, WAITING_ITEMS).map(listed),
       minutes_prevues: plan.plannedMinutes,
       minutes_faites: plan.doneMinutes,
       minutes_disponibles: plan.capacityMinutes,

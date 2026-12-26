@@ -4,9 +4,10 @@
  * Fonctions pures. Claude ne reçoit que ce que `describeThread` écrit, rien d'autre.
  */
 import { formatLongDate, type ISODate } from '../domain/dates'
-import { deadlineKindLabels, errorCategoryLabels, knowledgeKindLabels, skillLevelLabels, taskKindLabels } from '../domain/labels'
+import { deadlineKindLabels, errorCategoryLabels, exerciseStageLabels, knowledgeKindLabels, skillLevelLabels, taskKindLabels } from '../domain/labels'
 import type { Exercise, Knowledge, Workspace } from '../domain/schema'
 import { skillMastery } from '../pedagogy/mastery'
+import { exerciseState } from '../pedagogy/picked'
 import { courseOf, skillSession } from '../pedagogy/session'
 import type { WorkItem } from '../planning/engine'
 import { trainingOf } from '../planning/training'
@@ -16,11 +17,12 @@ export const GENERAL = ''
 export const JARVIS = 'jarvis'
 export const JARVIS_CONTEXT = 'Conversation avec Jarvis, ton coach : organisation, motivation, difficultés, bilans. Ce n’est pas une question sur un exercice précis.'
 const MAX_CONTEXT = 4000
+const MAX_EXERCISES = 12
 
 export function threadOf(item: Pick<WorkItem, 'source' | 'refId' | 'skillId' | 'exerciseId'>): string {
   switch (item.source) {
     case 'task': return `tache:${item.refId}`
-    case 'practice': return item.exerciseId ? `exercice:${item.exerciseId}` : item.skillId ? `competence:${item.skillId}` : chapterThread(item.refId)
+    case 'practice': return item.skillId ? `competence:${item.skillId}` : item.exerciseId ? `exercice:${item.exerciseId}` : chapterThread(item.refId)
     case 'chapter-review': return chapterThread(item.refId)
     case 'deadline-prep': return `echeance:${item.refId}`
     case 'error-review': return 'erreurs'
@@ -28,12 +30,16 @@ export function threadOf(item: Pick<WorkItem, 'source' | 'refId' | 'skillId' | '
   }
 }
 export const chapterThread = (chapterId: string) => `chapitre:${chapterId}`
-/** Un exercice se discute avec la compétence qu'il travaille, sauf le rappel isolé d'un chapitre connu. */
-export const exerciseThread = ({ id, skillIds, chapterId }: Pick<Exercise, 'id' | 'skillIds' | 'chapterId'>, known = false) => (known ? `exercice:${id}` : skillIds[0] ? `competence:${skillIds[0]}` : chapterThread(chapterId))
+/** Un exercice se discute avec la compétence qu'il travaille, sauf sans compétence ou dans un chapitre connu : il a alors sa propre conversation. Même règle que `threadOf`. */
+export const exerciseThread = ({ id, skillIds }: Pick<Exercise, 'id' | 'skillIds'>, known = false) => (known || !skillIds[0] ? `exercice:${id}` : `competence:${skillIds[0]}`)
 
 export const threadPath = (thread: string) => (thread ? `/assistant/${encodeURIComponent(thread)}` : '/assistant')
 
 const point = (k: Knowledge) => `- ${knowledgeKindLabels[k.kind]} : ${k.title}${k.content ? `\n${k.content}` : ''}`
+
+/** Titres exacts, étape et résultat : Claude propose un exercice qui existe, sous le nom que l'étudiant voit. */
+const exerciseList = (ws: Workspace, exercises: Exercise[]) =>
+  exercises.length > 0 && `Exercices déjà dans Majorant :\n${exercises.slice(0, MAX_EXERCISES).map((e) => `- ${e.title} (${exerciseStageLabels[e.stage].toLowerCase()}, ${exerciseState(e, ws).toLowerCase()})`).join('\n')}`
 
 /** Titre et contexte transmis à Claude. Null si la chose à faire n'existe plus. */
 export function describeThread(ws: Workspace, thread: string, today: ISODate): { title: string; context: string } | null {
@@ -69,6 +75,7 @@ export function describeThread(ws: Workspace, thread: string, today: ISODate): {
         ...place(skill.chapterId),
         `Niveau prouvé : ${skillLevelLabels[level] ?? ''}. ${missing ?? ''}`,
         next?.type === 'exercice' && `Exercice proposé maintenant : ${next.exercise.title}\n${next.exercise.statement}`,
+        exerciseList(ws, ws.exercises.filter((e) => e.skillIds.includes(id))),
         linked && `Cours utile, tel qu’enregistré par l’étudiant :\n${[...items, ...open].map(point).join('\n')}`,
       ])
     }
@@ -84,6 +91,7 @@ export function describeThread(ws: Workspace, thread: string, today: ISODate): {
       return result(chapter.title, [
         ...place(id),
         skills.length > 0 && `Compétences :\n${skills.map((s) => `- ${s.label} (${(skillLevelLabels[skillMastery(s.id, ws.attempts).level] ?? '').toLowerCase()})`).join('\n')}`,
+        exerciseList(ws, ws.exercises.filter((e) => e.chapterId === id)),
         points.length > 0 && `Points de cours enregistrés : ${points.map((k) => k.title).join(' ; ')}`,
       ])
     }

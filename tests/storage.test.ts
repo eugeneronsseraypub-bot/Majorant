@@ -3,7 +3,7 @@ import { strToU8, zipSync } from 'fflate'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createBackup, deleteAllData, readBackup, restoreBackup } from '../src/backup/backup-service'
 import { daysWithoutBackup } from '../src/backup/reminder'
-import { addKnowledge, addPcsiSubjects, deleteChapter, deleteDeadline, deleteDocument, deleteExercise, deleteKnowledge, deleteSkill, deleteSubject, setTaskDone } from '../src/data/commands'
+import { addKnowledge, addPcsiSubjects, deleteChapter, deleteDeadline, deleteDocument, deleteExercise, deleteKnowledge, deleteSkill, deleteSubject, pickExercise, setTaskDone } from '../src/data/commands'
 import { db, entityTables, MajorantDatabase } from '../src/data/db'
 import { clearDemo, loadDemo } from '../src/data/demo'
 import { exercises, loadWorkspace, skills, subjects, tasks, updateSettings } from '../src/data/repositories'
@@ -429,7 +429,9 @@ describe('sauvegarde', () => {
 
   it('restaure à l’identique, PDF et réglages compris', async () => {
     await loadDemo(today)
-    await updateSettings({ weekdayMinutes: 240 })
+    const [listed] = await db.exercises.toArray()
+    await pickExercise(listed!)
+    await updateSettings({ weekdayMinutes: 240, focus: { date: today, subjectId: (await db.subjects.toArray())[0]!.id } })
     const meta = await importPdf(pdf(), details, onePage)
     const before = await snapshot()
     const file = await createBackup({ includeDocuments: true })
@@ -439,7 +441,8 @@ describe('sauvegarde', () => {
 
     expect(await snapshot()).toEqual(before)
     expect(new TextDecoder().decode((await db.documentFiles.get(meta.id))!.data)).toBe('%PDF-1.7 contenu')
-    expect((await loadWorkspace()).settings.weekdayMinutes).toBe(240)
+    expect((await loadWorkspace()).settings).toMatchObject({ weekdayMinutes: 240, focus: { date: today } })
+    expect((await db.exercises.get(listed!.id))!.picked).toMatchObject({ by: 'etudiant' })
   })
   it('sans documents, ne touche pas aux PDF présents', async () => {
     const meta = await importPdf(pdf(), details, onePage)

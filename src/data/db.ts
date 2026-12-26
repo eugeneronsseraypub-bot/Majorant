@@ -23,7 +23,7 @@ import { upgradeDocumentToV3, upgradeErrorToV4, upgradeSkillToV4, upgradeSourced
  * Version du schéma de données, enregistrée dans chaque sauvegarde.
  * Toute évolution ajoute un bloc `this.version(n)` : ne jamais modifier un bloc publié.
  */
-export const SCHEMA_VERSION = 10
+export const SCHEMA_VERSION = 11
 
 export class MajorantDatabase extends Dexie {
   subjects!: Table<Subject, string>
@@ -111,6 +111,8 @@ export class MajorantDatabase extends Dexie {
     this.version(9).stores({ signals: 'id, date' })
     // Chapitres : avancement « connu », déclaré par l'étudiant. Rien à convertir, aucune donnée touchée.
     this.version(10).stores({})
+    // Liste à faire : `picked` facultatif sur les exercices, `focus` facultatif dans les réglages. Rien à convertir, aucune donnée touchée.
+    this.version(11).stores({})
   }
 }
 

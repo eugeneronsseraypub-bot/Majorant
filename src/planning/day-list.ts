@@ -1,0 +1,89 @@
+/**
+ * La liste du jour : un seul endroit pour ce qui reste à faire et ce qui est fait.
+ * Les autres écrans la relisent au lieu de proposer autre chose. Fonctions pures.
+ */
+import { toISODate, type ISODate } from '../domain/dates'
+import type { Attempt, Exercise, Subject, Task, Workspace } from '../domain/schema'
+import type { Recommendation } from '../pedagogy/choice'
+import { isPicked } from '../pedagogy/picked'
+import { chapterProgress } from '../pedagogy/progress'
+import { skillSession } from '../pedagogy/session'
+import { buildDayPlan, focusOf, type DayPlan, type WorkItem } from './engine'
+import { openChapters } from './pathway'
+
+/** Prochain exercice d'un chapitre : celui de la liste du jour s'il y en a un, sinon la suite du chapitre. */
+export function chapterNext(ws: Workspace, chapterId: string, now: Date): { next: Recommendation | null; listed: boolean } {
+  const today = toISODate(now)
+  const { next } = chapterProgress(ws, chapterId, today)
+  // Une erreur à corriger garde sa place : la liste la compte dans le carnet d'erreurs.
+  if (next?.error) return { next, listed: false }
+  const { today: planned, later } = buildDayPlan(ws, now)
+  const item = [...planned, ...later].find((i) => i.source === 'practice' && i.refId === chapterId)
+  if (!item) return { next, listed: false }
+  const skill = ws.skills.find((s) => s.id === item.skillId) ?? null
+  const step = skill && skillSession(ws, skill, today).next
+  const exercise = ws.exercises.find((e) => e.id === item.exerciseId)
+  if (exercise && !(step?.type === 'exercice' && step.exercise.id === exercise.id)) return { next: { type: 'exercice', exercise, skill, reason: `${item.reason}.` }, listed: true }
+  return step ? { next: step, listed: true } : { next, listed: false }
+}
+
+/** Matières que l'étudiant peut faire passer en premier : celles où il reste quelque chose à faire, dans leur ordre habituel. */
+export function subjectChoices(ws: Workspace, plan: Pick<DayPlan, 'today' | 'later'>, today: ISODate): Subject[] {
+  const open = openChapters(ws, today)
+  const taught = new Set(ws.skills.map((s) => s.chapterId))
+  const useful = new Set<string | null>([
+    focusOf(ws, today),
+    ...[...plan.today, ...plan.later].map((i) => i.subjectId),
+    ...ws.chapters.filter((c) => open.has(c.id) && taught.has(c.id)).map((c) => c.subjectId),
+  ])
+  return ws.subjects.filter((s) => useful.has(s.id))
+}
+
+export interface DoneToday {
+  tasks: Task[]
+  /** Exercices essayés, le plus récent d'abord. */
+  exercises: Attempt[]
+  /** Points de cours récités. */
+  recited: number
+}
+
+export function doneToday(ws: Workspace, today: ISODate): DoneToday {
+  const attempts = ws.attempts.filter((a) => a.date === today)
+  return {
+    tasks: ws.tasks.filter((t) => t.completedAt !== null && toISODate(new Date(t.completedAt)) === today),
+    exercises: attempts.filter((a) => a.targetType === 'exercice').reverse(),
+    recited: new Set(attempts.filter((a) => a.targetType === 'connaissance').map((a) => a.targetId)).size,
+  }
+}
+
+/** Exercices déjà dans la liste du jour, choisis ou proposés par l'application. */
+export const listedToday = (plan: Pick<DayPlan, 'today'>): Set<string> => new Set(plan.today.flatMap((i: WorkItem) => i.exerciseId ?? []))
+
+export interface ExerciseGroup {
+  /** Chapitre ouvert en ce moment : montré avant les autres. */
+  current: boolean
+  chapterId: string
+  title: string
+  subjectId: string
+  exercises: Exercise[]
+}
+
+/** Tous les exercices enregistrés, chapitre par chapitre, matière par matière. `matches` filtre sur le titre de l'exercice, du chapitre ou de la compétence. */
+export function exerciseGroups(ws: Workspace, today: ISODate, subjectId: string | null, matches: (text: string) => boolean): ExerciseGroup[] {
+  const open = openChapters(ws, today)
+  const rank = new Map(ws.subjects.map((s, i) => [s.id, i]))
+  const labels = new Map(ws.skills.map((s) => [s.id, s.label]))
+  return ws.chapters
+    .filter((c) => subjectId === null || c.subjectId === subjectId)
+    .sort((a, b) => (rank.get(a.subjectId) ?? 0) - (rank.get(b.subjectId) ?? 0) || a.order - b.order)
+    .map((chapter) => ({
+      current: open.has(chapter.id),
+      chapterId: chapter.id, title: chapter.title, subjectId: chapter.subjectId,
+      exercises: ws.exercises.filter((e) => e.chapterId === chapter.id && matches([e.title, chapter.title, ...e.skillIds.map((id) => labels.get(id) ?? '')].join(' '))),
+    }))
+    .filter((g) => g.exercises.length > 0)
+}
+
+/** Exercices écrits ou rappelés par Claude dans une réponse du chat. */
+export const proposedIn = (ws: Pick<Workspace, 'exercises' | 'attempts'>, question: string): { exercise: Exercise; waiting: boolean }[] =>
+  ws.exercises.filter((e) => e.picked?.question === question).map((exercise) => ({ exercise, waiting: isPicked(exercise, ws) }))

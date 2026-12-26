@@ -32,7 +32,7 @@ describe('départ en cinq minutes', () => {
     const skilled = { chapters: [active], skills: [skill({ id: 'k', knowledgeIds: ['def', 'th'] })], exercises: [exercise({ id: 'x', skillIds: ['k'], title: 'TD 1' })] }
     // Le cours utile d'abord, puis l'exercice.
     expect(targetOf(workspace({ ...skilled, knowledge: course }))).toMatchObject({ key: 'depart:skill:k', back: '/seance/k', points: ['Borne supérieure', 'Théorème de la borne'] })
-    expect(targetOf(workspace(skilled))).toMatchObject({ key: 'exercise:x', back: '/seance/k', points: [] })
+    expect(targetOf(workspace(skilled))).toMatchObject({ key: 'exercise:x', title: 'TD 1', back: '/', points: [] })
     const reciting = targetOf(workspace({ chapters: [active], knowledge: course }))
     expect(reciting).toMatchObject({ back: '/recitation', points: ['Borne supérieure', 'Théorème de la borne'] })
   })

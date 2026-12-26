@@ -5,9 +5,10 @@ import worker from '../relais/src/index'
 import { deleteAllData } from '../src/backup/backup-service'
 import { db } from '../src/data/db'
 import { relayDb } from '../src/data/relay-db'
-import { chapters, tasks } from '../src/data/repositories'
+import { unpickExercise } from '../src/data/commands'
+import { chapters, exercises, tasks } from '../src/data/repositories'
 import { connectRelay, disconnectRelay, markRelaySeen, RelayError, syncRelay } from '../src/relay/relay-service'
-import { chapter, subject } from './factories'
+import { chapter, exercise, skill, subject } from './factories'
 import { claude, CODE, fakeEnv, RELAY, signIn, SITE } from './fake-relay'
 
 let env: Env
@@ -37,6 +38,14 @@ const tool = (name: string, args: object) => agent.call(name, args)
 const create = (cle: string, more: object = {}) => tool('creer_tache', { titre: `Tâche ${cle}`, minutes: 30, cle, ...more })
 const connect = (name = 'iPhone') => connectRelay(`${RELAY}#${CODE}`, name)
 const receivedBy = async () => (JSON.parse((await tool('etat_du_relais', {})).text) as { taches: { titre: string; recue_par: string[] }[] }).taches.map((t) => [t.titre, t.recue_par])
+
+const seedCourse = async () => {
+  await db.subjects.add(subject({ id: 'p', name: 'Physique' }))
+  await db.chapters.bulkAdd([chapter({ id: 'm1', subjectId: 'p', title: 'M1. Cinématique' }), chapter({ id: 'm2', subjectId: 'p', title: 'M2. Dynamique' })])
+  await db.skills.add(skill({ id: 'k2', chapterId: 'm2', label: 'Écrire le PFD' }))
+  // Même titre dans deux chapitres : le chapitre nommé tranche.
+  await db.exercises.bulkAdd(['m1', 'm2'].map((chapterId, i) => exercise({ id: `x${i + 1}`, chapterId, title: 'TD 1, exercice 2', skillIds: [], statement: 'Énoncé du TD.', updatedAt: '2026-01-01T08:00:00.000Z' })))
+}
 
 describe('de Claude à Majorant', () => {
   it('fait apparaître la tâche demandée, avec ses détails, et confirme la réception', async () => {
@@ -119,6 +128,62 @@ describe('de Claude à Majorant', () => {
     expect((await db.chapters.toArray()).every((c) => c.status === 'a_venir')).toBe(true)
     expect((await relayDb.link.get('app'))!.unseen).toEqual(['rien, chapitre introuvable en Physique : Thermo', 'rien, matière introuvable : Latin'])
   })
+  it('met dans la liste un exercice existant ou un nouveau, une seule fois', async () => {
+    await connect()
+    await seedCourse()
+    const picked = async () => (await db.exercises.orderBy('id').toArray()).filter((e) => e.picked && !e.picked.removed).map((e) => e.title)
+    const unseen = async () => (await relayDb.link.get('app'))!.unseen
+    await tool('mettre_dans_la_liste', { titre: 'td 1, exercice 2', chapitre: 'M2', question: 'q-1', cle: 'q-1-1' })
+    await tool('mettre_dans_la_liste', { titre: 'Tir incliné avec frottements', chapitre: 'M2. Dynamique', competence: 'Écrire le PFD', enonce: 'Une bille est lancée. $v_0 = 5$', corrige: 'On projette.', etape: 'intermediaire', minutes: 25, question: 'q-2', cle: 'q-2-1' })
+    await tool('mettre_dans_la_liste', { titre: 'Exercice fantôme', chapitre: 'M2', cle: 'q-3-1' })
+    await syncRelay()
+    expect((await db.exercises.get('x2'))!.picked).toMatchObject({ by: 'claude', question: 'q-1' })
+    const added = (await db.exercises.filter((e) => e.title === 'Tir incliné avec frottements').first())!
+    // Écrit par Claude : signalé comme tel, relié à la compétence, avec son énoncé et son corrigé.
+    expect(added).toMatchObject({ chapterId: 'm2', skillIds: ['k2'], origin: 'genere', documentId: null, stage: 'intermediaire', targetMinutes: 25, statement: 'Une bille est lancée. $v_0 = 5$', solution: 'On projette.', picked: { by: 'claude', question: 'q-2' } })
+    expect(await unseen()).toEqual(['TD 1, exercice 2', 'Tir incliné avec frottements', 'rien, exercice introuvable : Exercice fantôme'])
+
+    // Téléphone reconnecté : ce que l'étudiant a retiré ou modifié depuis ne revient pas.
+    await unpickExercise((await db.exercises.get('x2'))!)
+    await exercises.update(added.id, { statement: 'Mon énoncé.' })
+    await relayDb.link.toCollection().modify({ cursor: 0, unseen: [] })
+    await syncRelay()
+    expect(await picked()).toEqual(['Tir incliné avec frottements'])
+    expect((await db.exercises.get(added.id))!.statement).toBe('Mon énoncé.')
+    expect(await db.exercises.count()).toBe(3)
+  })
+  it('retrouve le chapitre et la compétence par la discussion, et ne perd pas un énoncé dont le titre est pris', async () => {
+    await connect()
+    await seedCourse()
+    await relayDb.messages.add({ id: 'q-1', author: 'moi', thread: 'competence:k2', context: '', text: 'Et ensuite ?', subject: null, photos: [], createdAt: '2027-01-05T17:00:00.000Z', status: 'attente', sentAt: null, error: '', unread: false })
+    await tool('mettre_dans_la_liste', { titre: 'TD 1, exercice 2', competence: 'Intitulé mal recopié', enonce: 'Avec d’autres données.', corrige: 'Fait.', question: 'q-1', cle: 'q-1-1' })
+    await syncRelay()
+    expect((await db.exercises.get('x2'))!.picked).toBeUndefined()
+    expect(await db.exercises.filter((e) => e.statement === 'Avec d’autres données.').first()).toMatchObject({ title: 'TD 1, exercice 2 (variante)', chapterId: 'm2', skillIds: ['k2'] })
+  })
+  it('refuse un nouvel exercice sans corrigé ou sans place dans le cours', async () => {
+    expect(await tool('mettre_dans_la_liste', { titre: 'Neuf', chapitre: 'M2', enonce: 'Calculer.', cle: 'a' })).toMatchObject({ isError: true, text: expect.stringContaining('sans corrigé') as string })
+    expect(await tool('mettre_dans_la_liste', { titre: 'Neuf', enonce: 'Calculer.', corrige: '2', cle: 'b' })).toMatchObject({ isError: true, text: expect.stringContaining('sans chapitre') as string })
+  })
+  it('met une matière en premier, pour la journée seulement', async () => {
+    await connect()
+    await seedCourse()
+    const focus = async () => (await db.settings.get('app'))?.focus
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2027-01-05T17:00:00Z') })
+    agent = claude(env, (await signIn(env)).access_token)
+    await tool('matiere_du_jour', { matiere: 'physique', cle: 'a' })
+    await syncRelay()
+    expect(await focus()).toEqual({ date: '2027-01-05', subjectId: 'p' })
+    expect((await relayDb.link.get('app'))!.unseen).toEqual(['Physique en premier aujourd’hui'])
+    await tool('matiere_du_jour', { cle: 'b' })
+    await syncRelay()
+    expect(await focus()).toBeNull()
+    // Reçue le lendemain seulement : la journée d'hier est passée.
+    await tool('matiere_du_jour', { matiere: 'Physique', cle: 'c' })
+    vi.setSystemTime(new Date('2027-01-06T08:00:00Z'))
+    await syncRelay()
+    expect(await focus()).toBeNull()
+  })
   it('refuse une demande invalide sans rien ajouter', async () => {
     for (const bad of [{ minutes: 0 }, { minutes: 1000 }, { type: 'sieste' }, { pour_le: '2027-02-31' }, { pour_le: 'demain' }, { titre: ' ' }]) {
       expect((await create('a', bad)).isError).toBe(true)
@@ -185,7 +250,7 @@ describe('accès', () => {
 it('parle le protocole attendu par Claude', async () => {
   expect((await rpc('initialize', { protocolVersion: '2025-06-18' })).body.result).toMatchObject({ protocolVersion: '2025-06-18', serverInfo: { name: 'majorant' } })
   const { tools: list } = (await rpc('tools/list')).body.result as unknown as { tools: { name: string; inputSchema: { type: string; required?: string[] } }[] }
-  expect(list.map((t) => t.name)).toEqual(['creer_tache', 'creer_echeance', 'regler_parcours', 'etat_du_relais', 'lire_dossier', 'retenir', 'oublier', 'prochaine_question', 'lire_photo', 'proposer_contenu', 'ecrire_mots', 'ecrire_portrait', 'repondre'])
+  expect(list.map((t) => t.name)).toEqual(['creer_tache', 'creer_echeance', 'regler_parcours', 'mettre_dans_la_liste', 'matiere_du_jour', 'etat_du_relais', 'lire_dossier', 'retenir', 'oublier', 'prochaine_question', 'lire_photo', 'proposer_contenu', 'ecrire_mots', 'ecrire_portrait', 'repondre'])
   expect(list[0]!.inputSchema).toMatchObject({ type: 'object', required: ['titre', 'minutes', 'cle'] })
   expect((await rpc('inconnue')).body.error?.code).toBe(-32601)
   expect((await rpc('tools/call', { name: 'constructor' })).body.error?.code).toBe(-32602)

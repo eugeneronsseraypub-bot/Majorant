@@ -1,20 +1,23 @@
 import { ArrowUp, ImagePlus, SlidersHorizontal, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { useChat, useRelayLink, useThreads, useUnreadThreads, type ChatMessage, type ChatThread } from '../../data/relay-db'
+import { ANSWER_PREFIX, useChat, useRelayLink, useThreads, useUnreadThreads, type ChatMessage, type ChatThread } from '../../data/relay-db'
 import { formatShortDate, toISODate } from '../../domain/dates'
 import { MAX_PHOTOS } from '../../domain/relay'
+import { exerciseState } from '../../pedagogy/picked'
+import { proposedIn } from '../../planning/day-list'
 import { clearChat, deliver, isWaiting, markChatRead, needsRetry, receiveAnswers, sendQuestion, type NewQuestion } from '../../relay/chat-service'
 import { speakable } from '../../relay/math-text'
 import { preparePhoto } from '../../relay/photo'
 import { describeThread, GENERAL, JARVIS, threadPath } from '../../relay/threads'
 import { MathText } from '../components/MathText'
-import { ButtonLink, ConfirmButton, Empty, FoldedSection, List, Meta, Notice, Page, RowChevron } from '../components/primitives'
+import { Button, ButtonLink, ConfirmButton, Empty, FoldedSection, List, Meta, Notice, Page, RowChevron } from '../components/primitives'
 import { splitMood } from '../../pedagogy/mascot'
 import { Mascot } from '../components/Mascot'
 import { JarvisHeader, MemoryList, QuickQuestions } from '../jarvis'
 import { PortraitSection } from '../jarvis-portrait'
 import { AboutList, QuestionCard } from '../jarvis-word'
+import { ExerciseSheet } from '../practice-sheets'
 import { useWorkspace } from '../workspace'
 
 const POLL_MS = 5_000
@@ -131,6 +134,26 @@ function ThreadList({ threads }: { threads: ChatThread[] }) {
   )
 }
 
+/** Exercices que cette réponse a mis dans la liste : ils s'ouvrent d'ici, et restent dans le chapitre. */
+function ProposedExercises({ question }: { question: string }) {
+  const { ws, chapter } = useWorkspace()
+  const [opened, setOpened] = useState<string | null>(null)
+  const exercises = proposedIn(ws, question)
+  const exercise = ws.exercises.find((e) => e.id === opened)
+  return (
+    <>
+      {exercises.map(({ exercise: e, waiting }) => (
+        <div key={e.id} className="mt-3 rounded-2xl bg-sunken p-3.5">
+          <p className="leading-snug font-semibold break-words">{e.title}</p>
+          <Meta items={[waiting ? 'Dans ta liste du jour' : exerciseState(e, ws), chapter(e.chapterId)?.title]} />
+          <Button variant="primary" className="mt-3 w-full" onClick={() => setOpened(e.id)}>Ouvrir l’exercice</Button>
+        </div>
+      ))}
+      {exercise && <ExerciseSheet exercise={exercise} onClose={() => setOpened(null)} />}
+    </>
+  )
+}
+
 function Bubble({ message }: { message: ChatMessage }) {
   const { now } = useWorkspace()
   const mine = message.author === 'moi'
@@ -157,6 +180,7 @@ function Bubble({ message }: { message: ChatMessage }) {
             {message.added ? 'Déjà ajouté : revoir' : `Relire et ajouter (${message.proposal.skills.length + message.proposal.knowledge.length + message.proposal.exercises.length})`}
           </ButtonLink>
         )}
+        {!mine && <ProposedExercises question={message.id.slice(ANSWER_PREFIX.length)} />}
         {!mine && <ReadAloud text={text} />}
       </div>
       {mine && !retry && isWaiting(message) && <p role="status" className="mt-1 px-1 text-sm text-muted">{message.status === 'envoi' ? 'Envoi…' : message.analysis ? 'Claude lit tes pages. Compte quelques minutes, tu peux fermer l’application.' : 'Claude réfléchit…'}</p>}

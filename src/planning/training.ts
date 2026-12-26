@@ -121,12 +121,14 @@ function turn(skill: Skill, ws: Workspace, today: ISODate): number {
   return wait >= 2 ? 1 : 3
 }
 
+type SessionWork = Pick<WorkItem, 'title' | 'detail' | 'exerciseId' | 'minutes' | 'method'>
+
 export interface Training {
   items: WorkItem[]
   /** Points de cours à réciter aujourd'hui, dans l'ordre. */
   recall: Knowledge[]
-  /** Pour remplir le temps qu'il reste : la suite des chapitres ouverts, au-delà du rythme minimal. `skip` : clés déjà placées. */
-  ahead(minutes: number, skip: ReadonlySet<string>): WorkItem[]
+  /** Pour remplir le temps qu'il reste : la suite des chapitres ouverts, au-delà du rythme minimal. `skip` : clés déjà placées. `isWanted` : matières concernées. */
+  ahead(minutes: number, skip: ReadonlySet<string>, isWanted?: (subjectId: string | null) => boolean): WorkItem[]
 }
 
 export function trainingOf(ws: Workspace, today: ISODate, importance: (subjectId: string | null) => number): Training {
@@ -159,10 +161,10 @@ export function trainingOf(ws: Workspace, today: ISODate, importance: (subjectId
   }
 
   /** La suite des chapitres ouverts, une compétence de chacun à tour de rôle, tant qu'elle tient dans ce temps. */
-  function ahead(minutes: number, skip: ReadonlySet<string>): WorkItem[] {
+  function ahead(minutes: number, skip: ReadonlySet<string>, isWanted: (subjectId: string | null) => boolean = () => true): WorkItem[] {
     const taken = new Set([...skip, ...chosen.map((i) => i.key)])
     const queues = started
-      .filter((c) => open.has(c.id))
+      .filter((c) => open.has(c.id) && isWanted(c.subjectId))
       .sort((a, b) => position(a) - position(b) || importance(b.subjectId) - importance(a.subjectId))
       .map((chapter) => ({ chapter, queue: queueOf(skillsOf.get(chapter.id) ?? []).filter((s) => !taken.has(`skill:${s.skill.id}`)) }))
     const added: WorkItem[] = []
@@ -202,10 +204,10 @@ export function trainingOf(ws: Workspace, today: ISODate, importance: (subjectId
   }
 
   /** `rank` : place de l'activité dans son chapitre, pour que les autres s'intercalent. */
-  function skillItem(chapter: Chapter, skill: Skill, due: number, work: Pick<WorkItem, 'minutes' | 'method'>, rank: number): WorkItem {
+  function skillItem(chapter: Chapter, skill: Skill, due: number, work: SessionWork, rank: number): WorkItem {
     const { score, reason } = describe(chapter, due === 0, due === 2)
     return {
-      key: `skill:${skill.id}`, source: 'practice', refId: chapter.id, skillId: skill.id, title: `S’exercer : ${skill.label}`, subjectId: chapter.subjectId,
+      key: `skill:${skill.id}`, source: 'practice', refId: chapter.id, ...(!(chapter.status === 'connu' && work.exerciseId) && { skillId: skill.id }), subjectId: chapter.subjectId,
       ...work, score: score - rank * INTERLEAVING, reason, dueDate: null, inProgress: false, mandatory: false,
     }
   }
@@ -232,11 +234,12 @@ export function trainingOf(ws: Workspace, today: ISODate, importance: (subjectId
   }
 
   /** Cours nécessaire puis exercice. Null si rien n'est faisable, ou si le carnet d'erreurs s'en charge déjà. */
-  function sessionWork(skill: Skill): Pick<WorkItem, 'minutes' | 'method'> | null {
+  function sessionWork(skill: Skill): SessionWork | null {
     const own = focus(skill)
     const { next } = skillSession(own, skill, today)
     if (!next || next.type === 'a_ajouter' || (next.error?.nextReviewOn && next.error.nextReviewOn <= today)) return null
-    if (next.type === 'exercice') return { minutes: activityMinutes(next), method: practiceMethod(next.exercise.stage) }
+    // L'activité porte le titre de l'exercice : c'est celui que l'étudiant retrouve dans le chapitre, la séance et le chat.
+    if (next.type === 'exercice') return { title: next.exercise.title, detail: skill.label, exerciseId: next.exercise.id, minutes: activityMinutes(next), method: practiceMethod(next.exercise.stage) }
     const { items: course, linked } = courseOf(own, skill, today)
     // Le cours de tout un chapitre passe par le bloc de récitation, pas par chaque compétence.
     if (!linked) return null
@@ -244,7 +247,7 @@ export function trainingOf(ws: Workspace, today: ISODate, importance: (subjectId
     const missing = unknownCourse(own, skill, course)
     const unknown = missing.slice(0, missingCourse(course.length - missing.length, course.length))
     for (const k of unknown) covered.add(k.id)
-    return { minutes: unknown.reduce((sum, k) => sum + RECALL_MINUTES[k.kind], 0) + (exercise ? activityMinutes(exercise) : 0), method: practiceMethod('theorie') }
+    return { title: `${exercise?.type === 'exercice' ? 'Cours puis exercice' : 'Cours'} : ${skill.label}`, minutes: unknown.reduce((sum, k) => sum + RECALL_MINUTES[k.kind], 0) + (exercise ? activityMinutes(exercise) : 0), method: practiceMethod('theorie') }
   }
 
   /** Exercices sans compétence : ils restent proposés, un par chapitre et par jour. */
@@ -254,7 +257,7 @@ export function trainingOf(ws: Workspace, today: ISODate, importance: (subjectId
     if (next?.type !== 'exercice' || next.skill || next.error) return []
     const { score, reason } = describe(chapter, false, false)
     return [{
-      key: `practice:${chapter.id}`, source: 'practice', refId: chapter.id, method: practiceMethod(next.exercise.stage), title: `S’exercer : ${next.exercise.title}`, subjectId: chapter.subjectId,
+      key: `practice:${chapter.id}`, source: 'practice', refId: chapter.id, exerciseId: next.exercise.id, method: practiceMethod(next.exercise.stage), title: next.exercise.title, subjectId: chapter.subjectId,
       minutes: activityMinutes(next), score, reason, dueDate: null, inProgress: false, mandatory: false,
     }]
   }
@@ -265,9 +268,9 @@ export function trainingOf(ws: Workspace, today: ISODate, importance: (subjectId
     if (!reminder) return []
     const { chapter, exercise, exam } = reminder
     return [{
-      key: `reminder:${exercise.id}`, source: 'practice', refId: chapter.id, exerciseId: exercise.id, method: practiceMethod(exercise.stage), title: `Pour ne pas rouiller : ${exercise.title}`, subjectId: chapter.subjectId,
+      key: `reminder:${exercise.id}`, source: 'practice', refId: chapter.id, exerciseId: exercise.id, method: practiceMethod(exercise.stage), title: exercise.title, subjectId: chapter.subjectId,
       minutes: exercise.targetMinutes ?? STAGE_MINUTES[exercise.stage], score: REMINDER_SCORE + (exam ? EXAM_BONUS : 0) + importance(chapter.subjectId),
-      reason: exam ? `Au programme : ${exam.title}, ${formatDueDate(exam.date, today).toLowerCase()}` : `Chapitre connu : ${chapter.title}`,
+      reason: exam ? `Au programme : ${exam.title}, ${formatDueDate(exam.date, today).toLowerCase()}` : `Pour ne pas rouiller : ${chapter.title}`,
       dueDate: null, inProgress: false, mandatory: false,
     }]
   }

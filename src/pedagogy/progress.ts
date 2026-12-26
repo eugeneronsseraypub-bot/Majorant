@@ -8,6 +8,7 @@ import { triedOn, type Recommendation } from './choice'
 import { courseRole, isToLearn, isUsedWell, type CourseRole } from './course-role'
 import { correctionStep, openCycles } from './error-cycle'
 import { isProof, knowledgeState, MAX_LEVEL, skillMastery, SOLID_LEVEL, STAGE_RANK, type KnowledgeState, type SkillMastery } from './mastery'
+import { pickedExercises, pickedReason } from './picked'
 import { isCourseReady, pauseReason, skillSession } from './session'
 
 export interface SkillProgress {
@@ -66,6 +67,10 @@ export function chapterProgress(ws: Workspace, chapterId: string, today: ISODate
 function recommend(ws: Workspace, chapterId: string, today: ISODate, progress: Omit<ChapterProgress, 'next'>): Recommendation | null {
   const exercises = ws.exercises.filter((e) => e.chapterId === chapterId || e.skillIds.some((id) => progress.skills.some((s) => s.skill.id === id)))
   if (progress.knowledge.length === 0 && progress.skills.length === 0 && exercises.length === 0) return null
+
+  // 0. Ce que l'étudiant a mis dans sa liste : le chapitre ne propose pas autre chose que l'accueil.
+  const chosen = pickedExercises(ws).find((e) => exercises.includes(e))
+  if (chosen) return { type: 'exercice', exercise: chosen, skill: ws.skills.find((s) => chosen.skillIds.includes(s.id)) ?? null, reason: `${pickedReason(chosen)}.` }
 
   // 1. Une erreur à corriger ou à vérifier passe avant tout le reste.
   const correction = correctionStep(openCycles(ws, progress.skills.map((s) => s.skill.id), today).filter((c) => c.due))

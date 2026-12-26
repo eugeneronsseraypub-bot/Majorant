@@ -10,6 +10,7 @@ import { fits, pick, triedOn, type Recommendation } from './choice'
 import { isToLearn, isUsedWell } from './course-role'
 import { correctionStep, openCycles, type ErrorCycle } from './error-cycle'
 import { attemptsForSkill, attemptsOn, isProof, isRecallable, knowledgeState, MAX_LEVEL, skillMastery, STAGE_RANK, type SkillMastery } from './mastery'
+import { pickedExercises, pickedReason } from './picked'
 
 export const SESSION_STEPS = 1 + exerciseStages.length
 /** Au-delà, insister fatigue sans apprendre. */
@@ -136,6 +137,8 @@ export function skillSession(ws: Workspace, skill: Skill, today: ISODate): Skill
   const toConfirm = ws.knowledge.find((k) => course.has(k.id) && knowledgeState(k.id, ws.attempts) === 'a_confirmer' && !triedOn(ws, k.id, today))
   const practice = nextExercise(ws, skill, today, mastery)
   const confirm = toConfirm && recall(toConfirm, 'Restituée une fois : à confirmer un autre jour.')
+  // Un exercice choisi par l'étudiant, ou proposé par Claude, passe devant l'ordre de la séance, même en pause.
+  const chosen = pickedExercises(ws).find((e) => e.skillIds.includes(skill.id))
   // Toutes les étapes franchies : confirmer le cours vaut mieux que chercher un exercice de plus.
   const complete = steps.every((s) => s.state === 'validee' || s.state === 'absente')
   const last = complete && practice?.type === 'a_ajouter' ? [confirm, practice] : [practice, confirm]
@@ -152,7 +155,7 @@ export function skillSession(ws: Workspace, skill: Skill, today: ISODate): Skill
     errors,
     done: [...mastery.attempts, ...[...course].flatMap((id) => attemptsOn(id, ws.attempts))].filter((a) => a.date === today).sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
     pause,
-    next: allowed[0] ?? null,
+    next: chosen ? { type: 'exercice', exercise: chosen, skill, reason: `${pickedReason(chosen)}.` } : allowed[0] ?? null,
   }
 }
 

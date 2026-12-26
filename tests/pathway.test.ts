@@ -34,7 +34,7 @@ const both = (a: Workspace, b: Workspace): Workspace =>
 const tryAll = (ws: Workspace, chapterId: string, date: string, v: Partial<Attempt> = {}): Attempt[] =>
   ws.skills.filter((s) => s.chapterId === chapterId).map((s) => attempt({ chapterId, skillIds: [s.id], date, ...v }))
 const items = (ws: Workspace, date = today) => trainingOf(ws, date, () => 0).items
-const reminders = (ws: Workspace, date = today) => items(ws, date).filter((i) => i.exerciseId)
+const reminders = (ws: Workspace, date = today) => items(ws, date).filter((i) => i.key.startsWith('reminder:'))
 
 describe('ce qui s’ouvre', () => {
   it('ouvre deux chapitres à la fois, dans l’ordre, et rien de connu ni de pas encore vu', () => {
@@ -101,11 +101,11 @@ describe('chapitres connus', () => {
   })
   it('y glisse un exercice difficile tous les trois jours, en commençant par le plus délaissé', () => {
     const [first] = reminders(ws)
-    expect(first).toMatchObject({ exerciseId: expect.stringMatching(/^x-m1-\d-difficile$/), title: expect.stringContaining('Pour ne pas rouiller'), reason: 'Chapitre connu : Chapitre m1', mandatory: false })
+    expect(first).toMatchObject({ exerciseId: expect.stringMatching(/^x-m1-\d-difficile$/), title: ws.exercises.find((e) => e.id === first!.exerciseId)!.title, reason: 'Pour ne pas rouiller : Chapitre m1', mandatory: false })
     const done = { ...ws, attempts: [attempt({ chapterId: 'm1', targetId: first!.exerciseId!, skillIds: ['k-m1-0'], stage: 'difficile', date: today })] }
     expect(reminders(done)).toEqual([])
     expect(reminders(done, addDays(today, 2))).toEqual([])
-    expect(reminders(done, addDays(today, 3))).toMatchObject([{ reason: 'Chapitre connu : Chapitre m2' }])
+    expect(reminders(done, addDays(today, 3))).toMatchObject([{ reason: 'Pour ne pas rouiller : Chapitre m2' }])
   })
   it('alterne les matières', () => {
     const mixed = both(ws, course('p', ['connu', 'en_cours'], 4))
@@ -155,7 +155,7 @@ it('avance de chapitre en chapitre pendant des semaines, sans tourner en rond ni
     for (const item of buildDayPlan(ws, evening(date)).today) {
       const own = item.exerciseId ? ws.exercises.find((e) => e.id === item.exerciseId)! : ws.exercises.filter((e) => item.skillId && e.skillIds.includes(item.skillId)).sort((a, b) => ws.attempts.filter((x) => x.targetId === a.id).length - ws.attempts.filter((x) => x.targetId === b.id).length)[0]
       if (!own) continue
-      if (item.exerciseId) reminded.push({ date, chapterId: own.chapterId })
+      if (item.key.startsWith('reminder:')) reminded.push({ date, chapterId: own.chapterId })
       // Un essai sur quatre échoue : l'avancée ne doit pas s'arrêter pour autant.
       ws = { ...ws, attempts: [...ws.attempts, attempt({ targetId: own.id, chapterId: own.chapterId, skillIds: own.skillIds, stage: own.stage, date, result: ws.attempts.length % 4 === 3 ? 'echec' : 'reussi' })] }
     }

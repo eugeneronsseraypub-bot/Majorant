@@ -13,6 +13,7 @@ import { ChallengesScreen } from './screens/ChallengesScreen'
 import { ChapterScreen } from './screens/ChapterScreen'
 import { DocumentsScreen, DocumentViewer } from './screens/DocumentScreens'
 import { ErrorsScreen } from './screens/ErrorsScreen'
+import { ExercisesScreen } from './screens/ExercisesScreen'
 import { FocusScreen } from './screens/FocusScreen'
 import { PersonalizeScreen } from './screens/PersonalizeScreen'
 import { ProgressScreen } from './screens/ProgressScreen'
@@ -116,6 +117,7 @@ function Shell() {
         <Route path="/matiere/:id" element={<SubjectScreen />} />
         <Route path="/chapitre/:id" element={<ChapterScreen />} />
         <Route path="/seance/:id" element={<SessionScreen />} />
+        <Route path="/exercices" element={<ExercisesScreen />} />
         <Route path="/recitation" element={<RecallScreen />} />
         <Route path="/documents" element={<DocumentsScreen />} />
         <Route path="/document/:id" element={<DocumentViewer />} />

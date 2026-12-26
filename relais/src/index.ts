@@ -8,7 +8,7 @@
  * chaque appareil signe ses requêtes avec une clé qui ne quitte pas son navigateur.
  */
 import { z } from 'zod'
-import { MAX_PAGES, MAX_PHOTO_LENGTH, relayDeadlineSchema, relayPathwaySchema, relayTaskSchema, signedText, type RelayAction } from '../../src/domain/relay'
+import { MAX_PAGES, MAX_PHOTO_LENGTH, relayDeadlineSchema, relayExerciseSchema, relayFocusSchema, relayPathwaySchema, relayTaskSchema, signedText, type RelayAction } from '../../src/domain/relay'
 import { answer, answersAfter, ask, nextQuestion, purgeChat, readPhoto, storePhoto } from './chat'
 import { forget, MAX_DOSSIER, memories, memoryInput, readDossier, remember, saveDossier } from './dossier'
 import { HttpError, parseJson, readText, same, sha256, toHex, type Env } from './common'
@@ -157,7 +157,7 @@ async function pendingActions(device: string, after: number, env: Env): Promise<
   return { actions: results.map((r) => ({ id: r.id, seq: r.seq, createdAt: r.cree_le, type: r.type, [contentField[r.type]]: JSON.parse(r.contenu) as object }) as RelayAction) }
 }
 
-const contentField = { creer_tache: 'task', creer_echeance: 'deadline', regler_parcours: 'pathway' } as const
+const contentField = { creer_tache: 'task', creer_echeance: 'deadline', regler_parcours: 'pathway', lister_exercice: 'exercise', choisir_matiere: 'focus' } as const
 
 interface ActionRow {
   seq: number
@@ -198,6 +198,23 @@ const pathwayInput = z.object({
   cle: z.string().min(1).max(100).describe('Identifiant de cette demande, différent à chaque nouveau réglage, par exemple « parcours-maths-2027-01-04 ».'),
 })
 
+const listExerciseInput = z.object({
+  titre: relayExerciseSchema.shape.title.describe('Exercice déjà dans Majorant : son titre exact, pris dans le dossier ou dans `sujet`. Nouvel exercice : un titre court et précis, sans formule, qui dit ce qu’on y fait.'),
+  chapitre: relayExerciseSchema.shape.chapter.describe('Titre exact du chapitre, pris dans le dossier ou dans `sujet`. Obligatoire pour un nouvel exercice.').default(''),
+  competence: relayExerciseSchema.shape.skill.describe('Intitulé exact de la compétence travaillée, pris dans le dossier ou dans `sujet` : sans elle, l’exercice ne fait progresser aucun niveau.').default(''),
+  enonce: relayExerciseSchema.shape.statement.describe('Vide pour un exercice déjà dans Majorant. Sinon l’énoncé complet : données, valeurs et questions, lisible sans la discussion. Formules en LaTeX entre $.').default(''),
+  corrige: relayExerciseSchema.shape.solution.describe('Corrigé détaillé d’un nouvel exercice, refait et vérifié. L’étudiant ne le voit que s’il le demande.').default(''),
+  etape: relayExerciseSchema.shape.stage.describe('Difficulté d’un nouvel exercice.').default('application'),
+  minutes: relayExerciseSchema.shape.minutes.describe('Durée visée d’un nouvel exercice.').default(15),
+  question: relayExerciseSchema.shape.question.describe('L’`id` de la demande à laquelle tu réponds : l’exercice s’affiche alors sous ta réponse.').default(''),
+  cle: z.string().min(1).max(100).describe('Identifiant de cet ajout, par exemple l’`id` de la demande suivi de « -1 ». Le même appel répété n’ajoute rien.'),
+})
+
+const focusInput = z.object({
+  matiere: relayFocusSchema.shape.subject.describe('Nom de la matière, comme dans le dossier. Vide : revenir à l’ordre habituel.').default(''),
+  cle: z.string().min(1).max(100).describe('Identifiant de cette demande, par exemple l’`id` de la question suivi de « -matiere ».'),
+})
+
 interface Tool {
   description: string
   input: z.ZodType
@@ -223,6 +240,18 @@ const tools: Record<string, Tool> = {
     input: pathwayInput,
     readOnly: false,
     run: setPathway,
+  },
+  mettre_dans_la_liste: {
+    description: 'Met un exercice en haut de la liste à faire de l’étudiant, celle de son accueil. Soit un exercice déjà dans Majorant, par son titre exact ; soit un nouvel exercice que tu écris, avec énoncé et corrigé. C’est le seul moyen pour qu’il retrouve un exercice que tu proposes : ce qui reste écrit dans une réponse se perd. À appeler avant « repondre ».',
+    input: listExerciseInput,
+    readOnly: false,
+    run: listExercise,
+  },
+  matiere_du_jour: {
+    description: 'Fait passer une matière en premier dans la liste d’aujourd’hui, quand l’étudiant dit ce qu’il veut travailler. Ne vaut que pour ce jour et n’efface rien.',
+    input: focusInput,
+    readOnly: false,
+    run: setFocus,
   },
   etat_du_relais: {
     description: 'Liste les dernières tâches, échéances et réglages envoyés et indique quels appareils les ont réellement reçues.',
@@ -330,6 +359,17 @@ function setPathway(input: z.infer<typeof pathwayInput>, env: Env): Promise<stri
     last: input.dernier_vu,
   })
   return addAction('regler_parcours', input.cle, pathway, env)
+}
+
+async function listExercise({ titre, chapitre, competence, enonce, corrige, etape, minutes, question, cle }: z.infer<typeof listExerciseInput>, env: Env): Promise<string> {
+  if (enonce && !corrige) throw new HttpError(400, 'Nouvel exercice sans corrigé : rien n’a été ajouté. Résous-le d’abord.')
+  if (enonce && !chapitre && !competence) throw new HttpError(400, 'Nouvel exercice sans chapitre ni compétence : rien n’a été ajouté.')
+  const exercise = relayExerciseSchema.parse({ title: titre, chapter: chapitre, skill: competence, statement: enonce, solution: corrige, stage: etape, minutes, question })
+  return addAction('lister_exercice', cle, exercise, env)
+}
+
+function setFocus({ matiere, cle }: z.infer<typeof focusInput>, env: Env): Promise<string> {
+  return addAction('choisir_matiere', cle, relayFocusSchema.parse({ title: matiere ? `${matiere} en premier aujourd’hui` : 'Ordre habituel de la liste', subject: matiere }), env)
 }
 
 async function addAction(type: RelayAction['type'], key: string, content: { title: string }, env: Env): Promise<string> {

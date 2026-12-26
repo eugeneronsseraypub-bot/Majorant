@@ -5,7 +5,7 @@ import { ConfirmButton, Notice } from './primitives'
  * Panneau modal : ancré en bas sur téléphone, centré sur ordinateur.
  * <dialog> natif : focus piégé, arrière-plan inerte et touche Échap inclus.
  */
-export function Sheet({ title, onClose, header, children }: { title: string; onClose: () => void; header?: ReactNode; children: ReactNode }) {
+export function Sheet({ title, onClose, header, closeLabel = header ? 'Annuler' : 'Fermer', children }: { title: string; onClose: () => void; header?: ReactNode; closeLabel?: string; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   useEffect(() => {
@@ -29,7 +29,7 @@ export function Sheet({ title, onClose, header, children }: { title: string; onC
     >
       <div className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b border-line px-2">
         <button type="button" onClick={onClose} className="min-h-12 justify-self-start px-2 text-[15px] text-accent">
-          {header ? 'Annuler' : 'Fermer'}
+          {closeLabel}
         </button>
         <h2 id={titleId} className="text-[17px] font-semibold">
           {title}
@@ -48,6 +48,7 @@ export function FormSheet({
   onDelete,
   deleteWarning = 'Confirmer la suppression',
   submitLabel = 'Enregistrer',
+  closeLabel,
   children,
 }: {
   title: string
@@ -57,6 +58,8 @@ export function FormSheet({
   onDelete?: () => Promise<unknown>
   deleteWarning?: string
   submitLabel?: string
+  /** « Fermer » quand rien n'a encore été saisi. */
+  closeLabel?: string
   children: ReactNode
 }) {
   const formId = useId()
@@ -89,6 +92,7 @@ export function FormSheet({
     <Sheet
       title={title}
       onClose={onClose}
+      closeLabel={closeLabel}
       header={
         <button type="submit" form={formId} disabled={busy} className="min-h-12 px-2 text-[15px] font-semibold text-accent disabled:opacity-40">
           {submitLabel}

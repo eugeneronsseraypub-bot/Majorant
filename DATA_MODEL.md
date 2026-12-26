@@ -16,7 +16,7 @@ Les dates civiles sont au format `AAAA-MM-JJ` et les heures au format `HH:MM`, e
 | `chapters` | `subjectId`, `title`, `order`, `status`, `notes`, `reviewStage`, `nextReviewOn` |
 | `skills` | `chapterId`, `label`, `level` (auto-évaluation de 0 à 4, sans valeur de preuve), `assessedAt`, `knowledgeIds` (cours nécessaire ; vide = celui du chapitre) |
 | `knowledge` | `chapterId`, `kind`, `title`, `content`, `origin`, `documentId`, `page`, `transcribed`, `figures` |
-| `exercises` | `chapterId`, `title`, `stage`, `skillIds`, `statement`, `solution`, `targetMinutes`, `origin`, `documentId`, `page`, `transcribed`, `figures` |
+| `exercises` | `chapterId`, `title`, `stage`, `skillIds`, `statement`, `solution`, `targetMinutes`, `origin`, `documentId`, `page`, `transcribed`, `figures`, `picked` (mis dans la liste à faire, facultatif : `at`, `by` `etudiant` ou `claude`, `question` du chat, `removed`) |
 | `attempts` | `chapterId`, `targetType` (`connaissance`, `exercice`), `targetId`, `label`, `skillIds`, `stage`, `result`, `autonomy`, `writing`, `minutes`, `targetMinutes`, `cause`, `errorId`, `date` |
 | `tasks` | `title`, `kind`, `status`, `priority`, `estimatedMinutes`, `spentMinutes` (minuteur, facultatif), `dueDate`, `plannedFor`, `completedAt`, `subjectId`, `chapterId`, `deadlineId`, `notes` |
 | `deadlines` | `title`, `kind`, `date`, `time`, `subjectId`, `chapterIds`, `knowledgeIds` (questions de cours d'une khôlle, facultatif), `notes` |
@@ -26,7 +26,7 @@ Les dates civiles sont au format `AAAA-MM-JJ` et les heures au format `HH:MM`, e
 | `documentFiles` | `id` (celui du document), `data` |
 | `documentPages` | clé `documentId` + `page`, `status`, `text`, `version` (de l'extracteur) |
 | `reviews` | `targetType`, `targetId`, `subjectId`, `outcome`, `minutes`, `date` |
-| `settings` | ligne unique `app` : `weekdayMinutes`, `weekendMinutes`, `weekAReference`, `lastBackupAt`, `aiProviderId`, `about` (facultatif : `name`, `facts`, `skipped`, `days`, `holidayUntil`, `portrait`, `refused`, `path`) |
+| `settings` | ligne unique `app` : `weekdayMinutes`, `weekendMinutes`, `weekAReference`, `lastBackupAt`, `aiProviderId`, `focus` (matière du jour, facultatif : `date`, `subjectId`), `about` (facultatif : `name`, `facts`, `skipped`, `days`, `holidayUntil`, `portrait`, `refused`, `path`) |
 | `signals` | `date`, `kind`, `slot`, `text`, `stayed`, `minutes`, `reason` |
 
 `dueDate` est la date limite ; `plannedFor` est le jour choisi pour travailler.
@@ -108,6 +108,7 @@ Après une restauration sans PDF, les renvois vers les documents absents sont co
 | 8 | Ajout facultatif de `about` dans `settings` et de `figures` dans `knowledge` et `exercises`. Rien n'est converti, aucune valeur existante n'est modifiée. |
 | 9 | Ajout de la table `signals`, vide, et facultatif de `portrait`, `refused`, `path` et `facts[].question` dans `settings.about`. Rien n'est converti, aucune valeur existante n'est modifiée. |
 | 10 | `status` accepte `connu` dans `chapters`. Rien n'est converti, aucune valeur existante n'est modifiée. |
+| 11 | Ajout facultatif de `picked` dans `exercises` et de `focus` dans `settings`. Rien n'est converti, aucune valeur existante n'est modifiée. |
 
 ## Faire évoluer le schéma
 

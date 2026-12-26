@@ -6,10 +6,10 @@
  * échéances, erreurs et documents sont conservés et détachés.
  */
 import type { Table } from 'dexie'
-import type { DocumentMeta, Knowledge, NewEntity, Subject, Task } from '../domain/schema'
+import type { DocumentMeta, Exercise, Knowledge, NewEntity, Subject, Task } from '../domain/schema'
 import { db } from './db'
 import { createId } from './id'
-import { subjects as subjectRepository, tasks } from './repositories'
+import { exercises, subjects as subjectRepository, tasks, updateSettings } from './repositories'
 
 const linkedTables = [
   db.subjects,
@@ -42,6 +42,16 @@ export async function planTasks(ids: string[], date: string): Promise<void> {
     for (const id of ids) await tasks.update(id, { plannedFor: date })
   })
 }
+
+/** Met un exercice dans la liste à faire. Il en sort une fois fait, ou retiré ; l'exercice lui-même ne change pas. */
+export const pickExercise = ({ id, picked }: Exercise) =>
+  exercises.update(id, { picked: { at: new Date().toISOString(), by: 'etudiant', ...(picked?.question && { question: picked.question }) } })
+export const unpickExercise = async ({ id, picked }: Exercise) => {
+  if (picked) await exercises.update(id, { picked: { ...picked, removed: true } })
+}
+
+/** Matière à faire passer en premier aujourd'hui ; null pour suivre l'ordre de l'application. */
+export const chooseSubject = (subjectId: string | null, date: string) => updateSettings({ focus: subjectId === null ? null : { date, subjectId } })
 
 export const deleteTask = (id: string) => db.tasks.delete(id)
 export const deleteSlot = (id: string) => db.slots.delete(id)

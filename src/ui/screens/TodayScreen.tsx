@@ -3,30 +3,31 @@ import { ChevronRight, Play, Rocket, Settings, Target } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { daysWithoutBackup } from '../../backup/reminder'
-import { addPcsiSubjects } from '../../data/commands'
+import { addPcsiSubjects, chooseSubject } from '../../data/commands'
 import { loadDemo } from '../../data/demo'
 import { useFocus } from '../../data/focus-store'
 import { launchedOn, useLaunches } from '../../data/launch-store'
 import { noteSignal } from '../../data/signals'
 import { useVoiceState } from '../../data/voice-store'
 import { useRelayLink } from '../../data/relay-db'
-import { bindPunctuation, daysBetween, formatLongDate, formatMinutes, isLate, minutesOfDay, toISODate } from '../../domain/dates'
+import { bindPunctuation, daysBetween, formatLongDate, formatMinutes, isLate, minutesOfDay } from '../../domain/dates'
 import { slotKindLabels } from '../../domain/labels'
 import type { Slot } from '../../domain/schema'
 import { aboutOf, classesOn } from '../../pedagogy/acquaintance'
 import { masteryHistory } from '../../pedagogy/history'
+import { doneToday, subjectChoices } from '../../planning/day-list'
 import { tomorrowOf } from '../../planning/day-review'
 import { effortOn, type Effort } from '../../planning/drive'
-import { buildDayPlan, type DayPlan, type WorkItem } from '../../planning/engine'
+import { buildDayPlan, focusOf, type DayPlan, type WorkItem } from '../../planning/engine'
 import { isUnplaced, pathwayOf } from '../../planning/pathway'
 import { currentAndNext } from '../../planning/timetable'
 import { dailyWord, type DailyWord } from '../../planning/welcome'
-import { TaskList } from '../components/items'
 import { Mascot } from '../components/Mascot'
 import { AddButton, bigButton, Button, ButtonLink, Empty, FoldedSection, Gauge, Meta, Notice, Page, Section } from '../components/primitives'
 import { Sparkline } from '../components/progress-charts'
 import { Scene } from '../components/Scene'
 import { Speech } from '../components/Speech'
+import { DoneSection, SubjectChips } from '../day-list'
 import { useMascot } from '../jarvis'
 import { DailyPoint, QuestionCard } from '../jarvis-word'
 import { ChatLink, startLabel, useMission, WorkList } from '../mission'
@@ -55,10 +56,14 @@ export function TodayScreen() {
   const waiting = queue.filter((i) => !skipped.includes(i.key))
   const first = waiting[0] ?? queue[0]
   const next = plan.today.filter((i) => i !== first)
+  /** Un exercice choisi, par l'étudiant ou par Jarvis, n'est jamais caché dans la partie repliée. */
+  const shown = next.filter((i, rank) => rank < SHOWN_NEXT || i.picked)
+  const hidden = next.filter((i) => !shown.includes(i))
   const later = plan.later.filter((i) => i !== first)
+  const choices = useMemo(() => subjectChoices(ws, plan, today), [ws, plan, today])
   const overloaded = plan.plannedMinutes > plan.capacityMinutes
   const { current, next: coming } = currentAndNext(classesOn(ws, today), minutesOfDay(now))
-  const doneToday = ws.tasks.filter((t) => t.completedAt && toISODate(new Date(t.completedAt)) === today)
+  const done = useMemo(() => doneToday(ws, today), [ws, today])
   // Tant que rien n'est commencé, le premier bouton lance cinq minutes : c'est le pas le plus dur.
   const launched = launchedOn(today, useLaunches())
   const cold = !launched && plan.doneMinutes === 0
@@ -89,6 +94,11 @@ export function TodayScreen() {
         <RelayNotice />
       </div>
 
+      {!isEmpty && !resting && choices.length > 1 && (
+        <div className="mb-3">
+          <SubjectChips label="Matière à travailler maintenant" subjects={choices} value={focusOf(ws, today)} onChange={(id) => { setSkipped([]); void chooseSubject(id, today) }} />
+        </div>
+      )}
       {isEmpty ? (
         <Empty
           title="Commence par tes matières"
@@ -145,9 +155,29 @@ export function TodayScreen() {
         </div>
       )}
 
+      {!resting && (first || ws.exercises.length > 0) && !isEmpty && (
+        <Section title="Ma liste" aside={plan.today.length > 0 && `${plan.today.length} à faire, ${formatMinutes(plan.plannedMinutes)}`}>
+          {shown.length > 0 && <WorkList items={shown} connected={connected} onOpen={mission.open} onComplete={mission.complete} />}
+          {ws.exercises.length > 0 && <ButtonLink to="/exercices" className="mt-2 w-full">Choisir un exercice</ButtonLink>}
+          <div className="mt-2 -mb-4 empty:hidden">
+            {hidden.length > 0 && (
+              <FoldedSection title={`Encore ${hidden.length} aujourd’hui`}>
+                <WorkList items={hidden} connected={connected} onOpen={mission.open} onComplete={mission.complete} />
+              </FoldedSection>
+            )}
+            {later.length > 0 && (
+              <FoldedSection title={`Peut attendre (${later.length})`}>
+                <WorkList items={later} connected={connected} onOpen={mission.open} onComplete={mission.complete} />
+              </FoldedSection>
+            )}
+          </div>
+        </Section>
+      )}
+      <DoneSection done={done} onOpen={mission.openExercise} />
+
       {!isEmpty && !resting && (aboutOf(ws).name !== '' || aboutOf(ws).skipped.length > 0) && <QuestionCard />}
       {!isEmpty && !resting && <ProgressCard />}
-      {!isEmpty && <Glance plan={plan} effort={effort} overloaded={overloaded} resting={resting} />}
+      {!isEmpty && <Glance plan={plan} effort={effort} overloaded={overloaded} resting={resting} untimed={plan.doneMinutes === 0 ? done.exercises.length : 0} />}
       <div className="mb-7 empty:hidden"><ReminderInvite /></div>
       {!resting && first && unplaced.length > 0 && (
         <div className="mb-7">
@@ -159,28 +189,6 @@ export function TodayScreen() {
         </div>
       )}
 
-      {!resting && next.length > 0 && (
-        <Section title="Ensuite">
-          <WorkList items={next.slice(0, SHOWN_NEXT)} connected={connected} onOpen={mission.open} onComplete={mission.complete} />
-          {next.length > SHOWN_NEXT && (
-            <div className="mt-2 -mb-4">
-              <FoldedSection title={`Encore ${next.length - SHOWN_NEXT} aujourd’hui`}>
-                <WorkList items={next.slice(SHOWN_NEXT)} connected={connected} onOpen={mission.open} onComplete={mission.complete} />
-              </FoldedSection>
-            </div>
-          )}
-        </Section>
-      )}
-      {!resting && later.length > 0 && (
-        <FoldedSection title={`Peut attendre (${later.length})`}>
-          <WorkList items={later} connected={connected} onOpen={mission.open} onComplete={mission.complete} />
-        </FoldedSection>
-      )}
-      {doneToday.length > 0 && (
-        <FoldedSection title={`Terminé aujourd’hui (${doneToday.length})`}>
-          <TaskList tasks={doneToday} />
-        </FoldedSection>
-      )}
       {unsavedDays !== null && (
         <div className="mt-4">
           <Notice>
@@ -249,6 +257,7 @@ function MissionHero({ item, label, connected, onOpen, onStart, onLaunch, onComp
         <div className="min-w-0 flex-1">
           <p className={`text-sm font-semibold ${late ? 'text-danger' : 'text-accent'}`}>{item.reason}</p>
           <h2 className={`mt-0.5 font-semibold tracking-[-0.015em] break-words ${item.title.length > 60 ? 'text-[18px] leading-snug' : 'text-[21px] leading-[1.2]'}`}>{bindPunctuation(item.title)}</h2>
+          {item.detail && <p className="mt-1 text-[15px] leading-snug break-words">{item.detail}</p>}
           <Meta subject={subject(item.subjectId)} items={[formatMinutes(item.minutes), label !== 'En priorité' && label]} />
           <p className="mt-1.5 text-[15px] leading-snug text-muted">{item.method}</p>
         </div>
@@ -302,7 +311,7 @@ function ProgressCard() {
 }
 
 /** Deux repères seulement : la prochaine épreuve et la journée. */
-function Glance({ plan, effort, overloaded, resting }: { plan: DayPlan; effort: Effort; overloaded: boolean; resting: boolean }) {
+function Glance({ plan, effort, overloaded, resting, untimed }: { plan: DayPlan; effort: Effort; overloaded: boolean; resting: boolean; /** Exercices faits aujourd'hui sans aucune durée notée. */ untimed: number }) {
   const { ws, today } = useWorkspace()
   const [exam, following] = ws.deadlines.filter((d) => d.date >= today)
   const days = exam ? daysBetween(today, exam.date) : 0
@@ -330,8 +339,8 @@ function Glance({ plan, effort, overloaded, resting }: { plan: DayPlan; effort: 
         </Link>
         <Link to="/bilan" className={tile}>
           <span>
-            <span className="block text-[24px] leading-none font-semibold tracking-[-0.02em] tabular-nums">{plan.doneMinutes > 0 ? formatMinutes(plan.doneMinutes) : 'Rien'}</span>
-            <span className="mt-1 block text-sm text-muted">{plan.doneMinutes > 0 ? 'notées aujourd’hui' : 'de noté aujourd’hui'}</span>
+            <span className="block text-[24px] leading-none font-semibold tracking-[-0.02em] tabular-nums">{plan.doneMinutes > 0 ? formatMinutes(plan.doneMinutes) : untimed || 'Rien'}</span>
+            <span className="mt-1 block text-sm text-muted">{plan.doneMinutes > 0 ? 'notées aujourd’hui' : untimed > 0 ? `exercice${untimed > 1 ? 's faits' : ' fait'}, sans durée notée` : 'de noté aujourd’hui'}</span>
           </span>
           <span className="mt-3 block">
             {total > 0 && <Gauge done={plan.doneMinutes} goal={total} label="Avancement de la journée" />}

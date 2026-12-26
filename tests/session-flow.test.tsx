@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { deleteAllData } from '../src/backup/backup-service'
 import { db } from '../src/data/db'
+import { loadFocus } from '../src/data/focus-store'
 import { loadDemo } from '../src/data/demo'
 import { addDays, toISODate } from '../src/domain/dates'
 import { App } from '../src/ui/App'
@@ -102,16 +103,27 @@ it('annonce la pause après deux échecs', async () => {
   expect((await screen.findAllByText('2e erreur de ce type sur cette compétence')).length).toBe(1)
 })
 
-it('va de l’accueil à la séance, et en revient', async () => {
+it('va de l’accueil à la séance quand le cours vient d’abord, et en revient', async () => {
   await seed()
-  await db.knowledge.clear()
   open('/')
   const hero = await screen.findByRole('region', { name: 'En priorité' })
-  expect(within(hero).getByRole('heading', { name: /^S’exercer\s: Encadrer une suite$/ })).toBeTruthy()
+  expect(within(hero).getByRole('heading', { name: /^Cours puis exercice\s: Encadrer une suite$/ })).toBeTruthy()
   await user.click(within(hero).getByRole('button', { name: 'Commencer la séance' }))
   await screen.findByRole('heading', { level: 1, name: 'Encadrer une suite' })
   await user.click(screen.getAllByRole('link', { name: 'Aujourd’hui' })[0]!)
   expect(await screen.findByRole('heading', { level: 1, name: 'Aujourd’hui' })).toBeTruthy()
+})
+
+it('annonce à l’accueil l’exercice exact, et le lance sans passer par la séance', async () => {
+  await seed()
+  await db.knowledge.clear()
+  open('/')
+  const hero = await screen.findByRole('region', { name: 'En priorité' })
+  expect(within(hero).getByRole('heading', { name: 'Question 1' })).toBeTruthy()
+  expect(within(hero).getByText('Encadrer une suite')).toBeTruthy()
+  await user.click(within(hero).getByRole('button', { name: 'Commencer l’exercice' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Question 1' })).toBeTruthy()
+  expect(loadFocus()).toMatchObject({ key: 'exercise:q', back: '/' })
 })
 
 it('relie une erreur de DS à une compétence et propose l’exercice qui la corrige', async () => {

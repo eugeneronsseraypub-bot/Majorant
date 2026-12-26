@@ -77,7 +77,7 @@ describe('notification du soir', () => {
   const ws = workspace({
     chapters: [chapter({ id: 'c', title: 'Suites', status: 'en_cours' })],
     skills: [skill({ id: 'k', label: 'Étudier une suite récurrente' })],
-    exercises: [exercise({ id: 'x', targetMinutes: 20 })],
+    exercises: [exercise({ id: 'x', title: 'TD 3, exercice 2', targetMinutes: 20 })],
   })
   /** Réglé en heure locale : le programme de l'appareil et le relais doivent tomber le même soir. */
   const at = (time: string) => vi.useFakeTimers({ toFake: ['Date'], now: new Date(`2027-01-05T${time}:00+01:00`) })
@@ -136,7 +136,7 @@ describe('notification du soir', () => {
     await Promise.all([tick(), tick()])
     at('18:35')
     await tick()
-    expect(messages()).toEqual([{ title: '📚 Ce soir : 20 min de travail', text: expect.stringMatching(/^• S’exercer : Étudier une suite récurrente \(20 min\)\n[^]+$/) as string, slot: 'seance', said: expect.any(String) as string }])
+    expect(messages()).toEqual([{ title: '📚 Ce soir : 20 min de travail', text: expect.stringMatching(/^• TD 3, exercice 2 \(20 min\)\n[^]+$/) as string, slot: 'seance', said: expect.any(String) as string }])
   })
   it('est signée pour le service de notification, sans adresse personnelle', async () => {
     await enableReminder(ws, '18:30')

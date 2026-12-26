@@ -137,12 +137,24 @@ export const knowledgeSchema = sourced.extend({
   content: z.string(),
 })
 
+export const pickedSchema = z.object({
+  /** Moment du choix : un essai plus récent sort l'exercice de la liste. */
+  at: z.string().min(1),
+  by: z.enum(['etudiant', 'claude']),
+  /** Question du chat dans laquelle Claude l'a proposé, pour le retrouver sous sa réponse. */
+  question: z.string().optional(),
+  /** Retiré de la liste par l'étudiant, sans l'avoir fait. */
+  removed: z.boolean().optional(),
+})
+
 export const exerciseSchema = sourced.extend({
   stage: z.enum(exerciseStages),
   skillIds: z.array(z.string()),
   statement: z.string(),
   solution: z.string(),
   targetMinutes: z.number().int().positive().nullable(),
+  /** Mis dans la liste à faire, par l'étudiant ou par Claude. Absent : l'application décide seule quand le proposer. */
+  picked: pickedSchema.optional(),
 })
 
 /**
@@ -276,6 +288,8 @@ export const settingsSchema = z.object({
   aiProviderId: z.string().nullable(),
   /** Absent tant que l'étudiant n'a rien raconté. */
   about: aboutSchema.optional(),
+  /** Matière à faire passer en premier, ce jour-là seulement. */
+  focus: z.object({ date: isoDate, subjectId: z.string().min(1) }).nullable().optional(),
 })
 
 export type Entity = z.infer<typeof entity>

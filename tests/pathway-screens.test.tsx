@@ -56,7 +56,8 @@ it('règle une matière en deux menus, et le programme suit', async () => {
 it('propose l’exercice difficile d’un chapitre connu, l’ouvre et le chronomètre', async () => {
   await db.chapters.bulkUpdate(['c0', 'c1'].map((key) => ({ key, changes: { status: 'connu' as const } })))
   open('/')
-  expect((await screen.findAllByText(/Pour ne pas rouiller : Corsé 0/)).length).toBeGreaterThan(0)
+  expect(await screen.findByRole('heading', { name: 'Corsé 0' })).toBeTruthy()
+  expect(screen.getAllByText(/Pour ne pas rouiller : M1. Cinématique/).length).toBeGreaterThan(0)
   await user.click(screen.getByRole('button', { name: /Commencer l’exercice/ }))
   await waitFor(() => expect(loadFocus()).toMatchObject({ key: 'exercise:d0', title: 'Corsé 0' }))
   await user.click(await screen.findByRole('button', { name: 'J’ai fini' }))

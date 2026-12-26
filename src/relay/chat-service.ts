@@ -4,7 +4,7 @@ import { ANSWER_PREFIX, messagesOf, relayDb, unreadAnswers, type ChatMessage, ty
 import { relayAnswerSchema, relayProposalSchema, type RelayQuestion } from '../domain/relay'
 import type { Exercise } from '../domain/schema'
 import { plainTitle } from './math-text'
-import { RelayError, shared, signedCall, updateLink } from './relay-service'
+import { RelayError, shared, signedCall, syncRelay, updateLink } from './relay-service'
 
 const MAX_TEXT = 4000
 /** Au-delà, l'étudiant peut relancer sa question. */
@@ -79,6 +79,8 @@ export const receiveAnswers = shared(async () => {
     if (!received.success) throw new RelayError('Le relais a envoyé des données que cette version ne comprend pas. Mets Majorant à jour.')
     const last = received.data.at(-1)
     if (!last) return
+    // Ce que Claude a mis dans la liste arrive avec sa réponse, pas une minute après. En cas d'échec, la réponse s'affiche quand même.
+    await syncRelay().catch(() => undefined)
     const proposals = new Map<string, ChatMessage['proposal']>()
     for (const { question } of received.data) {
       if ((await relayDb.messages.get(question))?.analysis) proposals.set(question, await fetchProposal(link, question))
