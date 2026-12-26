@@ -1,8 +1,11 @@
 /** Photos jointes à un message : choix, réduction, aperçu. Partagé par le chat et l'envoi d'une réponse. */
 import { ImagePlus, X } from 'lucide-react'
 import { useState } from 'react'
+import { canUseCamera } from '../camera/camera'
 import { MAX_PHOTOS } from '../domain/relay'
 import { preparePhoto } from '../relay/photo'
+import { CameraSheet } from './camera-sheet'
+import { PhotoFiles } from './photo-files'
 
 export function usePhotos(initial: string[] = []) {
   const [photos, setPhotos] = useState<string[]>(initial)
@@ -29,26 +32,29 @@ export function usePhotos(initial: string[] = []) {
   return { photos, busy, error, add, clear, remove: (index: number) => setPhotos((current) => current.filter((_, i) => i !== index)), full: photos.length >= MAX_PHOTOS }
 }
 
-export function PhotoButton({ busy, onFiles, label }: { busy: boolean; onFiles: (files: File[]) => void; /** Écrit à côté de l'icône ; sinon l'icône seule. */ label?: string }) {
-  return (
-    <label className={`relative grid min-h-11 shrink-0 place-items-center focus-within:outline-2 focus-within:outline-accent ${label ? 'flex-1 grid-flow-col justify-center gap-2 rounded-full bg-sunken px-4 text-[15px] font-semibold' : 'size-11 rounded-full text-muted'}`}>
-      <input
-        type="file"
-        // Sans HEIC : l'iPhone convertit alors lui-même ses photos en JPEG.
-        accept="image/jpeg,image/png"
-        multiple
-        aria-label="Ajouter une photo"
-        className="absolute inset-0 size-full cursor-pointer opacity-0"
-        disabled={busy}
-        onChange={(event) => {
-          const files = [...(event.target.files ?? [])]
-          event.target.value = ''
-          if (files.length > 0) onFiles(files)
-        }}
-      />
+/** Sur téléphone, ouvre la caméra dans une petite fenêtre ; ailleurs, le choix de fichiers. */
+export function PhotoButton({ busy, onFiles, label, busyLabel = 'Préparation…', name = 'Ajouter une photo' }: {
+  busy: boolean
+  onFiles: (files: File[]) => void
+  /** Écrit à côté de l'icône ; sinon l'icône seule. */
+  label?: string
+  busyLabel?: string
+  name?: string
+}) {
+  const [open, setOpen] = useState(false)
+  const className = `grid min-h-11 shrink-0 place-items-center ${label ? 'flex-1 grid-flow-col justify-center gap-2 rounded-full bg-sunken px-4 text-[15px] font-semibold' : 'size-11 rounded-full text-muted'}`
+  const content = (
+    <>
       <ImagePlus size={label ? 20 : 22} aria-hidden className={busy ? 'opacity-40' : ''} />
-      {label && <span aria-hidden>{busy ? 'Préparation…' : label}</span>}
-    </label>
+      {label && <span aria-hidden>{busy ? busyLabel : label}</span>}
+    </>
+  )
+  if (!canUseCamera()) return <PhotoFiles label={name} className={className} disabled={busy} onFiles={onFiles}>{content}</PhotoFiles>
+  return (
+    <>
+      <button type="button" aria-label={name} disabled={busy} className={className} onClick={() => setOpen(true)}>{content}</button>
+      {open && <CameraSheet busy={busy} onFiles={onFiles} onClose={() => setOpen(false)} />}
+    </>
   )
 }
 

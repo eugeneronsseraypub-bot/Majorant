@@ -14,6 +14,7 @@ export const MAX_PHOTO_PAGES = 40
 /** Un peu plus que ce que Claude voit d'une page : ni flou, ni fichier démesuré. */
 const PAGE_SIDE = 2400
 const PAGE_QUALITY = 0.85
+const CAMERA_SIDE = 2600
 const THUMB_SIDE = 240
 /** En dessous, les indices et les exposants d'une page A4 manuscrite ne se lisent plus bien. */
 const SHARP_SIDE = 1500
@@ -90,6 +91,15 @@ async function draw<T>(file: Blob, side: number, turn: Turn, read: (canvas: HTML
     image.close()
     canvas.width = 0 // Libère la mémoire tout de suite, limitée sur iPhone.
   }
+}
+
+/** Photo prise dans l'application, 12 millions de points : ramenée un peu au-dessus de ce qu'une page garde. */
+export async function lightenPhoto(file: Blob): Promise<File> {
+  return draw(file, CAMERA_SIDE, 0, async (canvas) => {
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9))
+    if (!blob) throw new Error('La photo n’a pas pu être préparée.')
+    return new File([blob], 'photo.jpg', { type: 'image/jpeg' })
+  })
 }
 
 export async function pickPhoto(file: Blob): Promise<PickedPhoto> {

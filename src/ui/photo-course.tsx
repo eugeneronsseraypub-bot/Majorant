@@ -1,5 +1,5 @@
 /** Ajouter un cours sur papier : des photos dans l'ordre, réunies en un document de la bibliothèque. */
-import { ArrowUp, ImagePlus, RotateCw, X } from 'lucide-react'
+import { ArrowUp, RotateCw, X } from 'lucide-react'
 import { useState } from 'react'
 import type { DocumentLinks } from '../data/commands'
 import { importDocument } from '../documents/document-service'
@@ -10,6 +10,7 @@ import type { DocumentMeta } from '../domain/schema'
 import { DocumentLinkFields, SelectField, TextField, useDraft } from './components/fields'
 import { Notice } from './components/primitives'
 import { FormSheet } from './components/Sheet'
+import { PhotoButton } from './photo-input'
 import { useWorkspace } from './workspace'
 
 export function PhotoCourseSheet({ links, onSaved, onClose }: {
@@ -79,23 +80,12 @@ export function PhotoCourseSheet({ links, onSaved, onClose }: {
           ))}
         </ol>
       )}
-      <label className="relative flex min-h-12 items-center justify-center gap-2 rounded-full bg-sunken px-4 text-[15px] font-semibold focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent">
-        <input
-          type="file"
-          // Sans HEIC : l'iPhone convertit alors lui-même ses photos en JPEG.
-          accept="image/jpeg,image/png"
-          multiple
-          aria-label="Ajouter des photos"
-          className="absolute inset-0 size-full cursor-pointer opacity-0"
-          disabled={progress !== ''}
-          onChange={(event) => {
-            const files = [...(event.target.files ?? [])]
-            event.target.value = ''
-            if (files.length > 0) void add(files)
-          }}
-        />
-        <ImagePlus size={18} aria-hidden /> <span role="status">{progress || (photos.length > 0 ? 'Ajouter des pages' : 'Prendre ou choisir des photos')}</span>
-      </label>
+      {photos.length < MAX_PHOTO_PAGES ? (
+        <div className="flex">
+          <PhotoButton busy={progress !== ''} busyLabel={progress} label={photos.length > 0 ? 'Ajouter des pages' : 'Prendre ou choisir des photos'} name="Ajouter des photos" onFiles={(files) => void add(files)} />
+        </div>
+      ) : <p className="text-[15px]">C’est le maximum par document. Enregistre ces pages, puis ajoute la suite.</p>}
+      <p role="status" className="sr-only">{progress}</p>
       <TextField label="Nom" value={name} onChange={setName} required />
       <SelectField label="Type" value={kind} labels={documentKindLabels} onChange={setKind} />
       {!links && <DocumentLinkFields value={draft} onChange={patch} />}

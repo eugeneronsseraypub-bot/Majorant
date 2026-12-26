@@ -23,6 +23,8 @@ export function Sheet({ title, onClose, header, closeLabel = header ? 'Annuler' 
       aria-labelledby={titleId}
       className="sheet"
       onCancel={(event) => {
+        // Un choix de fichier abandonné, ou un panneau ouvert par-dessus, envoie le même évènement.
+        if (event.target !== event.currentTarget) return
         event.preventDefault()
         onClose()
       }}
