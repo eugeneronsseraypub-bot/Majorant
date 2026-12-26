@@ -1,9 +1,11 @@
 /** Connexion au relais et réception des actions de Claude. Sans relais, rien n'est jamais appelé. */
 import { db } from '../data/db'
 import { relayDb, type RelayLink } from '../data/relay-db'
-import { relayActionSchema, signedText, type RelayAction, type RelayDeadline } from '../domain/relay'
-import type { Deadline, Task } from '../domain/schema'
+import { toISODate } from '../domain/dates'
+import { relayActionSchema, signedText, type RelayAction, type RelayDeadline, type RelayPathway } from '../domain/relay'
+import type { Chapter, Deadline, Task } from '../domain/schema'
 import { fold } from '../documents/text'
+import { setPathway } from '../pedagogy/review-service'
 
 export class RelayError extends Error {}
 
@@ -113,6 +115,11 @@ async function applyActions(actions: RelayAction[]): Promise<string[]> {
         added.push(action.deadline.title)
         continue
       }
+      if (action.type === 'regler_parcours') {
+        const said = await placePathway(action.pathway, createdAt)
+        if (said) added.push(said)
+        continue
+      }
       const { task } = action
       if (await db.tasks.get(id)) continue
       const record: Task = {
@@ -127,6 +134,29 @@ async function applyActions(actions: RelayAction[]): Promise<string[]> {
 }
 
 const isSame = (a: string, b: string) => fold(a).trim() === fold(b).trim()
+
+/** Titre exact, sinon début de titre s'il ne désigne qu'un chapitre : « M2 ». */
+function chapterNamed(chapters: Chapter[], name: string): Chapter | undefined {
+  const exact = chapters.find((c) => isSame(c.title, name))
+  if (exact) return exact
+  const close = chapters.filter((c) => fold(c.title).startsWith(fold(name).trim()))
+  return close.length === 1 ? close[0] : undefined
+}
+
+/**
+ * Point de départ d'une matière, demandé à Claude. Un appareil reconnecté reçoit à nouveau les anciennes
+ * demandes : un chapitre modifié depuis garde son avancement. Rend ce qu'il faut dire, null si rien n'a changé.
+ */
+async function placePathway({ subject: subjectName, first, last }: RelayPathway, createdAt: string): Promise<string | null> {
+  const subject = (await db.subjects.toArray()).find((s) => isSame(s.name, subjectName))
+  if (!subject) return `rien, matière introuvable : ${subjectName}`
+  const own = (await db.chapters.where('subjectId').equals(subject.id).toArray()).sort((a, b) => a.order - b.order)
+  const from = first ? chapterNamed(own, first) : null
+  const to = last ? chapterNamed(own, last) : own.at(-1)
+  if (from === undefined || !to) return `rien, chapitre introuvable en ${subject.name} : ${from === undefined ? first : last}`
+  const changed = await setPathway(subject.id, { from: from?.id ?? null, to: to.id }, toISODate(new Date()), createdAt)
+  return changed > 0 ? `${subject.name}, ${from ? `tu apprends à partir de ${from.title}` : 'tout est connu'}` : null
+}
 
 /** Relie une échéance à la matière et aux chapitres de cet appareil. Un nom inconnu reste écrit dans les notes. */
 async function linkDeadline({ subject: subjectName, chapters: names, ...deadline }: RelayDeadline): Promise<Omit<Deadline, 'id' | 'createdAt' | 'updatedAt'>> {

@@ -18,7 +18,8 @@ const entity = z.object({
 })
 
 export const subjectColors = ['bleu', 'vert', 'ocre', 'rouge', 'violet', 'turquoise', 'rose', 'gris'] as const
-export const chapterStatuses = ['a_venir', 'en_cours', 'termine'] as const
+/** « connu » : l'étudiant dit bien le connaître. Ce n'est pas une preuve, seulement un point de départ. */
+export const chapterStatuses = ['a_venir', 'en_cours', 'termine', 'connu'] as const
 export const taskKinds = ['cours', 'td', 'dm', 'revision', 'colle', 'ds', 'autre'] as const
 export const taskStatuses = ['a_faire', 'en_cours', 'termine'] as const
 export const priorities = ['basse', 'normale', 'haute'] as const

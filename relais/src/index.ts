@@ -8,7 +8,7 @@
  * chaque appareil signe ses requêtes avec une clé qui ne quitte pas son navigateur.
  */
 import { z } from 'zod'
-import { MAX_PAGES, MAX_PHOTO_LENGTH, relayDeadlineSchema, relayTaskSchema, signedText, type RelayAction } from '../../src/domain/relay'
+import { MAX_PAGES, MAX_PHOTO_LENGTH, relayDeadlineSchema, relayPathwaySchema, relayTaskSchema, signedText, type RelayAction } from '../../src/domain/relay'
 import { answer, answersAfter, ask, nextQuestion, purgeChat, readPhoto, storePhoto } from './chat'
 import { forget, MAX_DOSSIER, memories, memoryInput, readDossier, remember, saveDossier } from './dossier'
 import { HttpError, parseJson, readText, same, sha256, toHex, type Env } from './common'
@@ -157,7 +157,7 @@ async function pendingActions(device: string, after: number, env: Env): Promise<
   return { actions: results.map((r) => ({ id: r.id, seq: r.seq, createdAt: r.cree_le, type: r.type, [contentField[r.type]]: JSON.parse(r.contenu) as object }) as RelayAction) }
 }
 
-const contentField = { creer_tache: 'task', creer_echeance: 'deadline' } as const
+const contentField = { creer_tache: 'task', creer_echeance: 'deadline', regler_parcours: 'pathway' } as const
 
 interface ActionRow {
   seq: number
@@ -191,6 +191,13 @@ const createDeadlineInput = z.object({
   cle: z.string().min(1).max(100).describe('Identifiant stable, par exemple « ds-maths-2027-01-16 ». Le même appel répété ne crée qu’une échéance.'),
 })
 
+const pathwayInput = z.object({
+  matiere: relayPathwaySchema.shape.subject.describe('Nom de la matière, comme dans `parcours` du dossier.'),
+  premier_a_apprendre: relayPathwaySchema.shape.first.describe('Titre exact, pris dans `parcours`, du premier chapitre qu’il ne connaît pas encore : tous ceux d’avant deviennent « connus ». Vide s’il connaît tout ce qui a été vu en classe.').default(''),
+  dernier_vu: relayPathwaySchema.shape.last.describe('Titre exact du dernier chapitre vu en classe. Vide : le dernier de la matière.').default(''),
+  cle: z.string().min(1).max(100).describe('Identifiant de cette demande, différent à chaque nouveau réglage, par exemple « parcours-maths-2027-01-04 ».'),
+})
+
 interface Tool {
   description: string
   input: z.ZodType
@@ -211,8 +218,14 @@ const tools: Record<string, Tool> = {
     readOnly: false,
     run: createDeadline,
   },
+  regler_parcours: {
+    description: 'Règle le point de départ d’une matière dans Majorant : les chapitres d’avant sont notés « connus », ceux d’après sont appris dans l’ordre. Uniquement quand l’étudiant dit lui-même où il en est. Ne change aucun niveau et n’efface rien ; il peut le modifier dans la page de la matière.',
+    input: pathwayInput,
+    readOnly: false,
+    run: setPathway,
+  },
   etat_du_relais: {
-    description: 'Liste les dernières tâches et échéances envoyées et indique quels appareils les ont réellement reçues.',
+    description: 'Liste les dernières tâches, échéances et réglages envoyés et indique quels appareils les ont réellement reçues.',
     input: z.object({}),
     readOnly: true,
     run: relayState,
@@ -307,6 +320,16 @@ function createDeadline(input: z.infer<typeof createDeadlineInput>, env: Env): P
     notes: input.notes,
   })
   return addAction('creer_echeance', input.cle, deadline, env)
+}
+
+function setPathway(input: z.infer<typeof pathwayInput>, env: Env): Promise<string> {
+  const pathway = relayPathwaySchema.parse({
+    title: `${input.matiere} : ${input.premier_a_apprendre ? `à partir de « ${input.premier_a_apprendre} »` : 'tout est connu'}`,
+    subject: input.matiere,
+    first: input.premier_a_apprendre,
+    last: input.dernier_vu,
+  })
+  return addAction('regler_parcours', input.cle, pathway, env)
 }
 
 async function addAction(type: RelayAction['type'], key: string, content: { title: string }, env: Env): Promise<string> {

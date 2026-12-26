@@ -5,6 +5,7 @@ export const chapterStatusLabels: Record<Chapter['status'], string> = {
   a_venir: 'À venir',
   en_cours: 'En cours',
   termine: 'Terminé',
+  connu: 'Connu',
 }
 
 export const taskKindLabels: Record<Task['kind'], string> = {

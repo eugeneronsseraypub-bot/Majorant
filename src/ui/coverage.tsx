@@ -11,13 +11,13 @@ const plural = (count: number, one: string, many: string) => `${count} ${count >
 
 export function CoverageSection() {
   const { ws, today, subject } = useWorkspace()
-  const paces = useMemo(() => chapterPaces(ws, today).filter((p) => p.remaining > 0).sort((a, b) => (a.exam?.date ?? '9').localeCompare(b.exam?.date ?? '9') || a.solid / a.skills - b.solid / b.skills), [ws, today])
+  const paces = useMemo(() => chapterPaces(ws, today).filter((p) => p.remaining > 0).sort((a, b) => Number(a.waiting) - Number(b.waiting) || (a.waiting ? a.chapter.order - b.chapter.order : 0) || (a.exam?.date ?? '9').localeCompare(b.exam?.date ?? '9') || a.solid / a.skills - b.solid / b.skills), [ws, today])
   const empty = ws.chapters.filter((c) => c.status === 'en_cours' && !ws.skills.some((s) => s.chapterId === c.id))
   const connected = Boolean(useRelayLink())
   if (paces.length + empty.length === 0) return null
 
-  const pace = ({ remaining, exam, perDay }: ChapterPace) =>
-    `${plural(remaining, 'exercice à réussir', 'exercices à réussir')}${exam ? `, ${perDay} par jour jusqu’à : ${exam.title}, ${formatDueDate(exam.date, today).toLowerCase()}` : ''}`
+  const pace = ({ remaining, exam, perDay, waiting }: ChapterPace) =>
+    waiting ? 'Ensuite : il s’ouvre quand les précédents sont entamés' : `${plural(remaining, 'exercice à réussir', 'exercices à réussir')}${exam ? `, ${perDay} par jour jusqu’à : ${exam.title}, ${formatDueDate(exam.date, today).toLowerCase()}` : ''}`
   return (
     <FoldedSection title={`Avancement des chapitres (${paces.length + empty.length})`}>
       <List>

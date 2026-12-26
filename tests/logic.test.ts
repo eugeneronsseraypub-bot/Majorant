@@ -150,12 +150,12 @@ describe('pédagogie', () => {
   it('ignore l’auto-évaluation et compte pour zéro ce qui n’a jamais été testé', () => {
     const c = chapter({ subjectId: 's1' })
     const skills = [skill({ id: 'k', chapterId: c.id, level: 4 }), skill({ chapterId: c.id, level: 4 })]
-    expect(chapterMastery(c.id, skills, [])).toBeNull()
+    expect(chapterMastery(c, skills, [])).toBeNull()
     // Une compétence au niveau 2 sur 4, l'autre jamais testée.
-    expect(chapterMastery(c.id, skills, [attempt()])).toBe(0.25)
+    expect(chapterMastery(c, skills, [attempt()])).toBe(0.25)
     expect(subjectMastery('s1', [c], skills, [attempt()])).toBe(0.25)
     expect(subjectMastery('s1', [{ ...c, status: 'a_venir' }], skills, [attempt()])).toBeNull()
-    expect(chapterMastery('autre', skills, [attempt()])).toBeNull()
+    expect(chapterMastery({ id: 'autre', status: 'en_cours' }, skills, [attempt()])).toBeNull()
   })
   it('espace les révisions selon le résultat', () => {
     expect(nextReview(1, 'acquis', today)).toEqual({ reviewStage: 2, nextReviewOn: '2026-01-12' })

@@ -18,6 +18,7 @@ import { masteryHistory } from '../../pedagogy/history'
 import { tomorrowOf } from '../../planning/day-review'
 import { effortOn, type Effort } from '../../planning/drive'
 import { buildDayPlan, type DayPlan, type WorkItem } from '../../planning/engine'
+import { isUnplaced, pathwayOf } from '../../planning/pathway'
 import { currentAndNext } from '../../planning/timetable'
 import { dailyWord, type DailyWord } from '../../planning/welcome'
 import { TaskList } from '../components/items'
@@ -48,6 +49,8 @@ export function TodayScreen() {
 
   const plan = useMemo(() => buildDayPlan(ws, now), [ws, now])
   const isEmpty = ws.subjects.length === 0 && ws.tasks.length === 0 && ws.deadlines.length === 0
+  /** Matières dont les chapitres sont prêts, mais dont Jarvis ignore le point de départ. */
+  const unplaced = useMemo(() => ws.subjects.filter((s) => isUnplaced(pathwayOf(ws, s, today), ws)), [ws, today])
   const queue = [...plan.today, ...plan.later]
   const waiting = queue.filter((i) => !skipped.includes(i.key))
   const first = waiting[0] ?? queue[0]
@@ -131,8 +134,8 @@ export function TodayScreen() {
       ) : (
         <div className="mb-4">
           {ws.skills.length > 0 && ws.chapters.every((c) => c.status === 'a_venir') ? (
-            <Empty title="Quel chapitre étudies-tu ?" action={<><ButtonLink to="/matieres" variant="primary">Choisir mon chapitre</ButtonLink><Button onClick={mission.addTask}>Ajouter une tâche</Button></>}>
-              Tes chapitres sont tous « à venir ». Passe le tien en cours et je prépare ta première séance.
+            <Empty title="Où en es-tu ?" action={<><ButtonLink to={unplaced[0] ? `/matiere/${unplaced[0].id}` : '/matieres'} variant="primary">Dire où j’en suis</ButtonLink><Button onClick={mission.addTask}>Ajouter une tâche</Button></>}>
+              Tes chapitres sont tous « à venir ». Dis ce que tu connais déjà et je prépare la suite.
             </Empty>
           ) : (
             <Empty title="Rien à faire pour l’instant" action={<Button variant="primary" onClick={mission.addTask}>Ajouter une tâche</Button>}>
@@ -146,6 +149,15 @@ export function TodayScreen() {
       {!isEmpty && !resting && <ProgressCard />}
       {!isEmpty && <Glance plan={plan} effort={effort} overloaded={overloaded} resting={resting} />}
       <div className="mb-7 empty:hidden"><ReminderInvite /></div>
+      {!resting && first && unplaced.length > 0 && (
+        <div className="mb-7">
+          <Notice>
+            <Link to={`/matiere/${unplaced[0]!.id}`} className="flex min-h-6 items-center justify-between gap-3">
+              <span className="min-w-0 break-words">{bindPunctuation(`${unplaced[0]!.name} : dis-moi où tu en es, sinon je n’y propose rien.`)}</span><span className="shrink-0 px-2 font-semibold text-accent">Régler</span>
+            </Link>
+          </Notice>
+        </div>
+      )}
 
       {!resting && next.length > 0 && (
         <Section title="Ensuite">

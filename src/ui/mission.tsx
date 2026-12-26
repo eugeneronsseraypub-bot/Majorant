@@ -12,9 +12,10 @@ import { threadOf, threadPath } from '../relay/threads'
 import { ChapterReviewSheet, CheckCircle } from './components/items'
 import { Dot, List, Meta } from './components/primitives'
 import { TaskForm } from './forms'
+import { ExerciseSheet } from './practice-sheets'
 import { useWorkspace } from './workspace'
 
-type Panel = { type: 'task'; task?: Task; defaults?: Partial<NewEntity<Task>> } | { type: 'review'; chapter: Chapter }
+type Panel = { type: 'task'; task?: Task; defaults?: Partial<NewEntity<Task>> } | { type: 'review'; chapter: Chapter } | { type: 'exercise'; id: string }
 
 function preparationTask(deadline: Deadline, item: WorkItem): Partial<NewEntity<Task>> {
   return {
@@ -31,7 +32,7 @@ export function startLabel(item: WorkItem): string {
     case 'chapter-review': return 'Réviser'
     case 'error-review': return 'Ouvrir le carnet'
     case 'recall': return 'Commencer à réciter'
-    case 'practice': return item.skillId ? 'Commencer la séance' : 'Ouvrir le chapitre'
+    case 'practice': return item.exerciseId ? 'Commencer l’exercice' : item.skillId ? 'Commencer la séance' : 'Ouvrir le chapitre'
     case 'deadline-prep': return 'Prévoir une tâche'
     case 'task': return item.inProgress ? 'Reprendre' : 'Commencer'
   }
@@ -54,6 +55,8 @@ export function useMission() {
       navigate('/progression/erreurs')
     } else if (item.source === 'recall') {
       navigate('/recitation')
+    } else if (item.source === 'practice' && item.exerciseId) {
+      setPanel({ type: 'exercise', id: item.exerciseId })
     } else if (item.source === 'practice') {
       navigate(item.skillId ? `/seance/${item.skillId}` : `/chapitre/${item.refId}`, { state: { from: 'accueil' } })
     } else {
@@ -61,8 +64,14 @@ export function useMission() {
       if (deadline) setPanel({ type: 'task', defaults: preparationTask(deadline, item) })
     }
   }
-  /** Une tâche se lance avec son minuteur ; le reste s'ouvre là où il se travaille. */
+  /** Une tâche ou un exercice précis se lance avec son minuteur ; le reste s'ouvre là où il se travaille. */
   const start = (item: WorkItem) => {
+    const exercise = ws.exercises.find((e) => e.id === item.exerciseId)
+    if (exercise) {
+      startFocus({ key: `exercise:${exercise.id}`, title: exercise.title, method: item.method, minutes: exercise.targetMinutes, back: '/' })
+      navigate('/focus')
+      return
+    }
     if (item.source !== 'task') return open(item)
     startFocus({ key: `task:${item.refId}`, title: item.title, method: item.method, minutes: item.minutes, back: '/' })
     if (!item.inProgress) void taskRepository.update(item.refId, { status: 'en_cours' })
@@ -74,8 +83,10 @@ export function useMission() {
     const task = ws.tasks.find((t) => t.id === item.refId)
     if (task) void setTaskDone(task, true)
   }
+  const exercise = panel?.type === 'exercise' ? ws.exercises.find((e) => e.id === panel.id) : undefined
   const sheets = (
     <>
+      {exercise && <ExerciseSheet exercise={exercise} onClose={() => setPanel(null)} />}
       {panel?.type === 'task' && <TaskForm task={panel.task} defaults={panel.defaults} onClose={() => setPanel(null)} />}
       {panel?.type === 'review' && <ChapterReviewSheet chapter={panel.chapter} onClose={() => setPanel(null)} />}
     </>

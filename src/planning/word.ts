@@ -84,6 +84,7 @@ export function whySentence(ws: Workspace, item: WorkItem | undefined): string |
     const solid = skills.filter((s) => skillMastery(s.id, ws.attempts).level >= 3).length
     // Sans son numéro : « 7. Équations… » se couperait après le point.
     const name = quoted(chapter.title.replace(/^\d+[A-Z]?\. /, ''))
+    if (chapter.status === 'connu') return `Tu connais ${name} : un exercice pour ne pas le perdre.`
     if (skills.length === 0) return `Pour avancer dans ${name}.`
     if (solid === 0) return `Pour rendre solides les compétences de ${name}.`
     return `Déjà ${solid} compétence${solid > 1 ? 's' : ''} solide${solid > 1 ? 's' : ''} sur ${skills.length} dans ${name}.`

@@ -4,7 +4,7 @@
  */
 import { addDays, bindPunctuation, toISODate, type ISODate } from '../domain/dates'
 import type { Workspace } from '../domain/schema'
-import { masteryOf } from '../pedagogy/mastery'
+import { countedSkills, masteryOf } from '../pedagogy/mastery'
 import { buildDayPlan } from './engine'
 import { quoteFor, type DayQuote } from './quotes'
 import { writtenQuoteLine, type Voice } from './voice'
@@ -46,8 +46,7 @@ export function widgetDays(ws: Workspace, now: Date, voice: Voice | null = null)
 
 /** Maîtrise des chapitres commencés, en %, et points gagnés ou perdus sur sept jours. Null sans aucun essai. */
 export function overallProgress(ws: Workspace, today: ISODate): { pct: number; semaine: number } | null {
-  const started = new Set(ws.chapters.filter((c) => c.status !== 'a_venir').map((c) => c.id))
-  const skills = ws.skills.filter((s) => started.has(s.chapterId))
+  const skills = countedSkills(ws)
   const percent = (value: number | null) => (value === null ? null : Math.round(value * 100))
   const pct = percent(masteryOf(skills, ws.attempts))
   if (pct === null) return null

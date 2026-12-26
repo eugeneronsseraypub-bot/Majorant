@@ -17,10 +17,10 @@ export const JARVIS = 'jarvis'
 export const JARVIS_CONTEXT = 'Conversation avec Jarvis, ton coach : organisation, motivation, difficultés, bilans. Ce n’est pas une question sur un exercice précis.'
 const MAX_CONTEXT = 4000
 
-export function threadOf(item: Pick<WorkItem, 'source' | 'refId' | 'skillId'>): string {
+export function threadOf(item: Pick<WorkItem, 'source' | 'refId' | 'skillId' | 'exerciseId'>): string {
   switch (item.source) {
     case 'task': return `tache:${item.refId}`
-    case 'practice': return item.skillId ? `competence:${item.skillId}` : chapterThread(item.refId)
+    case 'practice': return item.exerciseId ? `exercice:${item.exerciseId}` : item.skillId ? `competence:${item.skillId}` : chapterThread(item.refId)
     case 'chapter-review': return chapterThread(item.refId)
     case 'deadline-prep': return `echeance:${item.refId}`
     case 'error-review': return 'erreurs'
@@ -28,8 +28,8 @@ export function threadOf(item: Pick<WorkItem, 'source' | 'refId' | 'skillId'>): 
   }
 }
 export const chapterThread = (chapterId: string) => `chapitre:${chapterId}`
-/** Un exercice se discute avec la compétence qu'il travaille. */
-export const exerciseThread = ({ skillIds, chapterId }: Pick<Exercise, 'skillIds' | 'chapterId'>) => (skillIds[0] ? `competence:${skillIds[0]}` : chapterThread(chapterId))
+/** Un exercice se discute avec la compétence qu'il travaille, sauf le rappel isolé d'un chapitre connu. */
+export const exerciseThread = ({ id, skillIds, chapterId }: Pick<Exercise, 'id' | 'skillIds' | 'chapterId'>, known = false) => (known ? `exercice:${id}` : skillIds[0] ? `competence:${skillIds[0]}` : chapterThread(chapterId))
 
 export const threadPath = (thread: string) => (thread ? `/assistant/${encodeURIComponent(thread)}` : '/assistant')
 
@@ -71,6 +71,10 @@ export function describeThread(ws: Workspace, thread: string, today: ISODate): {
         next?.type === 'exercice' && `Exercice proposé maintenant : ${next.exercise.title}\n${next.exercise.statement}`,
         linked && `Cours utile, tel qu’enregistré par l’étudiant :\n${[...items, ...open].map(point).join('\n')}`,
       ])
+    }
+    case 'exercice': {
+      const exercise = ws.exercises.find((e) => e.id === id)
+      return exercise ? result(exercise.title, [...place(exercise.chapterId), `Exercice à faire : ${exercise.title}\n${exercise.statement}`]) : null
     }
     case 'chapitre': {
       const chapter = ws.chapters.find((c) => c.id === id)

@@ -37,15 +37,27 @@ export const relayDeadlineSchema = z.object({
   notes: z.string().max(1000),
 })
 
+/** Point de départ d'une matière, dit par l'étudiant. Les chapitres arrivent par leur titre. */
+export const relayPathwaySchema = z.object({
+  title: z.string().trim().min(1).max(300),
+  subject: z.string().trim().min(1).max(100),
+  /** Premier chapitre à apprendre : ceux d'avant sont connus. Vide : tout ce qui a été vu est connu. */
+  first: z.string().trim().max(200),
+  /** Dernier chapitre vu en classe. Vide : le dernier de la matière. */
+  last: z.string().trim().max(200),
+})
+
 const action = z.object({ id: z.string().min(1), seq: z.number().int().positive(), createdAt: z.string() })
 /** Action rangée par le relais, dans l'ordre de `seq`, et appliquée une seule fois par appareil. */
 export const relayActionSchema = z.discriminatedUnion('type', [
   action.extend({ type: z.literal('creer_tache'), task: relayTaskSchema }),
   action.extend({ type: z.literal('creer_echeance'), deadline: relayDeadlineSchema }),
+  action.extend({ type: z.literal('regler_parcours'), pathway: relayPathwaySchema }),
 ])
 
 export type RelayTask = z.infer<typeof relayTaskSchema>
 export type RelayDeadline = z.infer<typeof relayDeadlineSchema>
+export type RelayPathway = z.infer<typeof relayPathwaySchema>
 export type RelayAction = z.infer<typeof relayActionSchema>
 
 /** Une copie de DS entière. Chaque photo occupe la mémoire de l'iPhone et consomme l'abonnement Claude. */

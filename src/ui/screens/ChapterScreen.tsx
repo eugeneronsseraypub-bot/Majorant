@@ -59,7 +59,7 @@ export function ChapterScreen() {
     <Page
       back={{ to: `/matiere/${current.subjectId}`, label: subject(current.subjectId)?.name ?? 'Matière' }}
       title={current.title}
-      eyebrow={<MasteryBar value={chapterMastery(id, ws.skills, ws.attempts)} />}
+      eyebrow={<MasteryBar value={chapterMastery(current, ws.skills, ws.attempts)} />}
       action={<Button onClick={() => setPanel({ type: 'edit' })}>Modifier</Button>}
     >
       <div className="mb-5">
@@ -212,7 +212,7 @@ function ReviewCard({ chapter, onOpen }: { chapter: Chapter; onOpen: (panel: Pan
           {chapter.nextReviewOn === null ? 'Aucune révision programmée' : chapter.nextReviewOn <= today ? 'À réviser maintenant' : `Révision : ${formatDueDate(chapter.nextReviewOn, today).toLowerCase()}`}
         </p>
         <p className="text-sm text-muted">
-          {count > 0 ? `Révisé ${count} fois` : chapter.nextReviewOn ? 'Pas encore révisé' : 'Les révisions commencent quand le chapitre est terminé.'}
+          {count > 0 ? `Révisé ${count} fois` : chapter.nextReviewOn ? 'Pas encore révisé' : chapter.status === 'connu' ? 'Tu le connais : un exercice difficile y revient de temps en temps.' : 'Les révisions commencent quand le chapitre est terminé.'}
         </p>
       </div>
       <Button onClick={() => onOpen({ type: 'review' })}>Réviser</Button>

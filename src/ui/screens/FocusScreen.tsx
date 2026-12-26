@@ -245,7 +245,7 @@ function Running({ timer, onDone, onLeave }: { timer: FocusTimer; onDone: (done:
           <ChevronDown size={26} aria-hidden />
         </Link>
         {connected && (
-          <Link to={threadPath(exercise ? exerciseThread(exercise) : `tache:${id}`)} aria-label="Je bloque : demander à Claude" className="-mr-2 grid size-11 place-items-center">
+          <Link to={threadPath(exercise ? exerciseThread(exercise, ws.chapters.some((c) => c.id === exercise.chapterId && c.status === 'connu')) : `tache:${id}`)} aria-label="Je bloque : demander à Claude" className="-mr-2 grid size-11 place-items-center">
             <MessageCircle size={22} aria-hidden />
           </Link>
         )}

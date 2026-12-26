@@ -1,6 +1,6 @@
 # Modèle de données
 
-Source de vérité : `src/domain/schema.ts`. Base IndexedDB `majorant`, schéma version 8.
+Source de vérité : `src/domain/schema.ts`. Base IndexedDB `majorant`, schéma version 10.
 
 ## Champs communs
 
@@ -51,7 +51,7 @@ Pour une connaissance ou un exercice, `origin` vaut `personnel` par défaut ; po
 
 | Champ | Valeurs |
 | --- | --- |
-| Avancement d'un chapitre | `a_venir`, `en_cours`, `termine` |
+| Avancement d'un chapitre | `a_venir`, `en_cours`, `termine`, `connu` (dit par l'étudiant : un point de départ, pas une preuve) |
 | Statut d'une tâche | `a_faire`, `en_cours`, `termine` |
 | Priorité | `basse`, `normale`, `haute` |
 | Type de tâche | `cours`, `td`, `dm`, `revision`, `colle`, `ds`, `autre` |
@@ -107,6 +107,7 @@ Après une restauration sans PDF, les renvois vers les documents absents sont co
 | 7 | Ajout facultatif de `knowledgeIds` dans `deadlines`. Rien n'est converti : une khôlle sans cette valeur porte sur tous les énoncés et démonstrations de ses chapitres. |
 | 8 | Ajout facultatif de `about` dans `settings` et de `figures` dans `knowledge` et `exercises`. Rien n'est converti, aucune valeur existante n'est modifiée. |
 | 9 | Ajout de la table `signals`, vide, et facultatif de `portrait`, `refused`, `path` et `facts[].question` dans `settings.about`. Rien n'est converti, aucune valeur existante n'est modifiée. |
+| 10 | `status` accepte `connu` dans `chapters`. Rien n'est converti, aucune valeur existante n'est modifiée. |
 
 ## Faire évoluer le schéma
 

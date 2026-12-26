@@ -143,11 +143,23 @@ export function masteryOf(skills: Skill[], attempts: Attempt[]): number | null {
   return levels.reduce((sum, level) => sum + level, 0) / (levels.length * MAX_LEVEL)
 }
 
-export function chapterMastery(chapterId: string, skills: Skill[], attempts: Attempt[]): number | null {
-  return masteryOf(skills.filter((s) => s.chapterId === chapterId), attempts)
+/** Chapitre dit « connu » : la moyenne porte sur ce qui a été testé, un seul rappel n'en fait pas un chapitre à 5 %. */
+export function chapterMastery({ id, status }: Pick<Chapter, 'id' | 'status'>, skills: Skill[], attempts: Attempt[]): number | null {
+  return masteryOf(skills.filter((s) => s.chapterId === id && (status !== 'connu' || attemptsForSkill(s.id, attempts).length > 0)), attempts)
 }
 
-/** Les chapitres pas encore commencés en classe ne pèsent pas dans la matière. */
+/**
+ * Compétences qui pèsent dans la progression. Un chapitre pas encore commencé en classe n'y entre pas.
+ * D'un chapitre dit « connu », seules les compétences testées comptent : une déclaration ne vaut ni 0 ni 100 %.
+ */
+export function countedSkills({ chapters, skills, attempts }: Pick<Workspace, 'chapters' | 'skills' | 'attempts'>): Skill[] {
+  const status = new Map(chapters.map((c) => [c.id, c.status]))
+  return skills.filter((s) => {
+    const own = status.get(s.chapterId)
+    return own !== undefined && own !== 'a_venir' && (own !== 'connu' || attemptsForSkill(s.id, attempts).length > 0)
+  })
+}
+
 /** Compétences montées depuis les essais `before`. Un premier échec révèle un niveau fragile : ce n'est pas un progrès. */
 export function raisedSkills(ws: Pick<Workspace, 'skills' | 'attempts'>, before: Attempt[]): { skill: Skill; level: number }[] {
   return ws.skills
@@ -155,17 +167,20 @@ export function raisedSkills(ws: Pick<Workspace, 'skills' | 'attempts'>, before:
     .filter(({ skill, level }) => level > 1 && level > skillMastery(skill.id, before).level)
 }
 
-/** Compétences travaillées mais pas encore solides : un échec à rattraper d'abord, puis la plus fragile. */
-export function skillGaps(ws: Pick<Workspace, 'skills' | 'attempts'>): { skill: Skill; mastery: ReturnType<typeof skillMastery> }[] {
+/**
+ * Compétences travaillées mais pas encore solides : un échec à rattraper d'abord, puis la plus fragile.
+ * Dans un chapitre dit « connu », seul un échec en fait un point à travailler.
+ */
+export function skillGaps(ws: Pick<Workspace, 'chapters' | 'skills' | 'attempts'>): { skill: Skill; mastery: ReturnType<typeof skillMastery> }[] {
+  const known = new Set(ws.chapters.filter((c) => c.status === 'connu').map((c) => c.id))
   return ws.skills
     .map((skill) => ({ skill, mastery: skillMastery(skill.id, ws.attempts) }))
-    .filter(({ mastery }) => mastery.level > 0 && mastery.level < SOLID_LEVEL)
+    .filter(({ skill, mastery }) => mastery.level > 0 && mastery.level < SOLID_LEVEL && (mastery.failedStage !== null || !known.has(skill.chapterId)))
     .sort((a, b) => Number(b.mastery.failedStage !== null) - Number(a.mastery.failedStage !== null) || a.mastery.level - b.mastery.level)
 }
 
 export function subjectMastery(subjectId: string, chapters: Chapter[], skills: Skill[], attempts: Attempt[]): number | null {
-  const ids = new Set(chapters.filter((c) => c.subjectId === subjectId && c.status !== 'a_venir').map((c) => c.id))
-  return masteryOf(skills.filter((s) => ids.has(s.chapterId)), attempts)
+  return masteryOf(countedSkills({ chapters: chapters.filter((c) => c.subjectId === subjectId), skills, attempts }), attempts)
 }
 
 /**

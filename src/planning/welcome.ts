@@ -9,6 +9,7 @@ import { difficultPeriod, notedDays } from '../pedagogy/mascot'
 import { isProof } from '../pedagogy/mastery'
 import { effortOn, sternMood, type Demand } from './drive'
 import type { WorkItem } from './engine'
+import { openChapters } from './pathway'
 import type { Voice } from './voice'
 import { cheerFor, greetingOf, notedOn, whenSentence, whySentence } from './word'
 
@@ -93,7 +94,8 @@ export function jokeFor(ws: Workspace, date: ISODate, moment: number, humor: 0 |
   if (humor === 0 || form === 'a_plat' || form === 'stress' || difficultPeriod(ws, date)) return null
   const special = dateJokes[date.slice(5)]
   if (special && moment === 0) return special
-  const titles = ws.chapters.filter((c) => c.status === 'en_cours').map((c) => c.title)
+  const open = openChapters(ws, date)
+  const titles = ws.chapters.filter((c) => c.status === 'en_cours' && open.has(c.id)).map((c) => c.title)
   const own = chapterJokes.flatMap(([word, jokes]) => (titles.some((t) => word.test(t)) ? jokes : []))
   const everyday = [
     ...everydayJokes,

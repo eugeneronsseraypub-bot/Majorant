@@ -5,8 +5,9 @@ import worker from '../relais/src/index'
 import { deleteAllData } from '../src/backup/backup-service'
 import { db } from '../src/data/db'
 import { relayDb } from '../src/data/relay-db'
-import { tasks } from '../src/data/repositories'
+import { chapters, tasks } from '../src/data/repositories'
 import { connectRelay, disconnectRelay, markRelaySeen, RelayError, syncRelay } from '../src/relay/relay-service'
+import { chapter, subject } from './factories'
 import { claude, CODE, fakeEnv, RELAY, signIn, SITE } from './fake-relay'
 
 let env: Env
@@ -91,6 +92,33 @@ describe('de Claude à Majorant', () => {
     await syncRelay()
     expect(await receivedBy()).toEqual([['Tâche b', ['Ordinateur']], ['Tâche a', ['iPhone', 'Ordinateur']]])
   })
+  it('règle le point de départ d’une matière, sans écraser un choix fait depuis', async () => {
+    await connect()
+    await db.subjects.add(subject({ id: 'p', name: 'Physique' }))
+    await db.chapters.bulkAdd(['M1. Cinématique', 'M2. Dynamique', 'M3. Énergie', 'M4. Moment'].map((title, i) => chapter({ id: `p${i}`, subjectId: 'p', title, order: i, status: 'a_venir' })))
+    const statuses = async () => (await db.chapters.orderBy('id').toArray()).map((c) => c.status)
+    const unseen = async () => (await relayDb.link.get('app'))!.unseen
+    await tool('regler_parcours', { matiere: 'physique', premier_a_apprendre: 'M2', dernier_vu: 'M3. énergie', cle: 'p-1' })
+    await syncRelay()
+    expect(await statuses()).toEqual(['connu', 'en_cours', 'en_cours', 'a_venir'])
+    expect(await unseen()).toEqual(['Physique, tu apprends à partir de M2. Dynamique'])
+    // Téléphone reconnecté : l'ancienne demande revient, le choix fait depuis reste.
+    await chapters.update('p1', { status: 'termine' })
+    await relayDb.link.toCollection().modify({ cursor: 0, unseen: [] })
+    await syncRelay()
+    expect(await statuses()).toEqual(['connu', 'termine', 'en_cours', 'a_venir'])
+    expect(await unseen()).toEqual([])
+  })
+  it('dit quand une matière ou un chapitre du parcours est introuvable, sans rien changer', async () => {
+    await connect()
+    await db.subjects.add(subject({ id: 'p', name: 'Physique' }))
+    await db.chapters.bulkAdd([chapter({ id: 'a', subjectId: 'p', title: 'Thermo 1', status: 'a_venir' }), chapter({ id: 'b', subjectId: 'p', title: 'Thermo 2', status: 'a_venir' })])
+    await tool('regler_parcours', { matiere: 'Physique', premier_a_apprendre: 'Thermo', cle: 'x-1' })
+    await tool('regler_parcours', { matiere: 'Latin', cle: 'x-2' })
+    await syncRelay()
+    expect((await db.chapters.toArray()).every((c) => c.status === 'a_venir')).toBe(true)
+    expect((await relayDb.link.get('app'))!.unseen).toEqual(['rien, chapitre introuvable en Physique : Thermo', 'rien, matière introuvable : Latin'])
+  })
   it('refuse une demande invalide sans rien ajouter', async () => {
     for (const bad of [{ minutes: 0 }, { minutes: 1000 }, { type: 'sieste' }, { pour_le: '2027-02-31' }, { pour_le: 'demain' }, { titre: ' ' }]) {
       expect((await create('a', bad)).isError).toBe(true)
@@ -157,7 +185,7 @@ describe('accès', () => {
 it('parle le protocole attendu par Claude', async () => {
   expect((await rpc('initialize', { protocolVersion: '2025-06-18' })).body.result).toMatchObject({ protocolVersion: '2025-06-18', serverInfo: { name: 'majorant' } })
   const { tools: list } = (await rpc('tools/list')).body.result as unknown as { tools: { name: string; inputSchema: { type: string; required?: string[] } }[] }
-  expect(list.map((t) => t.name)).toEqual(['creer_tache', 'creer_echeance', 'etat_du_relais', 'lire_dossier', 'retenir', 'oublier', 'prochaine_question', 'lire_photo', 'proposer_contenu', 'ecrire_mots', 'ecrire_portrait', 'repondre'])
+  expect(list.map((t) => t.name)).toEqual(['creer_tache', 'creer_echeance', 'regler_parcours', 'etat_du_relais', 'lire_dossier', 'retenir', 'oublier', 'prochaine_question', 'lire_photo', 'proposer_contenu', 'ecrire_mots', 'ecrire_portrait', 'repondre'])
   expect(list[0]!.inputSchema).toMatchObject({ type: 'object', required: ['titre', 'minutes', 'cle'] })
   expect((await rpc('inconnue')).body.error?.code).toBe(-32601)
   expect((await rpc('tools/call', { name: 'constructor' })).body.error?.code).toBe(-32602)

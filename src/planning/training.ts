@@ -8,6 +8,9 @@
  * 3. espacement : une compétence ne revient pas deux fois le même jour ;
  * 4. alternance : les chapitres se mélangent au lieu de se suivre.
  *
+ * Les chapitres s'ouvrent dans l'ordre du cours, et ceux que l'étudiant connaît ne se réapprennent
+ * pas : un exercice difficile y revient de temps en temps (voir pathway.ts).
+ *
  * Tout savoir par cœur est impossible : seuls se récitent le programme de khôlle et les énoncés
  * qu'aucun exercice réussi n'a encore utilisés (voir pedagogy/course-role.ts).
  */
@@ -23,6 +26,7 @@ import { courseOf, missingCourse, nextExercise, skillSession, unknownCourse } fr
 import { INTERVALS } from '../pedagogy/spaced-repetition'
 import { balanceOf, KHOLLE_SOON_DAYS, type Balance } from './balance'
 import type { WorkItem } from './engine'
+import { examOf, openChapters, PACE_HORIZON_DAYS, reminderOf } from './pathway'
 
 /** Au-delà, réciter fatigue plus qu'il n'apprend. */
 const RECALL_BLOCK_MINUTES = 20
@@ -35,18 +39,15 @@ const BALANCE_SHIFT: Record<Balance['state'], number> = { equilibre: 0, inconnu:
 const DEFAULT_DAYS = 10
 const MAX_PER_CHAPTER = 5
 const MAX_ITEMS = 8
-const EXAM_HORIZON_DAYS = 7
 /** Au programme d'une évaluation proche. */
 export const EXAM_BONUS = 22
 /** Pénalité du deuxième exercice d'un même chapitre, du troisième… : les autres chapitres s'intercalent. */
 const INTERLEAVING = 5
+/** Un rappel passe après le premier exercice du chapitre en tête, avant le deuxième. */
+const REMINDER_SCORE = 27
 
 export const activityMinutes = (next: Recommendation): number =>
   next.type === 'exercice' ? (next.exercise.targetMinutes ?? STAGE_MINUTES[next.exercise.stage]) : next.type === 'connaissance' ? RECALL_MINUTES[next.item.kind] : 0
-
-/** Prochaine évaluation, dans l'horizon donné, qui porte sur ce chapitre. */
-export const examOf = (ws: Pick<Workspace, 'deadlines'>, chapterId: string, today: ISODate, days = EXAM_HORIZON_DAYS): Deadline | undefined =>
-  ws.deadlines.find((d) => d.chapterIds.includes(chapterId) && d.date >= today && daysBetween(today, d.date) <= days)
 
 /** Prochaine récitation : demain après un oubli, puis de plus en plus tard. Null si jamais récité. */
 export function recallDueOn(id: string, ws: Pick<Workspace, 'attempts'>): ISODate | null {
@@ -72,11 +73,11 @@ export interface ChapterPace {
   perDay: number
   /** Compétences impossibles à travailler : aucun exercice adapté n'est enregistré. */
   blocked: Skill[]
+  /** Attend son tour : les chapitres précédents ne sont pas encore entamés jusqu'au bout. */
+  waiting: boolean
 }
 
-const PACE_HORIZON_DAYS = 21
-
-function paceOf(ws: Workspace, chapter: Chapter, skills: Skill[], today: ISODate): Omit<ChapterPace, 'blocked'> {
+function paceOf(ws: Workspace, chapter: Chapter, skills: Skill[], today: ISODate): Omit<ChapterPace, 'blocked' | 'waiting'> {
   const levels = skills.map((s) => skillMastery(s.id, ws.attempts).level)
   const remaining = levels.reduce((sum, level) => sum + exercisesNeeded(level), 0)
   const exam = examOf(ws, chapter.id, today, PACE_HORIZON_DAYS)
@@ -98,11 +99,12 @@ export function chapterPaces(ws: Workspace, today: ISODate): ChapterPace[] {
     if (skillMastery(skill.id, ws.attempts).level >= SOLID_LEVEL || workedOn(skill, ws, today)) return false
     return nextExercise({ ...ws, exercises: exercisesOf.get(skill.id) ?? [] }, skill, today)?.type === 'a_ajouter'
   }
+  const open = openChapters(ws, today)
   return ws.chapters.flatMap((chapter) => {
-    if (chapter.status === 'a_venir') return []
+    if (chapter.status === 'a_venir' || chapter.status === 'connu') return []
     const skills = ws.skills.filter((s) => s.chapterId === chapter.id)
     if (skills.length === 0) return []
-    return [{ ...paceOf(ws, chapter, skills, today), blocked: skills.filter(isBlocked) }]
+    return [{ ...paceOf(ws, chapter, skills, today), blocked: skills.filter(isBlocked), waiting: !open.has(chapter.id) }]
   })
 }
 
@@ -123,10 +125,13 @@ export interface Training {
   items: WorkItem[]
   /** Points de cours à réciter aujourd'hui, dans l'ordre. */
   recall: Knowledge[]
+  /** Pour remplir le temps qu'il reste : la suite des chapitres ouverts, au-delà du rythme minimal. `skip` : clés déjà placées. */
+  ahead(minutes: number, skip: ReadonlySet<string>): WorkItem[]
 }
 
 export function trainingOf(ws: Workspace, today: ISODate, importance: (subjectId: string | null) => number): Training {
   const started = ws.chapters.filter((c) => c.status !== 'a_venir')
+  const open = openChapters(ws, today)
   const skillsOf = group(ws.skills, (s) => [s.chapterId])
   const knowledgeIn = group(ws.knowledge, (k) => [k.chapterId])
   const exercisesOf = group(ws.exercises, (e) => e.skillIds)
@@ -139,37 +144,81 @@ export function trainingOf(ws: Workspace, today: ISODate, importance: (subjectId
   const covered = new Set<string>()
   for (const chapter of started) {
     const own = skillItems(chapter, skillsOf.get(chapter.id) ?? [])
-    items.push(...(own.length === 0 && loose.has(chapter.id) ? looseExercise(chapter) : own))
+    items.push(...(own.length === 0 && loose.has(chapter.id) && open.has(chapter.id) ? looseExercise(chapter) : own))
   }
   const recall = recallBlock()
   const chosen = items.sort(byScore).slice(0, MAX_ITEMS)
+  chosen.push(...reminderItem())
   if (recall.length > 0) chosen.push(recallItem(recall))
-  return { items: chosen, recall }
+  return { items: chosen, recall, ahead }
+
+  /** Rang parmi les chapitres ouverts de la matière : à égalité, l'ordre du cours l'emporte. */
+  function position(chapter: Chapter): number {
+    const before = started.filter((c) => c.subjectId === chapter.subjectId && c.status === 'en_cours' && c.order < chapter.order && open.has(c.id)).length
+    return chapter.status === 'en_cours' ? Math.min(before, INTERLEAVING - 1) : 0
+  }
+
+  /** La suite des chapitres ouverts, une compétence de chacun à tour de rôle, tant qu'elle tient dans ce temps. */
+  function ahead(minutes: number, skip: ReadonlySet<string>): WorkItem[] {
+    const taken = new Set([...skip, ...chosen.map((i) => i.key)])
+    const queues = started
+      .filter((c) => open.has(c.id))
+      .sort((a, b) => position(a) - position(b) || importance(b.subjectId) - importance(a.subjectId))
+      .map((chapter) => ({ chapter, queue: queueOf(skillsOf.get(chapter.id) ?? []).filter((s) => !taken.has(`skill:${s.skill.id}`)) }))
+    const added: WorkItem[] = []
+    let left = minutes
+    for (let round = 0; left > 0 && queues.some((q) => round < q.queue.length); round++) {
+      for (const { chapter, queue } of queues) {
+        const own = queue[round]
+        const work = own && sessionWork(own.skill)
+        if (!work || work.minutes > left) continue
+        left -= work.minutes
+        added.push(skillItem(chapter, own.skill, own.turn, work, round))
+      }
+    }
+    return added
+  }
 
   function describe(chapter: Chapter, failed: boolean, fresh: boolean) {
     const exam = examOf(ws, chapter.id, today)
     return {
-      score: 24 + (exam ? EXAM_BONUS : 0) + (failed ? 8 : 0) + (chapter.status === 'en_cours' ? 4 : 0) + importance(chapter.subjectId),
+      score: 24 + (exam ? EXAM_BONUS : 0) + (failed ? 8 : 0) + (chapter.status === 'en_cours' ? 4 : 0) - position(chapter) + importance(chapter.subjectId),
       reason: exam ? `Au programme : ${exam.title}, ${formatDueDate(exam.date, today).toLowerCase()}` : failed ? 'Échec à rattraper' : `${chapter.title}, ${fresh ? 'nouvelle compétence' : 'à confirmer'}`,
     }
   }
 
-  function skillItems(chapter: Chapter, skills: Skill[]): WorkItem[] {
-    const quota = paceOf(ws, chapter, skills, today).perDay - skills.filter((s) => workedOn(s, ws, today)).length
-    const queue = skills
+  /** Chapitre connu : seulement ce qui a été raté. Chapitre qui attend son tour : seulement ce qui est déjà entamé. */
+  function isTeachable(chapter: Chapter, skill: Skill): boolean {
+    if (chapter.status === 'connu') return skillMastery(skill.id, ws.attempts).failedStage !== null
+    return open.has(chapter.id) || attemptsForSkill(skill.id, ws.attempts).length > 0
+  }
+
+  /** Compétences à travailler aujourd'hui, la plus urgente d'abord. */
+  function queueOf(skills: Skill[]): { skill: Skill; turn: number }[] {
+    return skills
       .map((skill) => ({ skill, turn: workedOn(skill, ws, today) ? Infinity : turn(skill, ws, today) }))
       .filter((s) => s.turn !== Infinity)
       .sort((a, b) => a.turn - b.turn)
+  }
+
+  /** `rank` : place de l'activité dans son chapitre, pour que les autres s'intercalent. */
+  function skillItem(chapter: Chapter, skill: Skill, due: number, work: Pick<WorkItem, 'minutes' | 'method'>, rank: number): WorkItem {
+    const { score, reason } = describe(chapter, due === 0, due === 2)
+    return {
+      key: `skill:${skill.id}`, source: 'practice', refId: chapter.id, skillId: skill.id, title: `S’exercer : ${skill.label}`, subjectId: chapter.subjectId,
+      ...work, score: score - rank * INTERLEAVING, reason, dueDate: null, inProgress: false, mandatory: false,
+    }
+  }
+
+  function skillItems(chapter: Chapter, all: Skill[]): WorkItem[] {
+    const skills = all.filter((s) => isTeachable(chapter, s))
+    if (skills.length === 0) return []
+    const quota = paceOf(ws, chapter, skills, today).perDay - skills.filter((s) => workedOn(s, ws, today)).length
     const chosen: WorkItem[] = []
-    for (const { skill, turn: rank } of queue) {
+    for (const { skill, turn: due } of queueOf(skills)) {
       if (chosen.length >= quota) break
       const work = sessionWork(skill)
-      if (!work) continue
-      const { score, reason } = describe(chapter, rank === 0, rank === 2)
-      chosen.push({
-        key: `skill:${skill.id}`, source: 'practice', refId: chapter.id, skillId: skill.id, title: `S’exercer : ${skill.label}`, subjectId: chapter.subjectId,
-        ...work, score: score - chosen.length * INTERLEAVING, reason, dueDate: null, inProgress: false, mandatory: false,
-      })
+      if (work) chosen.push(skillItem(chapter, skill, due, work, chosen.length))
     }
     return chosen
   }
@@ -210,6 +259,19 @@ export function trainingOf(ws: Workspace, today: ISODate, importance: (subjectId
     }]
   }
 
+  /** Un exercice difficile d'un chapitre connu, de temps en temps. Raté, il rouvre sa compétence, et elle seule. */
+  function reminderItem(): WorkItem[] {
+    const reminder = reminderOf(ws, today)
+    if (!reminder) return []
+    const { chapter, exercise, exam } = reminder
+    return [{
+      key: `reminder:${exercise.id}`, source: 'practice', refId: chapter.id, exerciseId: exercise.id, method: practiceMethod(exercise.stage), title: `Pour ne pas rouiller : ${exercise.title}`, subjectId: chapter.subjectId,
+      minutes: exercise.targetMinutes ?? STAGE_MINUTES[exercise.stage], score: REMINDER_SCORE + (exam ? EXAM_BONUS : 0) + importance(chapter.subjectId),
+      reason: exam ? `Au programme : ${exam.title}, ${formatDueDate(exam.date, today).toLowerCase()}` : `Chapitre connu : ${chapter.title}`,
+      dueDate: null, inProgress: false, mandatory: false,
+    }]
+  }
+
   /** Khôlle : chaque question revient tous les jours jusqu'à être sue. */
   function dueOn(item: Knowledge, kholle: Deadline | undefined): ISODate | null {
     const last = attemptsOn(item.id, ws.attempts).at(-1)
@@ -219,10 +281,16 @@ export function trainingOf(ws: Workspace, today: ISODate, importance: (subjectId
 
   /** La khôlle d'abord, puis ce qui risque d'être oublié, puis le cours jamais vérifié ; les chapitres alternent. */
   function recallBlock(): Knowledge[] {
-    const active = new Map(started.map((c) => [c.id, c]))
-    const candidates = ws.knowledge
+    const status = new Map(ws.chapters.map((c) => [c.id, c.status]))
+    /** Cours d'un chapitre ouvert, ou déjà récité une fois dans un chapitre qui attend. Un chapitre connu ne se récite plus. */
+    const isActive = (k: Knowledge) => open.has(k.chapterId) || (['en_cours', 'termine'].includes(status.get(k.chapterId) ?? '') && attemptsOn(k.id, ws.attempts).length > 0)
+    const isAsked = (k: Knowledge) => {
+      const kholle = kholleOf(k, ws, today)
       // Une question cochée pour une khôlle compte même si son chapitre est encore « à venir ».
-      .filter((k) => (active.has(k.chapterId) || kholleOf(k, ws, today)?.knowledgeIds?.length) && isToLearn(k, ws, today) && !covered.has(k.id))
+      return kholle !== undefined && (Boolean(kholle.knowledgeIds?.length) || (status.get(k.chapterId) ?? 'a_venir') !== 'a_venir')
+    }
+    const candidates = ws.knowledge
+      .filter((k) => (isActive(k) || isAsked(k)) && isToLearn(k, ws, today) && !covered.has(k.id))
       .map((item) => {
         const kholle = kholleOf(item, ws, today)
         return { item, kholle, due: dueOn(item, kholle), exam: examOf(ws, item.chapterId, today) !== undefined }

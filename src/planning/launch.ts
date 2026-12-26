@@ -55,6 +55,8 @@ export function launchTarget(ws: Workspace, item: WorkItem, today: ISODate): Lau
       return { ...base, key: `task:${item.refId}`, minutes: item.minutes, back: '/', first: taskFirst[task?.kind ?? 'autre'] }
     }
     case 'practice': {
+      const chosen = ws.exercises.find((e) => e.id === item.exerciseId)
+      if (chosen) return exerciseTarget(chosen, '/')
       const skill = ws.skills.find((s) => s.id === item.skillId)
       const back = skill ? `/seance/${skill.id}` : `/chapitre/${item.refId}`
       const next = skill ? skillSession(ws, skill, today).next : chapterProgress(ws, item.refId, today).next

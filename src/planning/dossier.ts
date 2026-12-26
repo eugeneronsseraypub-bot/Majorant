@@ -13,6 +13,7 @@ import { effortOn, type Demand } from './drive'
 import { buildDayPlan } from './engine'
 import { habitsOf, messageEffects, reasonLabels, triedLines } from './habits'
 import { aboutOf, formLabels, formOn, onHoliday, questions, type FactId } from '../pedagogy/acquaintance'
+import { pathwayOf } from './pathway'
 import { slotsOn } from './timetable'
 import type { Voice } from './voice'
 import { overallProgress, widgetDays } from './widget-days'
@@ -82,10 +83,21 @@ export function buildDossier(ws: Workspace, now: Date, today: ISODate, tone?: Re
     taches_ouvertes: ws.tasks
       .filter((t) => t.completedAt === null)
       .map((t) => ({ quoi: t.title, type: taskKindLabels[t.kind], pour_le: t.dueDate, prevue_le: t.plannedFor, minutes: t.estimatedMinutes, matiere: subjectName(t.subjectId) })),
+    /** Point de départ dit par l'étudiant, matière par matière : il est en cours d'année, pas au début. */
+    parcours: {
+      note: 'Chapitres « connus » : il dit bien les connaître. Ne propose pas de les réapprendre, et ne dis pas non plus qu’il les maîtrise : ce n’est pas prouvé. Un exercice difficile y revient de temps en temps. Le travail suit « au_programme », puis « ensuite », dans l’ordre.',
+      matieres: ws.subjects.map((s) => pathwayOf(ws, s, today)).filter((p) => p.known.length + p.open.length + p.waiting.length + p.ahead.length > 0).map((p) => ({
+        matiere: p.subject.name,
+        connus: p.known.map((c) => c.title),
+        au_programme: p.open.map((c) => c.title),
+        ensuite: p.waiting.map((c) => c.title),
+        pas_encore_commences: p.ahead.map((c) => c.title),
+      })),
+    },
     chapitres: ws.chapters
       .filter((c) => c.status !== 'a_venir' || ws.skills.some((s) => s.chapterId === c.id))
       .map((c) => {
-        const mastery = chapterMastery(c.id, ws.skills, ws.attempts)
+        const mastery = chapterMastery(c, ws.skills, ws.attempts)
         return {
           matiere: subjectName(c.subjectId),
           titre: c.title,
@@ -93,8 +105,9 @@ export function buildDossier(ws: Workspace, now: Date, today: ISODate, tone?: Re
           maitrise: mastery === null ? null : `${Math.round(mastery * 100)} %`,
           maitrise_pct: mastery === null ? null : Math.round(mastery * 100),
           competences_maitrisees: ws.skills.filter((s) => s.chapterId === c.id && skillMastery(s.id, ws.attempts).level === MAX_LEVEL).length,
+          // Chapitre connu : seulement ce qui a été testé, sinon la liste ferait croire que tout reste à faire.
           competences: ws.skills
-            .filter((s) => s.chapterId === c.id)
+            .filter((s) => s.chapterId === c.id && (c.status !== 'connu' || skillMastery(s.id, ws.attempts).level > 0))
             .map((s) => {
               const m = skillMastery(s.id, ws.attempts)
               return { quoi: s.label, niveau: skillLevelLabels[m.level], essais: m.attempts.length, reste_a_prouver: m.missing }

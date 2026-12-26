@@ -10,7 +10,8 @@ import { isWeakChapter } from '../pedagogy/mastery'
 import { CHAPTER_METHOD, ERROR_METHOD, taskMethods } from '../pedagogy/method'
 import { ERROR_REVIEW_MINUTES } from '../pedagogy/spaced-repetition'
 import { remainingStudyMinutes, slotsOn } from './timetable'
-import { activityMinutes, EXAM_BONUS, examOf, trainingOf } from './training'
+import { examOf } from './pathway'
+import { activityMinutes, EXAM_BONUS, trainingOf, type Training } from './training'
 
 export type WorkSource = 'task' | 'chapter-review' | 'error-review' | 'deadline-prep' | 'practice' | 'recall'
 
@@ -23,6 +24,8 @@ export interface WorkItem {
   chapterId?: string
   /** Compétence à travailler en séance guidée (source « practice »). */
   skillId?: string
+  /** Exercice précis à faire (rappel d'un chapitre connu). */
+  exerciseId?: string
   title: string
   subjectId: string | null
   minutes: number
@@ -64,7 +67,9 @@ function urgency(days: number): number {
   return 8
 }
 
-export function buildWorkItems(ws: Workspace, today: ISODate): WorkItem[] {
+export const buildWorkItems = (ws: Workspace, today: ISODate): WorkItem[] => gather(ws, today).items
+
+function gather(ws: Workspace, today: ISODate): { items: WorkItem[]; ahead: Training['ahead'] } {
   const weights = new Map(ws.subjects.map((s) => [s.id, s.weight]))
   const deadlines = new Map(ws.deadlines.map((d) => [d.id, d]))
   const chapters = new Map(ws.chapters.map((c) => [c.id, c]))
@@ -173,7 +178,7 @@ export function buildWorkItems(ws: Workspace, today: ISODate): WorkItem[] {
     })
   }
 
-  const training = trainingOf(ws, today, importance).items
+  const { items: training, ahead } = trainingOf(ws, today, importance)
   items.push(...training)
   /** Chapitres déjà travaillés compétence par compétence, aujourd'hui ou ce soir. */
   const trained = new Set([...training.map((i) => i.refId), ...ws.attempts.filter((a) => a.date === today).map((a) => a.chapterId)])
@@ -201,7 +206,7 @@ export function buildWorkItems(ws: Workspace, today: ISODate): WorkItem[] {
     })
   }
 
-  return items.sort(byScore)
+  return { items: items.sort(byScore), ahead }
 }
 
 const byScore = (a: WorkItem, b: WorkItem) => b.score - a.score || a.minutes - b.minutes || a.key.localeCompare(b.key)
@@ -228,13 +233,15 @@ export function doneMinutesBetween(ws: Workspace, from: ISODate, to: ISODate): n
  * Remplit la journée par ordre de priorité jusqu'au temps disponible.
  * Le travail obligatoire (retard, échéance du jour, prévu aujourd'hui) y figure
  * toujours : une journée surchargée doit se voir, pas se cacher.
+ * S'il reste du temps avant l'objectif, les chapitres ouverts avancent plus vite que leur rythme minimal.
  * `skip` : activités déjà placées un autre jour, voir forecast.ts.
  */
 export function buildDayPlan(ws: Workspace, now: Date, skip: ReadonlySet<string> = new Set()): DayPlan {
   const today = toISODate(now)
   // Une épreuve du jour déjà commencée ne se prépare plus. Sans heure notée, on ne sait pas : elle reste.
   const started = new Set(ws.deadlines.filter((d) => d.date === today && d.time !== null && clockToMinutes(d.time) <= minutesOfDay(now)).map((d) => d.id))
-  const items = buildWorkItems(ws, today).filter((i) => !skip.has(i.key) && !(i.source === 'deadline-prep' && started.has(i.refId)))
+  const work = gather(ws, today)
+  const items = work.items.filter((i) => !skip.has(i.key) && !(i.source === 'deadline-prep' && started.has(i.refId)))
   const doneMinutes = doneMinutesOn(ws, today)
   const study = remainingStudyMinutes(slotsOn(today, ws.slots, ws.settings.weekAReference), minutesOfDay(now))
   const target = weekdayOf(today) >= 6 ? ws.settings.weekendMinutes : ws.settings.weekdayMinutes
@@ -247,8 +254,10 @@ export function buildDayPlan(ws: Workspace, now: Date, skip: ReadonlySet<string>
     chosen.add(item)
     plannedMinutes += item.minutes
   }
+  const ahead = work.ahead(capacityMinutes - plannedMinutes, new Set([...skip, ...items.map((i) => i.key)]))
+  plannedMinutes += ahead.reduce((sum, i) => sum + i.minutes, 0)
   return {
-    today: items.filter((i) => chosen.has(i)),
+    today: [...items.filter((i) => chosen.has(i)), ...ahead],
     later: items.filter((i) => !chosen.has(i)),
     capacityMinutes,
     plannedMinutes,

@@ -55,6 +55,16 @@ it('résume ce qui est noté, sans rien inventer', () => {
   expect(JSON.stringify(d)).not.toMatch(/pdf|sha256/i)
 })
 
+it('dit d’où l’étudiant part, sans faire passer un chapitre connu pour du travail à faire', () => {
+  const base = ws()
+  const known = chapter({ id: 'v', subjectId: 'm', title: '2. Ensembles', order: 0, status: 'connu' })
+  const d = buildDossier({ ...base, chapters: [known, ...base.chapters], skills: [...base.skills, skill({ id: 'v1', chapterId: 'v' }), skill({ id: 'v2', chapterId: 'v' })], attempts: [...base.attempts, attempt({ chapterId: 'v', skillIds: ['v1'], date: '2027-01-02' })] }, now, today)
+  expect(d.parcours.matieres).toEqual([{ matiere: 'Mathématiques', connus: ['2. Ensembles'], au_programme: ['11. Limite et continuité'], ensuite: [], pas_encore_commences: ['13. Polynômes'] }])
+  expect(d.parcours.note).toMatch(/pas prouvé/)
+  // Deux compétences, une seule testée : elle seule compte.
+  expect(d.chapitres[0]).toMatchObject({ statut: 'Connu', maitrise_pct: 50, competences: [{ essais: 1 }] })
+})
+
 it('donne aux widgets les jours notés, la série, le record et la maîtrise en nombre', () => {
   const w = { ...ws(), attempts: [...ws().attempts, attempt({ chapterId: 'c', skillIds: ['s'], date: '2027-01-05' }), attempt({ chapterId: 'c', skillIds: ['s'], date: '2026-09-01' })] }
   const d = buildDossier(w, now, today)

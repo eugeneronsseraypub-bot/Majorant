@@ -4,7 +4,7 @@
  */
 import { addDays, type ISODate } from '../domain/dates'
 import type { Skill, Workspace } from '../domain/schema'
-import { masteryOf, skillMastery, SOLID_LEVEL } from './mastery'
+import { countedSkills, masteryOf, skillMastery, SOLID_LEVEL } from './mastery'
 
 export type Period = 'semaine' | 'mois' | 'annee'
 export interface HistoryPoint {
@@ -22,8 +22,7 @@ type Source = Pick<Workspace, 'chapters' | 'skills' | 'attempts'>
 
 /** Maîtrise de toutes les compétences vues en classe, d'après les essais faits jusqu'à cette date. */
 export function masteryAt(ws: Source, date: ISODate): number | null {
-  const open = new Set(ws.chapters.filter((c) => c.status !== 'a_venir').map((c) => c.id))
-  return masteryOf(ws.skills.filter((s) => open.has(s.chapterId)), ws.attempts.filter((a) => a.date <= date))
+  return masteryOf(countedSkills(ws), ws.attempts.filter((a) => a.date <= date))
 }
 
 /** Fin de chaque mois depuis la rentrée de septembre, puis aujourd'hui. */

@@ -162,7 +162,7 @@ export function ExerciseSheet({ exercise, minutes = null, onEdit, onSaved, onClo
       {exercise.statement && <MathText text={exercise.statement} className="rounded-xl bg-bg px-3 py-2.5 text-[15px]" />}
       <Figures item={exercise} />
       <SourceLine item={exercise} />
-      {connected && <Button className="w-full" onClick={() => navigate(threadPath(exerciseThread(exercise)), { state: { subject: exerciseSubject(exercise) } })}>Montrer ma réponse à Claude</Button>}
+      {connected && <Button className="w-full" onClick={() => navigate(threadPath(exerciseThread(exercise, chapter(exercise.chapterId)?.status === 'connu')), { state: { subject: exerciseSubject(exercise) } })}>Montrer ma réponse à Claude</Button>}
       {exercise.solution &&
         (showSolution ? (
           <MathText text={exercise.solution} className="rounded-xl bg-accent-soft px-3 py-2.5 text-[15px]" />
