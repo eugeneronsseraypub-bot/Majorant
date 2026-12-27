@@ -28,15 +28,25 @@ import { useWorkspace } from '../workspace'
 /** Au-delà, l'onglet Jarvis s'ouvre en haut : son mot du moment, puis la conversation. */
 const RECENT_MS = 30 * 60_000
 
-/** Bas de la conversation : la saisie juste au-dessus des onglets, le dernier message au-dessus d'elle. */
-const END = 'scroll-mb-[calc(54px+env(safe-area-inset-bottom))]'
+/** Bas de la conversation : la saisie juste au-dessus du choix Jarvis ou Travail, le dernier message au-dessus d'elle. */
+const END = 'scroll-mb-[calc(110px+env(safe-area-inset-bottom))]'
 
-/** Les deux côtés du chat, en haut de chacun : on passe de l'un à l'autre sans chercher. */
+/** Place des messages : même courte, la conversation pousse la saisie en bas de l'écran. */
+const ROOM = 'min-h-[calc(100dvh-17.25rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))]'
+
+/**
+ * Les deux côtés du chat, sous le pouce, juste au-dessus des onglets : on passe de l'un à l'autre sans remonter.
+ * À placer en dernier dans la page : il reste ainsi à l'écran partout, et au même endroit des deux côtés.
+ */
 function ChatSides({ side }: { side: ChatSide }) {
   const unread = useUnreadThreads().map((t) => sideOf(t.thread))
   useEffect(() => rememberSide(side), [side])
   const link = (to: string, label: string, own: ChatSide) => ({ to, label, active: side === own, dot: side !== own && unread.includes(own) && 'Nouvelle réponse' })
-  return <SubNav links={[link('/jarvis', 'Jarvis', 'jarvis'), link('/assistant', 'Travail', 'travail')]} />
+  return (
+    <div className="sticky bottom-[calc(54px+env(safe-area-inset-bottom))] z-5 -mx-4 -mb-[calc(58px-env(safe-area-inset-bottom))] bg-bg px-4 pb-2 md:bottom-0 md:-mb-12">
+      <SubNav className="" links={[link('/jarvis', 'Jarvis', 'jarvis'), link('/assistant', 'Travail', 'travail')]} />
+    </div>
+  )
 }
 
 const NotConnected = () => (
@@ -95,25 +105,27 @@ export function AssistantScreen() {
   const go = (path: string, state: ChatEntry) => navigate(path, { replace: true, state: { ...(from && { from }), ...state } })
   return (
     <Page title="Travail" eyebrow="Tes questions à Claude" back={from ? { to: from, label: 'Retour' } : undefined}>
-      <ChatSides side="travail" />
-      {alone && (
-        <div className="mb-4 flex items-center justify-between gap-3 rounded-xl bg-surface pl-3.5 text-[15px]">
-          <p className="min-w-0 py-2 break-words">Seulement : <span className="font-semibold">{titleOf(asked)}</span></p>
-          <Link to={threadPath(asked)} replace className="flex min-h-11 shrink-0 items-center px-3.5 font-semibold text-accent">Tout voir</Link>
-        </div>
-      )}
-      {messages.length === 0 && link && (
-        <p className="mb-5 text-[15px] text-muted">
-          Un cours, un exercice, une copie à corriger : tout se demande ici, et tout s’y retrouve. Claude répond en quelques secondes. Il peut se tromper, surtout sur une photo : vérifie avec ton cours.
-        </p>
-      )}
-      <Messages
-        messages={messages}
-        topicOf={alone ? undefined : (id) => (id
-          ? <Link to={threadPath(id)} replace state={from && { from }} className="inline-flex min-h-11 max-w-full items-center px-2 text-sm font-medium text-muted"><span className="break-words">{titleOf(id)}</span></Link>
-          : <span className="inline-flex min-h-8 items-center text-sm font-medium text-muted">Question libre</span>)}
-      />
-      {link ? (
+      <div className={ROOM}>
+        {alone && (
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-xl bg-surface pl-3.5 text-[15px]">
+            <p className="min-w-0 py-2 break-words">Seulement : <span className="font-semibold">{titleOf(asked)}</span></p>
+            <Link to={threadPath(asked)} replace className="flex min-h-11 shrink-0 items-center px-3.5 font-semibold text-accent">Tout voir</Link>
+          </div>
+        )}
+        {messages.length === 0 && link && (
+          <p className="mb-5 text-[15px] text-muted">
+            Un cours, un exercice, une copie à corriger : tout se demande ici, et tout s’y retrouve. Claude répond en quelques secondes. Il peut se tromper, surtout sur une photo : vérifie avec ton cours.
+          </p>
+        )}
+        <Messages
+          messages={messages}
+          topicOf={alone ? undefined : (id) => (id
+            ? <Link to={threadPath(id)} replace state={from && { from }} className="inline-flex min-h-11 max-w-full items-center px-2 text-sm font-medium text-muted"><span className="break-words">{titleOf(id)}</span></Link>
+            : <span className="inline-flex min-h-8 items-center text-sm font-medium text-muted">Question libre</span>)}
+        />
+        {!link && <NotConnected />}
+      </div>
+      {link && (
         <Composer
           thread={topicId ? { id: topicId, title: titleOf(topicId), context: topic?.context ?? '' } : undefined}
           subject={subject}
@@ -121,7 +133,7 @@ export function AssistantScreen() {
           onFree={() => go('/assistant', { free: true })}
           onSent={() => subject && go(threadPath(topicId), {})}
         />
-      ) : <NotConnected />}
+      )}
       <div ref={end} className={END} />
       {link && from?.startsWith('/document/') && <p className="mb-2 px-1 text-sm text-muted">Claude ne voit pas la page que tu lisais : envoie-lui une photo ou recopie le passage.</p>}
       {link && <ComposerNote />}
@@ -135,6 +147,7 @@ export function AssistantScreen() {
       {messages.length > 0 && (alone
         ? <ConfirmButton quiet label="Effacer cette discussion" confirmLabel="Effacer de cet appareil ?" onConfirm={() => void clearChat(asked).then(() => navigate('/assistant', { replace: true }))} />
         : <ConfirmButton quiet label="Effacer toutes les discussions" confirmLabel="Tout effacer de cet appareil ?" onConfirm={() => void clearWork()} />)}
+      <ChatSides side="travail" />
     </Page>
   )
 }
@@ -162,16 +175,17 @@ export function JarvisScreen() {
   if (link === undefined || !messages) return null
   return (
     <Page title="Jarvis" eyebrow="Ton coach de prépa" action={<Link to="/personnalisation" aria-label="Personnaliser Jarvis" className="grid size-11 shrink-0 place-items-center rounded-full bg-sunken"><SlidersHorizontal size={20} aria-hidden /></Link>}>
-      <ChatSides side="jarvis" />
-      <JarvisHeader />
-      {/* Ce qu'il veut savoir aujourd'hui : la forme, un arrêt à expliquer, puis ses questions. */}
-      <QuestionCard />
-      {messages.length === 0 && link && (
-        <p className="mb-5 text-[15px] text-muted">Organisation, motivation, ce qui te bloque : écris-lui, ou parle-lui. Il répond ici, en quelques secondes. Il peut se tromper.</p>
-      )}
-      <Messages messages={messages} />
-      {link && <QuickQuestions />}
-      {link ? <Composer thread={{ id: JARVIS, title: 'Jarvis', context: JARVIS_CONTEXT }} /> : <NotConnected />}
+      <div className={ROOM}>
+        <JarvisHeader />
+        {/* Ce qu'il veut savoir aujourd'hui : la forme, un arrêt à expliquer, puis ses questions. */}
+        <QuestionCard />
+        {messages.length === 0 && link && (
+          <p className="mb-5 text-[15px] text-muted">Organisation, motivation, ce qui te bloque : écris-lui, ou parle-lui. Il répond ici, en quelques secondes. Il peut se tromper.</p>
+        )}
+        <Messages messages={messages} />
+        {link ? <QuickQuestions /> : <NotConnected />}
+      </div>
+      {link && <Composer thread={{ id: JARVIS, title: 'Jarvis', context: JARVIS_CONTEXT }} />}
       <div ref={end} className={END} />
       {link && <ComposerNote />}
       <div className="mt-6">
@@ -181,6 +195,7 @@ export function JarvisScreen() {
         {link && <MemoryList />}
       </div>
       {messages.length > 0 && <ConfirmButton quiet className="mt-4" label="Effacer la conversation" confirmLabel="Effacer de cet appareil ?" onConfirm={() => void clearChat(JARVIS)} />}
+      <ChatSides side="jarvis" />
     </Page>
   )
 }

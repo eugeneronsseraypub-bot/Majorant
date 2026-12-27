@@ -49,8 +49,8 @@ export function Composer({ thread, subject = null, draft = '', onFree, onSent }:
 
   return (
     <form
-      // Toujours au-dessus des onglets : la saisie est au même endroit, où qu'on en soit dans la page.
-      className="sticky bottom-[calc(54px+env(safe-area-inset-bottom))] z-5 -mx-4 space-y-2 bg-bg px-4 py-2 md:bottom-0"
+      // Toujours au-dessus des onglets et du choix Jarvis ou Travail : la saisie est au même endroit, où qu'on en soit dans la conversation.
+      className="sticky bottom-[calc(110px+env(safe-area-inset-bottom))] z-5 -mx-4 space-y-2 bg-bg px-4 py-2 md:bottom-14"
       onSubmit={(event) => {
         event.preventDefault()
         // L'envoi continue seul : son état s'affiche sous la question.

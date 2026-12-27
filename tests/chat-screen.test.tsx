@@ -110,6 +110,22 @@ it('garde la conversation de Jarvis à part, et montre l’humeur qu’il a choi
   await screen.findByRole('heading', { level: 1, name: 'Travail' })
   expect(screen.queryByText(/Retrouver un sujet/)).toBeNull()
   expect(screen.queryByText('Trois soirs de suite, bravo.')).toBeNull()
+  // Le choix reste à l'écran, sous la saisie, des deux côtés : c'est le dernier élément de la page, et il colle en bas.
+  const choice = () => within(screen.getByRole('main')).getByRole('navigation', { name: 'Rubriques' }).parentElement!
+  const stays = () => {
+    expect(choice().className).toMatch(/\bsticky\b/)
+    expect(screen.getByRole('main').lastElementChild).toBe(choice())
+  }
+  stays()
+  // Un brouillon commencé ici attend, le temps d'aller voir Jarvis.
+  await userEvent.type(screen.getByRole('textbox', { name: 'Ta question' }), 'Pourquoi majorer ?')
+  await userEvent.click(within(choice()).getByRole('link', { name: 'Jarvis' }))
+  await screen.findByRole('heading', { level: 1, name: 'Jarvis' })
+  stays()
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ta question' }).value).toBe('')
+  await userEvent.click(within(choice()).getByRole('link', { name: 'Travail' }))
+  await screen.findByRole('heading', { level: 1, name: 'Travail' })
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ta question' }).value).toBe('Pourquoi majorer ?')
   // L'onglet ramène au dernier côté regardé, ou à celui où une réponse attend.
   const tab = () => within(screen.getByRole('navigation', { name: 'Navigation principale' })).getByRole('link', { name: /^Jarvis/ })
   await waitFor(() => expect(tab().getAttribute('href')).toBe('#/assistant'))

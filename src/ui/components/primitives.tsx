@@ -260,10 +260,10 @@ export function Segmented<T extends string | number>({
 }
 
 /** `active` : à préciser quand plusieurs adresses mènent à la même rubrique. `dot` : quelque chose de nouveau s'y trouve. */
-export function SubNav({ links }: { links: { to: string; label: string; active?: boolean; dot?: string | false }[] }) {
+export function SubNav({ links, className = 'mb-5' }: { links: { to: string; label: string; active?: boolean; dot?: string | false }[]; className?: string }) {
   const { pathname } = useLocation()
   return (
-    <nav aria-label="Rubriques" className="mb-5 flex gap-0.5 rounded-full bg-sunken p-0.5">
+    <nav aria-label="Rubriques" className={`flex gap-0.5 rounded-full bg-sunken p-0.5 ${className}`}>
       {links.map((link) => (
         <Link key={link.to} to={link.to} aria-current={(link.active ?? pathname === link.to) ? 'page' : undefined} className={`${segment} ${(link.active ?? pathname === link.to) ? linkOn : segmentOff}`}>
           {link.label}
