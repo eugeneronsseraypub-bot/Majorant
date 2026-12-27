@@ -20,18 +20,20 @@ export const ComposerNote = () => (
   <p className="px-1 text-sm text-muted">Ta question et tes photos passent par ton relais, puis par Claude. Évite d’y montrer ton nom.{canRecord() && ' Une dictée est transcrite par Cloudflare, qui n’en garde rien.'}</p>
 )
 
-export function Composer({ thread, subject = null, onFree, onSent }: {
+export function Composer({ thread, subject = null, draft = '', onFree, onSent }: {
   /** Discussion où part la question ; absente pour une question libre. */
   thread?: NewQuestion['thread']
   /** Exercice joint à la prochaine question. */
   subject?: ChatMessage['subject']
+  /** Question proposée par l'écran d'avant. Un brouillon en cours garde sa place. */
+  draft?: string
   /** Retire le sujet. Absent dans la conversation de Jarvis, qui n'en a pas. */
   onFree?: () => void
   onSent?: () => void
 }) {
   const id = sideOf(thread?.id ?? '')
   const about = onFree ? (subject?.title ?? thread?.title) : undefined
-  const [text, setText] = useState(drafts.get(id)?.text ?? '')
+  const [text, setText] = useState(drafts.get(id)?.text || draft)
   const { photos, busy, error, add, clear, remove, full } = usePhotos(drafts.get(id)?.photos)
   const dictation = useDictation((said) => setText((current) => joinText(current, said)))
   const [calling, setCalling] = useState(false)

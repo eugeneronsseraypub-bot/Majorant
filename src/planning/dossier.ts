@@ -3,11 +3,12 @@
  * Aucun PDF, aucun contenu de cours : des faits notés dans Majorant, et rien d'autre.
  */
 import { addDays, type ISODate } from '../domain/dates'
-import { chapterStatusLabels, deadlineKindLabels, errorCategoryLabels, skillLevelLabels, slotKindLabels, taskKindLabels } from '../domain/labels'
+import { chapterStatusLabels, deadlineKindLabels, errorCategoryLabels, skillLevelLabels, skillRankLabels, slotKindLabels, taskKindLabels } from '../domain/labels'
 import type { Workspace } from '../domain/schema'
 import { errorState } from '../pedagogy/error-cycle'
 import { earnedBadges, longestRun, notedDays, streak, weeklyChallenge, weekRecap, type ChallengeId, type MascotMemory, type MascotPrefs } from '../pedagogy/mascot'
 import { chapterMastery, MAX_LEVEL, skillMastery } from '../pedagogy/mastery'
+import { chapterFocus } from '../pedagogy/priority'
 import { balanceAdvice, balanceOf } from './balance'
 import { homeCards, subjectChoices } from './day-list'
 import { effortOn, type Demand } from './drive'
@@ -114,6 +115,7 @@ export function buildDossier(ws: Workspace, now: Date, today: ISODate, tone?: Re
       .filter((c) => c.status !== 'a_venir' || ws.skills.some((s) => s.chapterId === c.id))
       .map((c) => {
         const mastery = chapterMastery(c, ws.skills, ws.attempts)
+        const focus = chapterFocus(ws, c.id)
         return {
           matiere: subjectName(c.subjectId),
           titre: c.title,
@@ -121,12 +123,14 @@ export function buildDossier(ws: Workspace, now: Date, today: ISODate, tone?: Re
           maitrise: mastery === null ? null : `${Math.round(mastery * 100)} %`,
           maitrise_pct: mastery === null ? null : Math.round(mastery * 100),
           competences_maitrisees: ws.skills.filter((s) => s.chapterId === c.id && skillMastery(s.id, ws.attempts).level === MAX_LEVEL).length,
+          /** Chapitre trié d'après ses DS et ses TD : l'utile et le bonus attendent que l'essentiel soit solide. */
+          ...(focus && { tri: { essentiels: focus.essentials.length, essentiels_solides: focus.solid, epreuve_finale: focus.final && { cachee: 'cachée jusqu’à ce que l’essentiel soit solide', ouverte: 'à faire maintenant, seul et au chrono', faite: 'faite' }[focus.final.state] } }),
           // Chapitre connu : seulement ce qui a été testé, sinon la liste ferait croire que tout reste à faire.
           competences: ws.skills
             .filter((s) => s.chapterId === c.id && (c.status !== 'connu' || skillMastery(s.id, ws.attempts).level > 0))
             .map((s) => {
               const m = skillMastery(s.id, ws.attempts)
-              return { quoi: s.label, niveau: skillLevelLabels[m.level], essais: m.attempts.length, reste_a_prouver: m.missing }
+              return { quoi: s.label, ...(s.rank && { rang: skillRankLabels[s.rank].toLowerCase() }), ...(s.serves && { sert_a: s.serves }), niveau: skillLevelLabels[m.level], essais: m.attempts.length, reste_a_prouver: m.missing }
             }),
         }
       }),

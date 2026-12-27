@@ -1,5 +1,5 @@
 /** Feuilles de travail : restituer une connaissance, faire un exercice, consulter une compétence. */
-import { ChevronRight, FileText } from 'lucide-react'
+import { ChevronRight, FileText, Target } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { pickExercise, unpickExercise } from '../data/commands'
@@ -9,8 +9,9 @@ import { formatMinutes, formatShortDate } from '../domain/dates'
 import { attemptResultLabels, autonomyLabels, contentOrigin, errorCategoryLabels, knowledgeKindLabels, skillLevelLabels, stageLabels, writingLabels } from '../domain/labels'
 import { attemptResults, type Attempt, type Exercise, type Knowledge, type Skill } from '../domain/schema'
 import { isRecallable, isSlow, knowledgeState, knowledgeStateLabels, skillMastery } from '../pedagogy/mastery'
-import { practiceMethod } from '../pedagogy/method'
+import { FINAL_METHOD, practiceMethod } from '../pedagogy/method'
 import { isPicked, pickedReason } from '../pedagogy/picked'
+import { chapterFocus, isHidden, servesOf } from '../pedagogy/priority'
 import { recordExercise, recordRecall, removeAttempt, type ExerciseReport } from '../pedagogy/practice-service'
 import { assessSkill } from '../pedagogy/review-service'
 import { listedToday } from '../planning/day-list'
@@ -137,10 +138,12 @@ export function RecallBody({ item, onDone }: { item: Knowledge; onDone?: () => v
   )
 }
 
-export function ExerciseSheet({ exercise, minutes = null, onEdit, onSaved, onSent, onClose }: {
+export function ExerciseSheet({ exercise, minutes = null, helped = false, onEdit, onSaved, onSent, onClose }: {
   exercise: Exercise
   /** Durée mesurée par le minuteur, à confirmer. */
   minutes?: number | null
+  /** A ouvert l'exemple corrigé : « seul » n'est plus vrai. */
+  helped?: boolean
   onEdit?: () => void
   onSaved?: () => void
   /** Réponse envoyée à Claude : reçoit l'adresse de la discussion. */
@@ -157,8 +160,9 @@ export function ExerciseSheet({ exercise, minutes = null, onEdit, onSaved, onSen
   const manual = filling || link === null
   const navigate = useNavigate()
   const { pathname, search } = useLocation()
+  const [unsealed, setUnsealed] = useState(false)
   // Aucun résultat présélectionné : il faut se prononcer.
-  const { draft, set } = useDraft<ExerciseReport>({ result: null, autonomy: null, writing: null, minutes, cause: null, mistake: '', correction: '', errorSkillIds: exercise.skillIds })
+  const { draft, set } = useDraft<ExerciseReport>({ result: null, autonomy: helped ? 'indice' : null, writing: null, minutes, cause: null, mistake: '', correction: '', errorSkillIds: exercise.skillIds })
   const skills = ws.skills.filter((s) => exercise.skillIds.includes(s.id))
   const history = ws.attempts.filter((a) => a.targetId === exercise.id)
   const save = async () => {
@@ -167,12 +171,15 @@ export function ExerciseSheet({ exercise, minutes = null, onEdit, onSaved, onSen
     await recordExercise(exercise, owner, draft, today)
     onSaved?.()
   }
-  if (answering) return <AnswerSheet exercise={exercise} minutes={minutes} onSent={onSent} onClose={onClose} />
+  if (!onSaved && !unsealed && isHidden(exercise, ws)) return <SealedSheet exercise={exercise} onOpen={() => setUnsealed(true)} onClose={onClose} />
+  const serves = servesOf(exercise, ws.skills)
+  if (answering) return <AnswerSheet exercise={exercise} minutes={minutes} helped={helped} onSent={onSent} onClose={onClose} />
   return (
     <FormSheet title="Exercice" onClose={onClose} onSubmit={save} submitLabel={manual ? undefined : null} closeLabel={draft.result ? 'Annuler' : 'Fermer'}>
       <div>
         <h3 className="text-xl font-bold break-words">{exercise.title}</h3>
         <Meta items={[stageLabels[exercise.stage], exercise.targetMinutes && `${formatMinutes(exercise.targetMinutes)} visées`, contentOrigin(exercise)]} />
+        {serves && <p className="mt-1.5 flex items-start gap-2 text-[15px] leading-snug"><Target size={17} aria-hidden className="mt-0.5 shrink-0 text-accent" />{serves}</p>}
       </div>
       {/* Ouvert depuis le minuteur, l'exercice est déjà commencé. */}
       {!onSaved && <ExerciseActions exercise={exercise} onClose={onClose} />}
@@ -218,6 +225,22 @@ export function ExerciseSheet({ exercise, minutes = null, onEdit, onSaved, onSen
   )
 }
 
+/** Épreuve finale avant l'heure : rien du sujet ne se montre, mais l'étudiant garde la main. */
+function SealedSheet({ exercise, onOpen, onClose }: { exercise: Exercise; onOpen: () => void; onClose: () => void }) {
+  const { ws } = useWorkspace()
+  const focus = chapterFocus(ws, exercise.chapterId)
+  return (
+    <Sheet title="Épreuve finale" onClose={onClose}>
+      <div className="space-y-4">
+        <h3 className="text-xl font-bold break-words">{exercise.title}</h3>
+        <p>Un vrai sujet, à faire seul et au chrono. Il s’ouvre quand l’essentiel du chapitre est solide{focus && ` : ${focus.solid} méthode${focus.solid > 1 ? 's' : ''} sur ${focus.essentials.length} pour l’instant`}.</p>
+        <p className="text-[15px] text-muted">Il ne peut te tester qu’une fois : évite de le lire avant.</p>
+        <ConfirmButton quiet className="w-full" label="L’ouvrir maintenant" confirmLabel="Il ne servira qu’une fois. Ouvrir ?" onConfirm={onOpen} />
+      </div>
+    </Sheet>
+  )
+}
+
 /** Le commencer tout de suite, ou le garder pour plus tard dans la seule liste à faire. */
 function ExerciseActions({ exercise, onClose }: { exercise: Exercise; onClose: () => void }) {
   const { ws, now } = useWorkspace()
@@ -226,7 +249,7 @@ function ExerciseActions({ exercise, onClose }: { exercise: Exercise; onClose: (
   const picked = isPicked(exercise, ws)
   const planned = useMemo(() => listedToday(buildDayPlan(ws, now)).has(exercise.id), [ws, now, exercise.id])
   const start = () => {
-    startFocus({ key: `exercise:${exercise.id}`, title: exercise.title, method: practiceMethod(exercise.stage), minutes: exercise.targetMinutes, back: pathname + search })
+    startFocus({ key: `exercise:${exercise.id}`, title: exercise.title, method: exercise.final ? FINAL_METHOD : practiceMethod(exercise.stage), minutes: exercise.targetMinutes, back: pathname + search })
     onClose()
     navigate('/focus')
   }

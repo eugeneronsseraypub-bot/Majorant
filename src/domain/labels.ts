@@ -1,5 +1,5 @@
 /** Libellés français des valeurs énumérées. Les valeurs stockées, elles, ne changent jamais. */
-import type { Attempt, AttemptStage, Chapter, Deadline, DocumentMeta, DocumentPage, ErrorEntry, Exercise, Knowledge, ReviewOutcome, Slot, SubjectColor, Task } from './schema'
+import type { Attempt, AttemptStage, Chapter, Deadline, DocumentMeta, DocumentPage, ErrorEntry, Exercise, Knowledge, ReviewOutcome, SkillRank, Slot, SubjectColor, Task } from './schema'
 
 export const chapterStatusLabels: Record<Chapter['status'], string> = {
   a_venir: 'À venir',
@@ -148,6 +148,8 @@ export const exerciseStageLabels: Record<Exercise['stage'], string> = {
   difficile: stageLabels.difficile,
   transversal: stageLabels.transversal,
 }
+
+export const skillRankLabels: Record<SkillRank, string> = { essentiel: 'Essentiel', utile: 'Utile', bonus: 'Bonus' }
 
 export const originLabels: Record<Knowledge['origin'], string> = {
   professeur: 'Professeur',

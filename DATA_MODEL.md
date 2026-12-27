@@ -1,6 +1,6 @@
 # Modèle de données
 
-Source de vérité : `src/domain/schema.ts`. Base IndexedDB `majorant`, schéma version 10.
+Source de vérité : `src/domain/schema.ts`. Base IndexedDB `majorant`, schéma version 13.
 
 ## Champs communs
 
@@ -14,9 +14,9 @@ Les dates civiles sont au format `AAAA-MM-JJ` et les heures au format `HH:MM`, e
 | --- | --- |
 | `subjects` | `name`, `color`, `weight` (importance 1 à 5), `order` |
 | `chapters` | `subjectId`, `title`, `order`, `status`, `notes`, `reviewStage`, `nextReviewOn` |
-| `skills` | `chapterId`, `label`, `level` (auto-évaluation de 0 à 4, sans valeur de preuve), `assessedAt`, `knowledgeIds` (cours nécessaire ; vide = celui du chapitre) |
+| `skills` | `chapterId`, `label`, `level` (auto-évaluation de 0 à 4, sans valeur de preuve), `assessedAt`, `knowledgeIds` (cours nécessaire ; vide = celui du chapitre), et, facultatifs : `rank` (`essentiel`, `utile` ou `bonus`, d'après les DS et les TD), `serves` (où la méthode tombe), `example` (exemple corrigé : `statement`, `solution`) |
 | `knowledge` | `chapterId`, `kind`, `title`, `content`, `origin`, `documentId`, `page`, `transcribed`, `figures` |
-| `exercises` | `chapterId`, `title`, `stage`, `skillIds`, `statement`, `solution`, `targetMinutes`, `origin`, `documentId`, `page`, `transcribed`, `figures`, `picked` (mis dans la liste à faire, facultatif : `at`, `by` `etudiant` ou `claude`, `question` du chat, `removed`) |
+| `exercises` | `chapterId`, `title`, `stage`, `skillIds`, `statement`, `solution`, `targetMinutes`, `origin`, `documentId`, `page`, `transcribed`, `figures`, `picked` (mis dans la liste à faire, facultatif : `at`, `by` `etudiant` ou `claude`, `question` du chat, `removed`), et, facultatifs : `serves` (à quoi il sert, sinon celui de sa compétence), `example` (sinon celui de sa compétence), `final` (épreuve finale du chapitre) |
 | `attempts` | `chapterId`, `targetType` (`connaissance`, `exercice`), `targetId`, `label`, `skillIds`, `stage`, `result`, `autonomy`, `writing`, `minutes`, `targetMinutes`, `cause`, `errorId`, `date`, `origin` (`genere` si Claude a rempli la fiche, sinon absent) |
 | `tasks` | `title`, `kind`, `status`, `priority`, `estimatedMinutes`, `spentMinutes` (minuteur, facultatif), `dueDate`, `plannedFor`, `completedAt`, `subjectId`, `chapterId`, `deadlineId`, `notes` |
 | `deadlines` | `title`, `kind`, `date`, `time`, `subjectId`, `chapterIds`, `knowledgeIds` (questions de cours d'une khôlle, facultatif), `notes` |
@@ -110,6 +110,7 @@ Après une restauration sans PDF, les renvois vers les documents absents sont co
 | 10 | `status` accepte `connu` dans `chapters`. Rien n'est converti, aucune valeur existante n'est modifiée. |
 | 11 | Ajout facultatif de `picked` dans `exercises` et de `focus` dans `settings`. Rien n'est converti, aucune valeur existante n'est modifiée. |
 | 12 | Ajout facultatif de `origin` (`genere`) dans `attempts` et `errors` : essai noté et erreur rédigée par Claude. Rien n'est converti, aucune valeur existante n'est modifiée. |
+| 13 | Ajout facultatif de `rank`, `serves` et `example` dans `skills`, de `serves`, `example` et `final` dans `exercises`. Rien n'est converti, aucune valeur existante n'est modifiée. |
 
 ## Faire évoluer le schéma
 

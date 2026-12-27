@@ -3,10 +3,14 @@ import { Play } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { pickExercise } from '../data/commands'
 import { startFocus } from '../data/focus-store'
+import { useRelayLink } from '../data/relay-db'
 import { stageLabels } from '../domain/labels'
 import type { Exercise, Knowledge, NewEntity, Skill } from '../domain/schema'
 import type { Recommendation } from '../pedagogy/choice'
-import { practiceMethod } from '../pedagogy/method'
+import { FINAL_METHOD, practiceMethod } from '../pedagogy/method'
+import { servesOf } from '../pedagogy/priority'
+import { threadPath } from '../relay/threads'
+import { entryFrom } from './chat-link'
 import { bigButton, Button, ButtonLink } from './components/primitives'
 import { ExerciseForm, KnowledgeForm, SkillForm } from './forms'
 import { ExerciseSheet, RecallSheet, SkillSheet } from './practice-sheets'
@@ -73,20 +77,27 @@ export function describe(next: Recommendation): { title: string; action: string;
 
 /** Carte de la prochaine activité, avec sa raison. */
 export function NextStep({ label, next, showSession = false, listed, onOpen }: { label: string; next: Recommendation; showSession?: boolean; /** Vrai : c'est aussi ce que dit la liste du jour. Faux : on peut l'y mettre. */ listed?: boolean; onOpen: (panel: PracticePanel) => void }) {
+  const { ws } = useWorkspace()
+  const connected = Boolean(useRelayLink())
   const { title, action, panel } = describe(next)
   const skill = next.type === 'connaissance' ? null : next.skill
   const navigate = useNavigate()
   const { pathname, search } = useLocation()
   const start = (exercise: Exercise) => {
-    startFocus({ key: `exercise:${exercise.id}`, title: exercise.title, method: practiceMethod(exercise.stage), minutes: exercise.targetMinutes, back: pathname + search })
+    startFocus({ key: `exercise:${exercise.id}`, title: exercise.title, method: exercise.final ? FINAL_METHOD : practiceMethod(exercise.stage), minutes: exercise.targetMinutes, back: pathname + search })
     navigate('/focus')
   }
+  const serves = next.type === 'exercice' && skill?.rank ? servesOf(next.exercise, ws.skills) : undefined
+  /** Raté deux fois : Claude cherche ce qui n'est pas compris, explique autrement, puis donne un autre énoncé. */
+  const explain = connected && next.type === 'a_ajouter' && next.spent && skill
+    ? () => navigate(threadPath(`competence:${skill.id}`), { state: { ...entryFrom(pathname + search), draft: 'J’ai raté deux fois les exercices sur cette méthode. Aide-moi à trouver ce que je n’ai pas compris, explique-le autrement, puis mets un autre énoncé dans ma liste.' } })
+    : null
   return (
     <section aria-label={label} className="paper mb-7 rounded-2xl p-5">
       <p className="text-[15px] font-semibold text-accent">{label}</p>
       <h2 className="mt-1 text-[22px] leading-[1.2] font-semibold tracking-[-0.02em] break-words">{title}</h2>
       {showSession && next.type === 'exercice' && skill && <p className="mt-0.5 text-[15px] break-words">{skill.label}</p>}
-      <p className="mt-1 text-[15px] text-muted">{next.reason}{listed && ' Dans ta liste du jour.'}</p>
+      <p className="mt-1 text-[15px] text-muted">{next.reason}{serves && !next.reason.startsWith(serves) && ` ${serves}.`}{listed && ' Dans ta liste du jour.'}</p>
       {next.error && (
         <p className="mt-2 line-clamp-3 rounded-xl bg-sunken px-3 py-2 text-[15px] break-words">Erreur en cause : {next.error.description}</p>
       )}
@@ -101,7 +112,8 @@ export function NextStep({ label, next, showSession = false, listed, onOpen }: {
         </>
       ) : (
         <div className="mt-4 flex flex-wrap gap-2">
-          <Button variant="primary" className="flex-1" onClick={() => onOpen(panel)}>{action}</Button>
+          {explain && <Button variant="primary" className="w-full" onClick={explain}>Comprendre avec Claude</Button>}
+          <Button variant={explain ? 'secondary' : 'primary'} className="flex-1" onClick={() => onOpen(panel)}>{action}</Button>
           {showSession && skill && <ButtonLink to={`/seance/${skill.id}`}>Séance guidée</ButtonLink>}
         </div>
       )}

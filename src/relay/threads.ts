@@ -4,10 +4,11 @@
  * Fonctions pures. Claude ne reçoit que ce que `describeThread` écrit, rien d'autre.
  */
 import { formatLongDate, toISODate, type ISODate } from '../domain/dates'
-import { deadlineKindLabels, errorCategoryLabels, exerciseStageLabels, knowledgeKindLabels, skillLevelLabels, taskKindLabels } from '../domain/labels'
-import type { Exercise, Knowledge, Workspace } from '../domain/schema'
+import { deadlineKindLabels, errorCategoryLabels, exerciseStageLabels, knowledgeKindLabels, skillLevelLabels, skillRankLabels, taskKindLabels } from '../domain/labels'
+import type { Exercise, Knowledge, Skill, Workspace } from '../domain/schema'
 import { skillMastery } from '../pedagogy/mastery'
 import { exerciseState } from '../pedagogy/picked'
+import { isHidden, servesOf } from '../pedagogy/priority'
 import { courseOf, skillSession } from '../pedagogy/session'
 import type { WorkItem } from '../planning/engine'
 import { trainingOf } from '../planning/training'
@@ -18,6 +19,7 @@ export const JARVIS = 'jarvis'
 export const JARVIS_CONTEXT = 'Conversation avec Jarvis, ton coach : organisation, motivation, difficultés, bilans. Ce n’est pas une question sur un exercice précis.'
 const MAX_CONTEXT = 4000
 const MAX_EXERCISES = 12
+const MAX_ERRORS = 3
 
 export function threadOf(item: Pick<WorkItem, 'source' | 'refId' | 'skillId' | 'exerciseId'>): string {
   switch (item.source) {
@@ -30,8 +32,8 @@ export function threadOf(item: Pick<WorkItem, 'source' | 'refId' | 'skillId' | '
   }
 }
 export const chapterThread = (chapterId: string) => `chapitre:${chapterId}`
-/** Un exercice se discute avec la compétence qu'il travaille, sauf sans compétence ou dans un chapitre connu : il a alors sa propre conversation. Même règle que `threadOf`. */
-export const exerciseThread = ({ id, skillIds }: Pick<Exercise, 'id' | 'skillIds'>, known = false) => (known || !skillIds[0] ? `exercice:${id}` : `competence:${skillIds[0]}`)
+/** Un exercice se discute avec la compétence qu'il travaille, sauf sans compétence, dans un chapitre connu ou pour une épreuve finale : il a alors sa propre conversation. Même règle que `threadOf`. */
+export const exerciseThread = ({ id, skillIds, final }: Pick<Exercise, 'id' | 'skillIds' | 'final'>, known = false) => (known || final || !skillIds[0] ? `exercice:${id}` : `competence:${skillIds[0]}`)
 
 export const threadPath = (thread: string) => (thread === JARVIS ? '/jarvis' : thread ? `/assistant/${encodeURIComponent(thread)}` : '/assistant')
 
@@ -56,6 +58,13 @@ const point = (k: Knowledge) => `- ${knowledgeKindLabels[k.kind]} : ${k.title}${
 /** Titres exacts, étape et résultat : Claude propose un exercice qui existe, sous le nom que l'étudiant voit. */
 const exerciseList = (ws: Workspace, exercises: Exercise[]) =>
   exercises.length > 0 && `Exercices déjà dans Majorant :\n${exercises.slice(0, MAX_EXERCISES).map((e) => `- ${e.title} (${exerciseStageLabels[e.stage].toLowerCase()}, ${exerciseState(e, ws).toLowerCase()})`).join('\n')}`
+
+const rankLine = ({ rank, serves }: Skill) => rank && `Rang dans le chapitre : ${skillRankLabels[rank].toLowerCase()}.${serves ? ` ${serves}.` : ''}`
+/** Dernières erreurs sur cette compétence : Claude part de ce qui a vraiment coincé. */
+const errorList = (ws: Workspace, skillId: string) => {
+  const own = ws.errors.filter((e) => e.skillIds.includes(skillId) && e.nextReviewOn !== null).slice(0, MAX_ERRORS)
+  return own.length > 0 && `Erreurs notées sur cette compétence :\n${own.map((e) => `- ${errorCategoryLabels[e.category]} : ${e.description}`).join('\n')}`
+}
 
 /** Titre et contexte transmis à Claude. Null si la chose à faire n'existe plus. */
 export function describeThread(ws: Workspace, thread: string, today: ISODate): { title: string; context: string } | null {
@@ -90,14 +99,17 @@ export function describeThread(ws: Workspace, thread: string, today: ISODate): {
         `Compétence travaillée : ${skill.label}`,
         ...place(skill.chapterId),
         `Niveau prouvé : ${skillLevelLabels[level] ?? ''}. ${missing ?? ''}`,
+        rankLine(skill),
+        next?.type === 'a_ajouter' && next.spent && 'Il a raté deux fois chaque exercice qui restait : il lui faut une autre explication, puis un autre énoncé.',
         next?.type === 'exercice' && `Exercice proposé maintenant : ${next.exercise.title}\n${next.exercise.statement}`,
-        exerciseList(ws, ws.exercises.filter((e) => e.skillIds.includes(id))),
+        exerciseList(ws, ws.exercises.filter((e) => e.skillIds.includes(id) && !isHidden(e, ws))),
+        errorList(ws, id),
         linked && `Cours utile, tel qu’enregistré par l’étudiant :\n${[...items, ...open].map(point).join('\n')}`,
       ])
     }
     case 'exercice': {
       const exercise = ws.exercises.find((e) => e.id === id)
-      return exercise ? result(exercise.title, [...place(exercise.chapterId), `Exercice à faire : ${exercise.title}\n${exercise.statement}`]) : null
+      return exercise && !isHidden(exercise, ws) ? result(exercise.title, [...place(exercise.chapterId), servesOf(exercise, ws.skills), `Exercice à faire : ${exercise.title}\n${exercise.statement}`]) : null
     }
     case 'chapitre': {
       const chapter = ws.chapters.find((c) => c.id === id)
@@ -106,8 +118,8 @@ export function describeThread(ws: Workspace, thread: string, today: ISODate): {
       const points = ws.knowledge.filter((k) => k.chapterId === id)
       return result(chapter.title, [
         ...place(id),
-        skills.length > 0 && `Compétences :\n${skills.map((s) => `- ${s.label} (${(skillLevelLabels[skillMastery(s.id, ws.attempts).level] ?? '').toLowerCase()})`).join('\n')}`,
-        exerciseList(ws, ws.exercises.filter((e) => e.chapterId === id)),
+        skills.length > 0 && `Compétences :\n${skills.map((s) => `- ${s.label} (${(skillLevelLabels[skillMastery(s.id, ws.attempts).level] ?? '').toLowerCase()}${s.rank ? `, ${skillRankLabels[s.rank].toLowerCase()}` : ''})`).join('\n')}`,
+        exerciseList(ws, ws.exercises.filter((e) => e.chapterId === id && !isHidden(e, ws))),
         points.length > 0 && `Points de cours enregistrés : ${points.map((k) => k.title).join(' ; ')}`,
       ])
     }

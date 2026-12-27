@@ -9,8 +9,9 @@ import { exerciseStages, type Attempt, type AttemptStage, type Exercise, type Kn
 import { fits, pick, triedOn, type Recommendation } from './choice'
 import { isToLearn, isUsedWell } from './course-role'
 import { correctionStep, openCycles, type ErrorCycle } from './error-cycle'
-import { attemptsForSkill, attemptsOn, isProof, isRecallable, knowledgeState, MAX_LEVEL, skillMastery, STAGE_RANK, type SkillMastery } from './mastery'
+import { attemptsForSkill, attemptsOn, isProof, isRecallable, knowledgeState, MAX_LEVEL, skillMastery, SOLID_LEVEL, STAGE_RANK, type SkillMastery } from './mastery'
 import { pickedExercises, pickedReason } from './picked'
+import { isSpent } from './priority'
 
 export const SESSION_STEPS = 1 + exerciseStages.length
 /** Au-delà, insister fatigue sans apprendre. */
@@ -104,16 +105,21 @@ export function pauseReason(skillId: string, attempts: Attempt[], today: ISODate
 /** Exercice de la première étape non validée ; « a_ajouter » si aucun ne convient. */
 export function nextExercise(ws: Workspace, skill: Skill, today: ISODate, mastery = skillMastery(skill.id, ws.attempts)): Recommendation | null {
   if (mastery.level === MAX_LEVEL) return null
-  const related = ws.exercises.filter((e) => e.skillIds.includes(skill.id))
-  const steps = exerciseStages.map((stage) => exerciseStep(ws, skill, mastery.attempts, stage))
+  const related = ws.exercises.filter((e) => e.skillIds.includes(skill.id) && !e.final)
+  // Chapitre trié : une question de compréhension ne prouve rien et ne tombe pas en DS, on commence par la méthode.
+  const steps = exerciseStages.filter((stage) => !skill.rank || stage !== 'comprehension').map((stage) => exerciseStep(ws, skill, mastery.attempts, stage))
   const step = steps.find((s) => s.state === 'a_reprendre') ?? steps.find((s) => s.state === 'a_faire')
   // Toutes les étapes sont franchies : il reste à confirmer au plus haut niveau.
   const stage = (step?.stage ?? 'transversal') as Exercise['stage']
   const usable = related.filter((e) => fits(e, stage))
-  const exercise = pick(ws, usable, stage, today)
+  // Une méthode solide d'un chapitre trié revient de mémoire, quitte à refaire un exercice d'il y a plus d'une semaine.
+  const exercise = pick(ws, usable, stage, today) ?? (skill.rank && mastery.level >= SOLID_LEVEL ? pick(ws, related.filter((e) => e.stage !== 'comprehension'), stage, today, true) : null)
   if (exercise) {
     const reason = step?.state === 'a_reprendre' || exercise.stage !== step?.stage ? mastery.missing! : `Étape ${STAGE_RANK[stage] + 1} sur ${SESSION_STEPS} : ${stageLabels[stage].toLowerCase()}.`
     return { type: 'exercice', exercise, skill, reason }
+  }
+  if (skill.rank && usable.some((e) => isSpent(e.id, ws.attempts)) && !usable.some((e) => triedOn(ws, e.id, today))) {
+    return { type: 'a_ajouter', stage, skill, spent: true, reason: 'Raté deux fois : le même énoncé ne t’apprendrait plus rien. Il te faut une autre explication, puis un autre exercice.' }
   }
   return {
     type: 'a_ajouter',
@@ -142,10 +148,11 @@ export function skillSession(ws: Workspace, skill: Skill, today: ISODate): Skill
   // Toutes les étapes franchies : confirmer le cours vaut mieux que chercher un exercice de plus.
   const complete = steps.every((s) => s.state === 'validee' || s.state === 'absente')
   const last = complete && practice?.type === 'a_ajouter' ? [confirm, practice] : [practice, confirm]
+  const course1st = theory.next && recall(theory.next, theory.step.state === 'a_reprendre' ? 'Le cours d’abord : un point reste mal su.' : `Étape 1 sur ${SESSION_STEPS} : vérifie le cours sans support.`)
   const candidates = [
     correctionStep(errors),
-    theory.next && recall(theory.next, theory.step.state === 'a_reprendre' ? 'Le cours d’abord : un point reste mal su.' : `Étape 1 sur ${SESSION_STEPS} : vérifie le cours sans support.`),
-    ...last,
+    // Chapitre trié : chercher d'abord. Le cours ne revient que si une erreur en vient, ou faute d'exercice.
+    ...(skill.rank ? [...last.filter((r) => r?.type !== 'a_ajouter' || r.spent), course1st, ...last] : [course1st, ...last]),
   ].filter((r) => r !== null && r !== undefined)
   const allowed = pause ? candidates.filter((r) => r.type === 'connaissance') : candidates
 

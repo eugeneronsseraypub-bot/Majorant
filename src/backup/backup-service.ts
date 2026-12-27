@@ -39,7 +39,7 @@ import {
   type DocumentFile,
   type Entity,
 } from '../domain/schema'
-import { completeDocument, redirect, sameContent } from './merge'
+import { completeDocument, mergeRecord, redirect, sameContent } from './merge'
 import { MAX_ZIP_BYTES, openZip, ZipWriter, type ZipEntries } from './zip'
 
 const FORMAT_VERSION = 1
@@ -190,7 +190,8 @@ export async function readBackup(file: Blob): Promise<Backup> {
  * « remplacer » : l'appareil devient identique à la sauvegarde.
  * « fusionner » : on ajoute ce qui manque et, en cas de doublon, on garde la version
  * modifiée le plus récemment. Un élément supprimé d'un seul côté réapparaît. Une matière ou
- * un chapitre de même nom, ou un PDF identique, n'est pas ajouté une seconde fois.
+ * un chapitre de même nom, ou un PDF identique, n'est pas ajouté une seconde fois. Le tri d'un
+ * chapitre et les exemples corrigés complètent les compétences déjà là sans rien y remplacer.
  *
  * Une sauvegarde sans documents ne touche jamais aux PDF déjà présents.
  */
@@ -230,7 +231,7 @@ export async function restoreBackup(backup: Backup, mode: RestoreMode): Promise<
         } else {
           const records = incoming.filter((r) => !alias.has(r.id)).map((r) => redirect(r, alias))
           const local = await table.bulkGet(records.map((r) => r.id))
-          await table.bulkPut(records.filter((r, i) => !local[i] || r.updatedAt > local[i].updatedAt))
+          await table.bulkPut(records.flatMap((r, i) => (local[i] ? mergeRecord(name, local[i], r) : r) ?? []))
         }
       }
       if (includesDocuments) {

@@ -6,6 +6,7 @@ import { toISODate, type ISODate } from '../domain/dates'
 import type { Attempt, Exercise, Subject, Task, Workspace } from '../domain/schema'
 import type { Recommendation } from '../pedagogy/choice'
 import { isPicked } from '../pedagogy/picked'
+import { isHidden } from '../pedagogy/priority'
 import { chapterProgress } from '../pedagogy/progress'
 import { skillSession } from '../pedagogy/session'
 import { buildDayPlan, firstIn, focusOf, type DayPlan, type WorkItem } from './engine'
@@ -122,7 +123,7 @@ export function exerciseGroups(ws: Workspace, today: ISODate, subjectId: string 
     .map((chapter) => ({
       current: open.has(chapter.id),
       chapterId: chapter.id, title: chapter.title, subjectId: chapter.subjectId,
-      exercises: ws.exercises.filter((e) => e.chapterId === chapter.id && matches([e.title, chapter.title, ...e.skillIds.map((id) => labels.get(id) ?? '')].join(' '))),
+      exercises: ws.exercises.filter((e) => e.chapterId === chapter.id && !isHidden(e, ws) && matches([e.title, chapter.title, ...e.skillIds.map((id) => labels.get(id) ?? '')].join(' '))),
     }))
     .filter((g) => g.exercises.length > 0)
 }

@@ -192,7 +192,8 @@ async function listExercise(id: string, { statement, question, ...asked }: Relay
   const skill = skills.find((s) => asked.skill && isSame(s.label, asked.skill) && (!named || s.chapterId === named.id))
     ?? skills.find((s) => (thread === `competence:${about}` ? s.id === about : discussed?.skillIds.includes(s.id)) && (!named || s.chapterId === named.id))
   const chapterId = named?.id ?? skill?.chapterId
-  const found = exerciseNamed(exercises, title, chapterId, !statement)
+  // L'épreuve finale d'un chapitre s'ouvre toute seule, une fois l'essentiel solide : Claude ne la donne pas avant.
+  const found = exerciseNamed(exercises.filter((e) => !e.final), title, chapterId, !statement)
   if (found && (!statement || isSame(found.statement, statement))) {
     if (found.updatedAt >= createdAt) return null
     await db.exercises.put({ ...found, picked, updatedAt })

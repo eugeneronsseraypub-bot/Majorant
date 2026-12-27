@@ -14,6 +14,7 @@ import { daysBetween, type ISODate } from '../domain/dates'
 import type { Chapter, Deadline, Exercise, Subject, Workspace } from '../domain/schema'
 import { pick } from '../pedagogy/choice'
 import { STAGE_RANK } from '../pedagogy/mastery'
+import { heldBack } from '../pedagogy/priority'
 
 /** Chapitres neufs menés de front dans une matière. Plus, ce serait s'éparpiller. */
 const OPEN_AT_ONCE = 2
@@ -33,7 +34,9 @@ export function openChapters(ws: Workspace, today: ISODate): Set<string> {
   const tried = new Set(ws.attempts.filter((a) => a.targetType === 'exercice').flatMap((a) => a.skillIds))
   // Sans exercice enregistré, une compétence ne pourra jamais être essayée : elle ne retient pas la suite.
   const trainable = new Set(ws.exercises.flatMap((e) => e.skillIds))
-  const unfinished = new Set(ws.skills.filter((s) => trainable.has(s.id) && !tried.has(s.id)).map((s) => s.chapterId))
+  // Chapitre trié : ce qui attend derrière l'essentiel ne retient pas la suite non plus.
+  const held = heldBack(ws)
+  const unfinished = new Set(ws.skills.filter((s) => trainable.has(s.id) && !tried.has(s.id) && !held.has(s.id)).map((s) => s.chapterId))
   const taken = new Map<string, number>()
   const open = new Set<string>()
   for (const chapter of inOrder(ws.chapters)) {

@@ -22,6 +22,8 @@ export interface FocusTimer {
   launch?: boolean
   /** Les cinq minutes sont faites et comptées. */
   launched?: boolean
+  /** A ouvert l'exemple corrigé : l'exercice ne compte plus comme fait seul. */
+  hint?: boolean
   /** Premier geste, et ce qu'il faut écrire de mémoire. */
   first?: string
   points?: string[]
@@ -77,7 +79,7 @@ function save(timer: FocusTimer | null) {
 export function startFocus(target: Omit<FocusTimer, 'elapsed' | 'startedAt'>, now = Date.now()) {
   const current = loadFocus()
   const same = current?.key === target.key && !isForgotten(current, now) ? current : null
-  save({ ...target, elapsed: same ? elapsedMs(same, now) : 0, startedAt: now })
+  save({ ...target, elapsed: same ? elapsedMs(same, now) : 0, startedAt: now, ...(same?.hint && { hint: true }) })
   noteSignal({ kind: 'depart' })
 }
 export function pauseFocus(now = Date.now()) {
@@ -100,6 +102,11 @@ export function markLaunched(): boolean {
   if (!timer || timer.launched) return false
   save({ ...timer, launched: true })
   return true
+}
+/** L'exemple corrigé vient d'être ouvert. */
+export function noteHint() {
+  const timer = loadFocus()
+  if (timer && !timer.hint) save({ ...timer, hint: true })
 }
 /** Le même minuteur continue, sans compte à rebours. */
 export function endLaunch() {

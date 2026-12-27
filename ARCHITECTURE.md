@@ -65,6 +65,8 @@ But : que chaque compétence des chapitres commencés devienne solide, sans en o
 - **Récitation** (`/recitation`) : questions de la prochaine khôlle d'abord, puis points dus à 1, 3, 7, 14, 30 puis 60 jours selon les réussites d'affilée, puis cours jamais vérifié qu'aucune compétence n'utilise. Vingt minutes par jour au plus, trente les trois jours avant une khôlle. Le cours lié à une compétence se récite au début de sa séance.
 - **Erreurs** : une erreur due n'est comptée que dans la ligne « Revoir n erreurs ».
 - La préparation générale d'une échéance disparaît dès que ses chapitres ont des exercices précis à proposer.
+- **Chapitre trié** (`pedagogy/priority.ts`) : dès qu'une compétence a un rang, l'utile et le bonus attendent que l'essentiel soit solide et que l'épreuve finale soit faite ; le chapitre suivant ne les attend pas. Pas de récitation ni de question de compréhension avant l'exercice : on cherche d'abord. Un exercice raté ou aidé est suivi le même jour d'un exercice proche, un seul. Une méthode solide revient après une semaine, avant les nouvelles. La raison affichée dit où la méthode tombe (`serves`). Un chapitre sans rang garde les règles ci-dessus.
+- **Épreuve finale** (`final`) : un vrai sujet, caché des listes, du chat et du dossier tant que l'essentiel n'est pas solide, puis proposé en premier dans son chapitre. L'étudiant peut l'ouvrir avant, en deux temps.
 - `chapterPaces` alimente « Avancement des chapitres » : compétences solides, rythme à tenir, compétences sans exercice adapté. Sans exercice enregistré, une compétence ne peut pas être couverte : l'écran le dit.
 
 Rien de tout cela n'est obligatoire : le travail dû passe devant.
@@ -124,7 +126,7 @@ Tant que rien n'est noté ni lancé dans la journée, le premier bouton de l'acc
 
 ### Prochain exercice (`progress.ts`)
 
-`chapterProgress` répartit le chapitre entre maîtrisé et à travailler, puis recommande dans cet ordre : une erreur due ; si aucune compétence n'est reliée au cours, une connaissance tant que plus de la moitié n'a pas été restituée ; la compétence ratée ou la plus basse, à l'étape où en est sa séance ; un exercice jamais réussi ; une connaissance à confirmer. `choice.ts` choisit l'exercice : un neuf avant un raté, jamais le jour même. Un exercice déjà réussi n'est reproposé que pour corriger une erreur, après 7 jours et faute de mieux. S'il n'existe aucun exercice adapté, l'application dit lequel ajouter : elle n'en invente pas.
+`chapterProgress` répartit le chapitre entre maîtrisé et à travailler, puis recommande dans cet ordre : une erreur due ; si aucune compétence n'est reliée au cours, une connaissance tant que plus de la moitié n'a pas été restituée ; la compétence ratée ou la plus basse, à l'étape où en est sa séance ; un exercice jamais réussi ; une connaissance à confirmer. `choice.ts` choisit l'exercice : un neuf avant un raté, jamais le jour même, et à égalité celui qui dit à quoi il sert. Dans un chapitre trié, un exercice raté deux fois depuis sa dernière réussite n'est plus proposé : la séance propose de comprendre autrement avec Claude, qui écrit un autre énoncé. Un exercice déjà réussi n'est reproposé que pour corriger une erreur, après 7 jours et faute de mieux. S'il n'existe aucun exercice adapté, l'application dit lequel ajouter : elle n'en invente pas.
 
 ### Séance guidée (`session.ts`, écran `/seance/:id`)
 
@@ -140,7 +142,7 @@ Une séance porte sur une compétence et suit six étapes : cours, compréhensio
 
 Une erreur reliée à une compétence suit ces phases, déduites des essais postérieurs :
 
-1. `cours`, si la cause est le cours, la méthode ou la compréhension : réciter les points reliés à la compétence.
+1. `cours`, si la cause est le cours, la méthode ou la compréhension : réciter les points reliés à la compétence. Dans un chapitre trié, seulement si la cause est le cours.
 2. `exercice` : réussir seul un exercice du même niveau. Une erreur de rédaction exige une copie relue ; une erreur de temps, une durée mesurée d'au plus 1,5 fois la durée visée.
 3. `verification` : réussir seul un **autre** exercice, au moins 3 jours après.
 4. `corrigee`. Une même cause, ou un nouvel échec sans difficulté supplémentaire, ramène au début.
@@ -183,7 +185,7 @@ ZIP contenant `manifest.json`, `data.json` et `files/<id>.pdf`. Les PDF sont éc
 
 À la restauration, tout le fichier est contrôlé avant la première écriture, taille et empreinte des PDF comprises. Les nouveaux PDF sont ensuite déposés, puis une transaction unique change les données ; en cas d'échec, les PDF déposés sont retirés. Le texte des pages n'est pas sauvegardé, il se recalcule.
 
-La fusion compare `updatedAt` et garde le plus récent. `merge.ts` reconnaît d'abord une matière ou un chapitre de même nom et un PDF de même empreinte : la version de l'appareil est gardée, complétée, et tous les liens de la sauvegarde y sont ramenés. Les suppressions ne sont pas propagées : il faudrait pour cela des marqueurs de suppression (voir ROADMAP.md).
+La fusion compare `updatedAt` et garde le plus récent. `merge.ts` reconnaît d'abord une matière ou un chapitre de même nom et un PDF de même empreinte : la version de l'appareil est gardée, complétée, et tous les liens de la sauvegarde y sont ramenés. `mergeRecord` complète de même une compétence ou un exercice déjà présent : les champs facultatifs absents d'un côté viennent de l'autre, et l'auto-évaluation de l'appareil reste. Les suppressions ne sont pas propagées : il faudrait pour cela des marqueurs de suppression (voir ROADMAP.md).
 
 ## Intégration IA
 
@@ -263,6 +265,7 @@ Le service worker met en cache toute l'application, ressources PDF.js comprises.
 - `acquaintance.test.ts` questions, mot du jour, nouvelles en journée, confidences absentes des notifications, fusion
 - `habits.test.ts` habitudes et leurs seuils, phrases qui marchent, journal, service worker, mise à niveau de la base
 - `portrait.test.ts` moment de la demande, confirmation et refus, questions de Claude, aller-retour par le relais
+- `priority.test.ts`, `sorted-chapter-screens.test.tsx` chapitre trié, épreuve finale cachée, fin des boucles simulée sur 25 jours, exemple corrigé après cinq minutes, fusion qui complète
 - `camera.test.tsx` petite fenêtre caméra : prise, plusieurs pages, refus, relance, extinction (caméra simulée)
 - `photo-course.test.ts` photos réunies en PDF, ce qui doit être comparé, schémas
 - `launch.test.ts` premier geste, répliques, relances et limite du relais, rôles du cours, équilibre

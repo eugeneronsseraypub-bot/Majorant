@@ -20,12 +20,14 @@ import { useWorkspace } from './workspace'
 /** Un brouillon par exercice, tant que l'application reste ouverte : fermer la feuille par erreur ne perd rien. */
 const drafts = new Map<string, { text: string; photos: string[] }>()
 
-export function AnswerSheet({ exercise, minutes = null, retry = false, onSent, onClose }: {
+export function AnswerSheet({ exercise, minutes = null, retry = false, helped = false, onSent, onClose }: {
   exercise: Exercise
   /** Durée mesurée par le minuteur, à confirmer. */
   minutes?: number | null
   /** Nouvel essai après une correction : il a déjà été aidé. */
   retry?: boolean
+  /** A ouvert l'exemple corrigé pendant l'exercice. */
+  helped?: boolean
   onSent?: (path: string) => void
   onClose: () => void
 }) {
@@ -35,7 +37,7 @@ export function AnswerSheet({ exercise, minutes = null, retry = false, onSent, o
   const saved = drafts.get(exercise.id)
   const [text, setText] = useState(saved?.text ?? '')
   const pictures = usePhotos(saved?.photos)
-  const [autonomy, setAutonomy] = useState<Attempt['autonomy'] | null>(retry ? 'indice' : null)
+  const [autonomy, setAutonomy] = useState<Attempt['autonomy'] | null>(retry || helped ? 'indice' : null)
   const [duration, setDuration] = useState(minutes)
   const dictation = useDictation((said) => setText((current) => joinText(current, said)))
   useEffect(() => attend(), [])

@@ -3,7 +3,7 @@
  * Fonctions pures. Une matière ou un chapitre se reconnaît à son nom, un PDF à son empreinte.
  */
 import { fold } from '../documents/text'
-import type { Chapter, DocumentMeta, Entity, Subject } from '../domain/schema'
+import type { Chapter, DocumentMeta, Entity, Skill, Subject } from '../domain/schema'
 
 export interface Mergeable {
   subjects: Subject[]
@@ -42,6 +42,32 @@ export function redirect<T extends Entity>(record: T, alias: Map<string, string>
   }
   if (Array.isArray(result.chapterIds)) result.chapterIds = [...new Set((result.chapterIds as string[]).map((id) => alias.get(id) ?? id))]
   return result as T
+}
+
+/** Champs facultatifs qu'une fusion complète, sans jamais les remplacer ni les effacer. */
+const completed: Partial<Record<string, readonly string[]>> = {
+  skills: ['rank', 'serves', 'example'],
+  exercises: ['serves', 'example', 'final', 'picked'],
+}
+
+/**
+ * Même élément des deux côtés : la version la plus récente l'emporte, l'autre comble ce qui lui manque.
+ * Le ressenti de l'étudiant ne cède qu'à un ressenti plus récent. Null : rien à écrire.
+ */
+export function mergeRecord<T extends Entity>(table: string, local: T, incoming: T): T | null {
+  const newer = incoming.updatedAt > local.updatedAt
+  const [kept, other] = (newer ? [{ ...incoming }, local] : [{ ...local }, incoming]) as [Record<string, unknown>, Record<string, unknown>]
+  let changed = newer
+  for (const field of completed[table] ?? []) {
+    if (kept[field] !== undefined || other[field] === undefined) continue
+    kept[field] = other[field]
+    changed = true
+  }
+  if (table === 'skills' && newer) {
+    const [mine, theirs] = [local, incoming] as unknown as [Skill, Skill]
+    if (mine.assessedAt && !(theirs.assessedAt && theirs.assessedAt > mine.assessedAt)) Object.assign(kept, { level: mine.level, assessedAt: mine.assessedAt })
+  }
+  return changed ? (kept as T) : null
 }
 
 /** Même PDF des deux côtés : la fiche de l'appareil garde ses choix et reçoit ce qui lui manque. */

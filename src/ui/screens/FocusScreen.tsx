@@ -3,7 +3,7 @@ import { ChevronDown, Pause, Play } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { setTaskDone } from '../../data/commands'
-import { clearFocus, clockOf, elapsedMs, endLaunch, isForgotten, loadFocus, markLaunched, pauseFocus, resumeFocus, useFocus, workedMinutes, type FocusTimer } from '../../data/focus-store'
+import { clearFocus, clockOf, elapsedMs, endLaunch, isForgotten, loadFocus, markLaunched, noteHint, pauseFocus, resumeFocus, useFocus, workedMinutes, type FocusTimer } from '../../data/focus-store'
 import { useMascotPrefs } from '../../data/jarvis-store'
 import { launchesThisWeek, recordLaunch } from '../../data/launch-store'
 import { noteSignal } from '../../data/signals'
@@ -26,7 +26,8 @@ import { useMascot } from '../jarvis'
 import { startLabel, useMission } from '../mission'
 import { useScreenAwake } from '../awake'
 import { ExerciseSheet, SourceNote } from '../practice-sheets'
-import { hasStatement, StatementFrame } from '../statement'
+import { exampleOf, servesOf } from '../../pedagogy/priority'
+import { ExampleHelp, hasStatement, StatementFrame } from '../statement'
 import { useWorkspace } from '../workspace'
 
 export function FocusScreen() {
@@ -234,6 +235,9 @@ function Running({ timer, onDone, onLeave }: { timer: FocusTimer; onDone: (done:
   )
   const aim = !running ? 'En pause' : target === null ? 'Sans durée visée' : over ? `${formatMinutes(timer.minutes!)} visées, dépassées. Termine ta ligne.` : `sur ${formatMinutes(timer.minutes!)}`
   const icon = compact ? 24 : 34
+  const serves = exercise && servesOf(exercise, ws.skills)
+  const example = exercise && exampleOf(exercise, ws.skills)
+  const help = example && <ExampleHelp example={example} elapsed={elapsed} seen={timer.hint === true} onSee={noteHint} />
   const pause = (
     <Ring value={target === null ? 0 : elapsed / target} size={compact ? 72 : 116} stroke={compact ? 5 : 6} tone="soir">
       <button type="button" aria-label={running ? 'Pause' : 'Continuer'} onClick={() => (running ? pauseFocus() : resumeFocus())} className={`grid place-items-center rounded-full bg-white text-[#a83a13] active:opacity-80 ${compact ? 'size-[52px]' : 'size-[84px]'}`}>
@@ -249,7 +253,8 @@ function Running({ timer, onDone, onLeave }: { timer: FocusTimer; onDone: (done:
           <ChevronDown size={26} aria-hidden />
         </Link>
         {compact && <h1 className="line-clamp-3 min-w-0 flex-1 text-center text-[16px] leading-tight font-semibold text-balance break-words">{bindPunctuation(timer.title)}</h1>}
-        <AskClaude icon thread={exercise ? exerciseThread(exercise, ws.chapters.some((c) => c.id === exercise.chapterId && c.status === 'connu')) : `tache:${id}`} about={timer.title} className="-mr-2" />
+        {/* Épreuve finale : seul, comme en devoir. */}
+        {exercise?.final ? <span className="size-11 shrink-0" /> : <AskClaude icon thread={exercise ? exerciseThread(exercise, ws.chapters.some((c) => c.id === exercise.chapterId && c.status === 'connu')) : `tache:${id}`} about={timer.title} className="-mr-2" />}
       </div>
 
       {compact ? (
@@ -258,18 +263,22 @@ function Running({ timer, onDone, onLeave }: { timer: FocusTimer; onDone: (done:
             <div className="min-w-0">
               {clock}
               <p className="mt-1.5 text-[15px] leading-snug">{aim}</p>
+              {serves && <p className="truncate text-[13px] text-muted">{serves}</p>}
             </div>
             {pause}
           </div>
           <StatementFrame exercise={exercise} clock={clockOf(elapsed)} />
+          {help}
         </div>
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center py-3 text-center">
           <h1 className={`max-w-md font-semibold tracking-[-0.01em] text-balance break-words ${timer.title.length > 60 ? 'text-[17px] leading-snug' : 'text-[20px] leading-tight'}`}>{bindPunctuation(timer.title)}</h1>
           {clock}
           <p className="mt-2.5 text-[16px]">{aim}</p>
+          {serves && <p className="mt-1 text-[14px] text-muted">{serves}</p>}
           <div className="mt-6">{pause}</div>
           {exercise && <SourceNote item={exercise} className="mt-5" />}
+          {help}
         </div>
       )}
 
@@ -287,6 +296,7 @@ function Running({ timer, onDone, onLeave }: { timer: FocusTimer; onDone: (done:
         <ExerciseSheet
           exercise={exercise}
           minutes={workedMinutes(timer, now)}
+          helped={timer.hint}
           onSaved={stop}
           onSent={onLeave}
           onClose={() => setReporting(false)}

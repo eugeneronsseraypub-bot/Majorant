@@ -68,7 +68,7 @@ export function AssistantScreen() {
   const { ws, today } = useWorkspace()
   const { thread: asked } = useParams()
   const [params] = useSearchParams()
-  const { from, subject = null, free = false } = (useLocation().state ?? {}) as ChatEntry
+  const { from, subject = null, draft, free = false } = (useLocation().state ?? {}) as ChatEntry
   const navigate = useNavigate()
   const link = useRelayLink()
   const threads = useThreads()
@@ -117,6 +117,7 @@ export function AssistantScreen() {
         <Composer
           thread={topicId ? { id: topicId, title: titleOf(topicId), context: topic?.context ?? '' } : undefined}
           subject={subject}
+          draft={draft}
           onFree={() => go('/assistant', { free: true })}
           onSent={() => subject && go(threadPath(topicId), {})}
         />

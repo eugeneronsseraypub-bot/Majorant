@@ -28,7 +28,7 @@ export function CoverageSection() {
         ))}
         {paces.map((p) => (
           <Row key={p.chapter.id} id={p.chapter.id} title={p.chapter.title} color={subject(p.chapter.subjectId)?.color ?? 'gris'}>
-            <Meta items={[`Solides : ${p.solid} sur ${p.skills}`, pace(p)]} />
+            <Meta items={[`${p.sorted ? 'Au programme, solides' : 'Solides'} : ${p.solid} sur ${p.skills}`, pace(p)]} />
             {p.blocked.length > 0 && <Meta danger items={[`${plural(p.blocked.length, 'compétence', 'compétences')} sans exercice adapté`]} />}
           </Row>
         ))}

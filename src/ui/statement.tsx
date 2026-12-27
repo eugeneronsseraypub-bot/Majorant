@@ -1,9 +1,11 @@
-/** Énoncé affiché pendant le chrono : en entier dans la place qui reste, ou d'un appui sur tout l'écran. */
+/** Énoncé affiché pendant le chrono : en entier dans la place qui reste, ou d'un appui sur tout l'écran. Et l'exemple corrigé, pour qui bloque. */
 import { Maximize2, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { Exercise } from '../domain/schema'
+import { clockOf } from '../data/focus-store'
+import type { Example, Exercise } from '../domain/schema'
 import { MathText } from './components/MathText'
 import { Figures } from './components/page-image'
+import { Button } from './components/primitives'
 import { SourceNote } from './practice-sheets'
 
 export const hasStatement = ({ statement, figures }: Exercise) => Boolean(statement || figures?.length)
@@ -79,6 +81,49 @@ export function StatementFrame({ exercise, clock }: { exercise: Exercise; clock:
       <SourceNote item={exercise} className={`shrink-0 px-1 ${scrolls ? '' : 'mt-1.5'}`} />
       {open && <StatementPage exercise={exercise} clock={clock} onClose={() => setOpen(false)} />}
     </div>
+  )
+}
+
+/** Chercher seul d'abord : avant, l'exemple n'apprendrait pas à trouver. */
+const SEARCH_MS = 5 * 60_000
+
+/** L'exemple corrigé s'ouvre après cinq minutes de recherche. Même hauteur avant et après : rien ne bouge. */
+export function ExampleHelp({ example, elapsed, seen, onSee }: { example: Example; elapsed: number; seen: boolean; onSee: () => void }) {
+  const [open, setOpen] = useState(false)
+  const show = () => {
+    onSee()
+    setOpen(true)
+  }
+  return (
+    <>
+      {seen || elapsed >= SEARCH_MS
+        ? <Button className="mt-2 min-h-11 w-full shrink-0" onClick={show}>{seen ? 'Revoir l’exemple corrigé' : 'Je bloque : voir un exemple corrigé'}</Button>
+        : <p className="mt-2 flex min-h-11 shrink-0 items-center justify-center text-center text-[14px] text-muted">Cherche seul. Bloqué ? Un exemple dans {clockOf(Math.ceil((SEARCH_MS - elapsed) / 1000) * 1000)}.</p>}
+      {open && <ExamplePage example={example} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
+function ExamplePage({ example, onClose }: { example: Example; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    if (dialog.current && !dialog.current.open) dialog.current.showModal()
+  }, [])
+  return (
+    <dialog ref={dialog} aria-label="Exemple corrigé" className="nuit m-0 h-dvh max-h-none w-full max-w-none p-0" onCancel={(event) => { event.preventDefault(); onClose() }}>
+      <div className="mx-auto flex h-full w-full max-w-2xl flex-col px-4 pt-[calc(env(safe-area-inset-top)+0.25rem)] pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+        <div className="flex shrink-0 items-center gap-3">
+          <h2 className="min-w-0 flex-1 text-[17px] font-semibold">Exemple corrigé</h2>
+          <button type="button" aria-label="Fermer l’exemple" className="-mr-2 grid size-11 shrink-0 place-items-center" onClick={onClose}><X size={24} aria-hidden /></button>
+        </div>
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pb-4" tabIndex={0} role="region" aria-label="Énoncé et solution de l’exemple">
+          <p className="text-[14px] text-muted">Écrit par Claude, avec d’autres données que ton exercice.</p>
+          <MathText text={example.statement} className="rounded-2xl bg-surface px-4 py-3 text-[16px]" />
+          <MathText text={example.solution} className="text-[16px]" />
+        </div>
+        <Button variant="primary" className="min-h-12 w-full shrink-0" onClick={onClose}>Fermer et reprendre seul</Button>
+      </div>
+    </dialog>
   )
 }
 

@@ -10,6 +10,8 @@ export interface ChatEntry {
   subject?: ChatMessage['subject']
   /** Où ramène « Retour ». */
   from?: string
+  /** Question déjà écrite, à envoyer telle quelle ou à changer. */
+  draft?: string
   /** L'étudiant a retiré le sujet : question libre. */
   free?: boolean
 }

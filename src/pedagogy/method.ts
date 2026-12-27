@@ -7,6 +7,8 @@ import type { AttemptStage, ErrorEntry, Task } from '../domain/schema'
 export const RECALL_METHOD = 'Cours fermé, écris chaque point de mémoire, puis compare mot à mot.'
 export const CHAPTER_METHOD = 'Feuille blanche : écris le plan et les énoncés du chapitre, puis complète avec le cours.'
 export const ERROR_METHOD = 'Refais sans regarder ta correction, puis nomme ce que tu changes.'
+export const FINAL_METHOD = 'Comme en devoir : seul, sans cours, au chrono. Rédige tout, même incomplet.'
+export const EXPLAIN_METHOD = 'Dis d’abord la ligne où tu bloques, avec tes mots.'
 
 const stageMethods: Record<AttemptStage, string> = {
   theorie: 'Récite d’abord le cours utile sans support, puis fais l’exercice.',

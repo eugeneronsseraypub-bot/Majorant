@@ -105,6 +105,11 @@ export const slotSchema = entity.extend({
   location: z.string(),
 })
 
+/** Rang d'une méthode dans son chapitre, d'après ce que demandent les DS et les TD de l'étudiant. */
+export const skillRanks = ['essentiel', 'utile', 'bonus'] as const
+/** Exemple corrigé étape par étape, à ouvrir quand on est bloqué. Écrit par Claude, donc signalé à l'écran. */
+export const exampleSchema = z.object({ statement: z.string().min(1), solution: z.string().min(1) })
+
 export const skillSchema = entity.extend({
   chapterId: z.string().min(1),
   label: z.string().min(1),
@@ -113,6 +118,11 @@ export const skillSchema = entity.extend({
   assessedAt: z.string().nullable(),
   /** Points de cours nécessaires, vérifiés en début de séance. Vide = ceux du chapitre. */
   knowledgeIds: z.array(z.string()),
+  /** Absent partout dans un chapitre : il n'est pas trié, tout s'y travaille comme avant (voir pedagogy/priority.ts). */
+  rank: z.enum(skillRanks).optional(),
+  /** Où la méthode sert, d'après un sujet ou un TD précis : « Tombé au DS 5 de l'an dernier ». */
+  serves: z.string().optional(),
+  example: exampleSchema.optional(),
 })
 
 /** Bande d'une page du document, en pourcentage de sa hauteur : un schéma se garde en image, jamais redessiné. */
@@ -155,6 +165,11 @@ export const exerciseSchema = sourced.extend({
   targetMinutes: z.number().int().positive().nullable(),
   /** Mis dans la liste à faire, par l'étudiant ou par Claude. Absent : l'application décide seule quand le proposer. */
   picked: pickedSchema.optional(),
+  /** Où il sert, et son exemple corrigé. Absents : ceux de sa compétence. */
+  serves: z.string().optional(),
+  example: exampleSchema.optional(),
+  /** Épreuve finale du chapitre : cachée tant que l'essentiel n'est pas solide, faite une seule fois, seul et chronométré. */
+  final: z.literal(true).optional(),
 })
 
 /**
@@ -303,6 +318,8 @@ export type Task = z.infer<typeof taskSchema>
 export type Deadline = z.infer<typeof deadlineSchema>
 export type Slot = z.infer<typeof slotSchema>
 export type Skill = z.infer<typeof skillSchema>
+export type SkillRank = (typeof skillRanks)[number]
+export type Example = z.infer<typeof exampleSchema>
 export type ErrorEntry = z.infer<typeof errorSchema>
 export type DocumentMeta = z.infer<typeof documentSchema>
 export type Review = z.infer<typeof reviewSchema>

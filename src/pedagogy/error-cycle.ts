@@ -106,11 +106,13 @@ export function errorCycle(ws: Workspace, error: ErrorEntry, today: ISODate): Er
 }
 
 function nextActivity(ws: Workspace, error: ErrorEntry, { phase, course, usedId }: ErrorState, today: ISODate): Recommendation | null {
-  if (phase === 'cours') return { type: 'connaissance', item: course[0]!, error, reason: 'L’erreur vient de là : récite ce point avant de t’exercer.' }
-  if (phase !== 'exercice' && phase !== 'verification') return null
+  const skill = ws.skills.find((s) => error.skillIds.includes(s.id)) ?? null
+  // Chapitre trié : seul un énoncé manquant renvoie au cours. Une méthode se reprend sur un exercice, pas en récitant.
+  const recites = phase === 'cours' && (!skill?.rank || error.category === 'cours')
+  if (recites) return { type: 'connaissance', item: course[0]!, error, reason: 'L’erreur vient de là : récite ce point avant de t’exercer.' }
+  if (phase === 'corrigee' || phase === 'revision') return null
 
   const stage = errorLevel(error)
-  const skill = ws.skills.find((s) => error.skillIds.includes(s.id)) ?? null
   const related = ws.exercises.filter((e) => e.id !== usedId && e.skillIds.some((id) => error.skillIds.includes(id)))
   const exercise =
     pick(ws, related.filter((e) => fits(e, stage)), stage, today, true) ??

@@ -31,6 +31,7 @@ import {
   originLabels,
   pageStatusLabels,
   priorityLabels,
+  skillRankLabels,
   slotKindLabels,
   slotWeekLabels,
   subjectColorLabels,
@@ -48,6 +49,7 @@ import {
   type Knowledge,
   type NewEntity,
   type Skill,
+  type SkillRank,
   type Slot,
   type Subject,
   type Task,
@@ -367,10 +369,10 @@ export function ChapterForm({ chapter, subjectId, onClose, onDeleted }: { chapte
 
 export function SkillForm({ skill, chapterId, onClose }: { skill?: Skill; chapterId: string; onClose: () => void }) {
   const { ws } = useWorkspace()
-  const { draft, set } = useDraft({ label: skill?.label ?? '', knowledgeIds: skill?.knowledgeIds ?? [] })
+  const { draft, set } = useDraft<{ label: string; knowledgeIds: string[]; rank: SkillRank | '' }>({ label: skill?.label ?? '', knowledgeIds: skill?.knowledgeIds ?? [], rank: skill?.rank ?? '' })
   const course = ws.knowledge.filter((k) => k.chapterId === chapterId && isRecallable(k)).map((k) => ({ id: k.id, label: k.title }))
   const save = () => {
-    const input = { label: draft.label.trim(), knowledgeIds: draft.knowledgeIds }
+    const input = { label: draft.label.trim(), knowledgeIds: draft.knowledgeIds, rank: draft.rank || undefined }
     return skill ? skills.update(skill.id, input) : skills.create({ chapterId, ...input, level: 0, assessedAt: null })
   }
   return (
@@ -381,6 +383,10 @@ export function SkillForm({ skill, chapterId, onClose }: { skill?: Skill; chapte
       onDelete={skill && (() => deleteSkill(skill.id))}
     >
       <TextField label="Je sais…" value={draft.label} onChange={set('label')} required placeholder="Montrer qu’une famille est libre" />
+      <div>
+        <SelectField label="Rang dans le chapitre" value={draft.rank} labels={{ '': 'Pas trié', ...skillRankLabels }} onChange={set('rank')} />
+        <p className="mt-1 text-sm text-muted">Dès qu’une compétence a un rang, l’essentiel passe d’abord et le reste attend.</p>
+      </div>
       {course.length > 0 && (
         <div>
           <CheckList legend="Cours nécessaire (facultatif)" options={course} value={draft.knowledgeIds} onChange={set('knowledgeIds')} />

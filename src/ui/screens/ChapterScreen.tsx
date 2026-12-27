@@ -9,18 +9,19 @@ import { chapterThread } from '../../relay/threads'
 import { AskClaude } from '../chat-link'
 import type { PendingPdf } from '../../documents/document-service'
 import { formatDueDate } from '../../domain/dates'
-import { chapterStatusLabels, contentOrigin, exerciseStageLabels, knowledgeGroupLabels, skillLevelLabels } from '../../domain/labels'
+import { chapterStatusLabels, contentOrigin, exerciseStageLabels, knowledgeGroupLabels, skillLevelLabels, skillRankLabels } from '../../domain/labels'
 import { chapterStatuses, exerciseStages, knowledgeKinds, type Chapter } from '../../domain/schema'
 import { errorCycle } from '../../pedagogy/error-cycle'
 import { courseRoleLabels } from '../../pedagogy/course-role'
 import { chapterMastery, isRecallable, knowledgeStateLabels } from '../../pedagogy/mastery'
 import { exerciseState, isPicked } from '../../pedagogy/picked'
-import { chapterProgress, type ChapterProgress } from '../../pedagogy/progress'
+import { chapterFocus, isHidden, type ChapterFocus } from '../../pedagogy/priority'
+import { chapterProgress, type ChapterProgress, type SkillProgress } from '../../pedagogy/progress'
 import { setChapterStatus } from '../../pedagogy/review-service'
 import { chapterNext } from '../../planning/day-list'
 import { ChapterReviewSheet, TaskList } from '../components/items'
 import { PdfPicker } from '../components/pdf'
-import { Button, Card, Empty, List, MasteryBar, Meta, Page, RowChevron, Section, Segmented } from '../components/primitives'
+import { Button, Card, Empty, FoldedSection, List, MasteryBar, Meta, Page, RowChevron, Section, Segmented } from '../components/primitives'
 import { errorStatus } from '../error-list'
 import { ChapterForm, ErrorForm, TaskForm } from '../forms'
 import { PhotoCourseSheet } from '../photo-course'
@@ -102,7 +103,10 @@ function Overview({ chapter, progress, onOpen, onShow }: ViewProps & { chapter: 
   const { next, listed } = useMemo(() => chapterNext(ws, chapter.id, now), [ws, chapter.id, now])
   const done = mastered.skills.length + mastered.knowledge.length
   const todo = toWork.skills.length + toWork.knowledge.length
+  const focus = useMemo(() => chapterFocus(ws, chapter.id), [ws, chapter.id])
   const reviewDue = chapter.nextReviewOn !== null && chapter.nextReviewOn <= today
+  /** Chapitre trié : tout ce qui n'est pas l'essentiel se déplie à la demande. */
+  const Part = focus ? FoldedSection : Section
 
   if (progress.knowledge.length === 0 && progress.skills.length === 0 && !next) {
     return (
@@ -136,7 +140,10 @@ function Overview({ chapter, progress, onOpen, onShow }: ViewProps & { chapter: 
   return (
     <>
       <dl className="mb-3 grid grid-cols-3 divide-x divide-line rounded-2xl bg-surface py-3 text-center">
-        {([['À savoir', done + todo], ['Maîtrisé', done], ['À travailler', todo]] as const).map(([label, value]) => (
+        {(focus
+          ? ([['Essentiels', focus.essentials.length], ['Solides', focus.solid], ['Restants', focus.essentials.length - focus.solid]] as const)
+          : ([['À savoir', done + todo], ['Maîtrisé', done], ['À travailler', todo]] as const)
+        ).map(([label, value]) => (
           <div key={label} className="flex flex-col-reverse">
             <dt className="text-sm text-muted">{label}</dt>
             <dd className="text-2xl font-bold tabular-nums">{value}</dd>
@@ -153,7 +160,8 @@ function Overview({ chapter, progress, onOpen, onShow }: ViewProps & { chapter: 
       )}
       {reviewDue && <ReviewCard chapter={chapter} onOpen={onOpen} />}
 
-      {todo > 0 && (
+      {focus && <SortedWork focus={focus} skills={progress.skills} onOpen={onOpen} />}
+      {!focus && todo > 0 && (
         <Section title="Ce que je dois travailler">
           <List>{expanded ? work : work.slice(0, PREVIEW)}</List>
           {work.length > PREVIEW && (
@@ -162,7 +170,7 @@ function Overview({ chapter, progress, onOpen, onShow }: ViewProps & { chapter: 
         </Section>
       )}
 
-      <Section title="Ce que je maîtrise">
+      <Part title="Ce que je maîtrise">
         {done > 0 ? (
           <List>
             {mastered.skills.map((s) => (
@@ -175,9 +183,9 @@ function Overview({ chapter, progress, onOpen, onShow }: ViewProps & { chapter: 
         ) : (
           <p className="px-1 text-[15px] text-muted">Rien de prouvé pour l’instant. Il faut plusieurs réussites sans aide, à des jours différents.</p>
         )}
-      </Section>
+      </Part>
 
-      <Section title="Ce que je dois savoir">
+      <Part title="Ce que je dois savoir">
         <List>
           {knowledgeKinds.map((kind) => {
             const group = progress.knowledge.filter((k) => k.item.kind === kind)
@@ -189,7 +197,26 @@ function Overview({ chapter, progress, onOpen, onShow }: ViewProps & { chapter: 
             <Row title="Compétences" items={[`Solides : ${mastered.skills.length} sur ${progress.skills.length}`]} onClick={() => onShow('exercices')} />
           )}
         </List>
+      </Part>
+    </>
+  )
+}
+
+/** Chapitre trié : ce qui tombe d'abord, le reste replié. */
+function SortedWork({ focus: { essentials, solid, waiting, final }, skills, onOpen }: { focus: ChapterFocus; skills: SkillProgress[]; onOpen: (panel: Panel) => void }) {
+  const others = skills.filter(({ skill }) => !essentials.includes(skill))
+  const row = ({ skill, mastery }: SkillProgress) => (
+    <Row key={skill.id} title={skill.label} items={[!essentials.includes(skill) && skillRankLabels[skill.rank ?? 'utile'], skillLevelLabels[mastery.level], skill.serves]} alert={mastery.failedStage !== null} onClick={() => onOpen({ type: 'skill', id: skill.id })} />
+  )
+  return (
+    <>
+      <Section title="L’essentiel d’abord" aside={`Solides : ${solid} sur ${essentials.length}`}>
+        <List>
+          {skills.filter(({ skill }) => essentials.includes(skill)).map(row)}
+          {final && <Row title={final.exercise.title} items={[{ cachee: 'S’ouvre quand l’essentiel est solide', ouverte: 'À faire maintenant, seul et au chrono', faite: 'Faite' }[final.state]]} onClick={() => onOpen({ type: 'practice', id: final.exercise.id })} />}
+        </List>
       </Section>
+      {others.length > 0 && <FoldedSection title={`${waiting.length > 0 ? 'Ensuite' : 'Utile et bonus'} (${others.length})`}><List>{others.map(row)}</List></FoldedSection>}
     </>
   )
 }
@@ -281,7 +308,7 @@ function CourseView({ chapter, progress, onOpen }: ViewProps & { chapter: Chapte
 
 function PracticeView({ chapterId, progress, onOpen }: ViewProps & { chapterId: string }) {
   const { ws } = useWorkspace()
-  const exercises = ws.exercises.filter((e) => e.chapterId === chapterId)
+  const exercises = ws.exercises.filter((e) => e.chapterId === chapterId && !isHidden(e, ws))
   return (
     <>
       <Section title="Compétences" aside={<Add label="Ajouter une compétence" onClick={() => onOpen({ type: 'skill-form' })} />}>
@@ -290,7 +317,7 @@ function PracticeView({ chapterId, progress, onOpen }: ViewProps & { chapterId: 
         ) : (
           <List>
             {progress.skills.map(({ skill, mastery }) => (
-              <Row key={skill.id} title={skill.label} items={[skillLevelLabels[mastery.level], mastery.missing]} alert={mastery.failedStage !== null} onClick={() => onOpen({ type: 'skill', id: skill.id })} />
+              <Row key={skill.id} title={skill.label} items={[skill.rank && skillRankLabels[skill.rank], skillLevelLabels[mastery.level], mastery.missing]} alert={mastery.failedStage !== null} onClick={() => onOpen({ type: 'skill', id: skill.id })} />
             ))}
           </List>
         )}

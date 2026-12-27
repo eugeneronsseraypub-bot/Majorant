@@ -11,16 +11,20 @@
  * Les chapitres s'ouvrent dans l'ordre du cours, et ceux que l'étudiant connaît ne se réapprennent
  * pas : un exercice difficile y revient de temps en temps (voir pathway.ts).
  *
+ * Dans un chapitre trié, seul l'essentiel est au programme jusqu'à ce qu'il soit solide, puis l'épreuve
+ * finale du chapitre (voir pedagogy/priority.ts).
+ *
  * Tout savoir par cœur est impossible : seuls se récitent le programme de khôlle et les énoncés
  * qu'aucun exercice réussi n'a encore utilisés (voir pedagogy/course-role.ts).
  */
 import { addDays, daysBetween, formatDueDate, type ISODate } from '../domain/dates'
-import type { Chapter, Deadline, Knowledge, Skill, Workspace } from '../domain/schema'
+import type { Chapter, Deadline, Exercise, Knowledge, Skill, Workspace } from '../domain/schema'
 import type { Recommendation } from '../pedagogy/choice'
 import { isToLearn, isUsedWell, kholleOf } from '../pedagogy/course-role'
-import { RECALL_MINUTES, STAGE_MINUTES } from '../pedagogy/durations'
+import { EXPLAIN_MINUTES, RECALL_MINUTES, STAGE_MINUTES } from '../pedagogy/durations'
 import { attemptsForSkill, attemptsOn, isProof, knowledgeState, skillMastery, SOLID_LEVEL } from '../pedagogy/mastery'
-import { practiceMethod, RECALL_METHOD } from '../pedagogy/method'
+import { EXPLAIN_METHOD, FINAL_METHOD, practiceMethod, RECALL_METHOD } from '../pedagogy/method'
+import { chapterFocus, heldBack, servesOf } from '../pedagogy/priority'
 import { chapterProgress } from '../pedagogy/progress'
 import { courseOf, missingCourse, nextExercise, skillSession, unknownCourse } from '../pedagogy/session'
 import { INTERVALS } from '../pedagogy/spaced-repetition'
@@ -43,6 +47,8 @@ const MAX_ITEMS = 8
 export const EXAM_BONUS = 22
 /** Pénalité du deuxième exercice d'un même chapitre, du troisième… : les autres chapitres s'intercalent. */
 const INTERLEAVING = 5
+/** L'épreuve finale d'un chapitre passe devant ses autres exercices. */
+const FINAL_BONUS = 12
 /** Un rappel passe après le premier exercice du chapitre en tête, avant le deuxième. */
 const REMINDER_SCORE = 27
 
@@ -75,9 +81,11 @@ export interface ChapterPace {
   blocked: Skill[]
   /** Attend son tour : les chapitres précédents ne sont pas encore entamés jusqu'au bout. */
   waiting: boolean
+  /** Chapitre trié : les nombres ne comptent que ce qui est au programme maintenant. */
+  sorted: boolean
 }
 
-function paceOf(ws: Workspace, chapter: Chapter, skills: Skill[], today: ISODate): Omit<ChapterPace, 'blocked' | 'waiting'> {
+function paceOf(ws: Workspace, chapter: Chapter, skills: Skill[], today: ISODate): Omit<ChapterPace, 'blocked' | 'waiting' | 'sorted'> {
   const levels = skills.map((s) => skillMastery(s.id, ws.attempts).level)
   const remaining = levels.reduce((sum, level) => sum + exercisesNeeded(level), 0)
   const exam = examOf(ws, chapter.id, today, PACE_HORIZON_DAYS)
@@ -100,11 +108,12 @@ export function chapterPaces(ws: Workspace, today: ISODate): ChapterPace[] {
     return nextExercise({ ...ws, exercises: exercisesOf.get(skill.id) ?? [] }, skill, today)?.type === 'a_ajouter'
   }
   const open = openChapters(ws, today)
+  const held = heldBack(ws)
   return ws.chapters.flatMap((chapter) => {
     if (chapter.status === 'a_venir' || chapter.status === 'connu') return []
-    const skills = ws.skills.filter((s) => s.chapterId === chapter.id)
+    const skills = ws.skills.filter((s) => s.chapterId === chapter.id && !held.has(s.id))
     if (skills.length === 0) return []
-    return [{ ...paceOf(ws, chapter, skills, today), blocked: skills.filter(isBlocked), waiting: !open.has(chapter.id) }]
+    return [{ ...paceOf(ws, chapter, skills, today), blocked: skills.filter(isBlocked), waiting: !open.has(chapter.id), sorted: skills.some((s) => s.rank) }]
   })
 }
 
@@ -117,8 +126,19 @@ function turn(skill: Skill, ws: Workspace, today: ISODate): number {
   if (failedStage !== null) return 0
   if (!last) return 2
   const wait = daysBetween(last.date, today)
+  // Chapitre trié : une méthode solide laissée une semaine passe devant les nouvelles, pour ne pas se perdre.
+  if (level >= SOLID_LEVEL && skill.rank && wait >= INTERVALS[2]) return 1
   if (level >= SOLID_LEVEL) return wait >= INTERVALS[1] ? 4 : Infinity
   return wait >= 2 ? 1 : 3
+}
+
+/**
+ * Chapitre trié : après un exercice raté ou fait avec aide, un exercice proche suit le même jour, seul cette fois.
+ * Un seul : au deuxième, la compétence attend demain.
+ */
+function isToRedo(skill: Skill, ws: Workspace, today: ISODate): boolean {
+  const done = attemptsForSkill(skill.id, ws.attempts).filter((a) => a.date === today)
+  return skill.rank !== undefined && done.length === 1 && !isProof(done[0]!)
 }
 
 type SessionWork = Pick<WorkItem, 'title' | 'detail' | 'exerciseId' | 'minutes' | 'method'>
@@ -134,7 +154,8 @@ export interface Training {
 export function trainingOf(ws: Workspace, today: ISODate, importance: (subjectId: string | null) => number): Training {
   const started = ws.chapters.filter((c) => c.status !== 'a_venir')
   const open = openChapters(ws, today)
-  const skillsOf = group(ws.skills, (s) => [s.chapterId])
+  const held = heldBack(ws)
+  const skillsOf = group(ws.skills.filter((s) => !held.has(s.id)), (s) => [s.chapterId])
   const knowledgeIn = group(ws.knowledge, (k) => [k.chapterId])
   const exercisesOf = group(ws.exercises, (e) => e.skillIds)
   const errorsOf = group(ws.errors, (e) => e.skillIds)
@@ -146,7 +167,7 @@ export function trainingOf(ws: Workspace, today: ISODate, importance: (subjectId
   const covered = new Set<string>()
   for (const chapter of started) {
     const own = skillItems(chapter, skillsOf.get(chapter.id) ?? [])
-    items.push(...(own.length === 0 && loose.has(chapter.id) && open.has(chapter.id) ? looseExercise(chapter) : own))
+    items.push(...(own.length === 0 && loose.has(chapter.id) && open.has(chapter.id) ? looseExercise(chapter) : own), ...finalItem(chapter))
   }
   const recall = recallBlock()
   const chosen = items.sort(byScore).slice(0, MAX_ITEMS)
@@ -198,24 +219,47 @@ export function trainingOf(ws: Workspace, today: ISODate, importance: (subjectId
   /** Compétences à travailler aujourd'hui, la plus urgente d'abord. */
   function queueOf(skills: Skill[]): { skill: Skill; turn: number }[] {
     return skills
-      .map((skill) => ({ skill, turn: workedOn(skill, ws, today) ? Infinity : turn(skill, ws, today) }))
+      .map((skill) => ({ skill, turn: isToRedo(skill, ws, today) ? 0 : workedOn(skill, ws, today) ? Infinity : turn(skill, ws, today) }))
       .filter((s) => s.turn !== Infinity)
       .sort((a, b) => a.turn - b.turn)
   }
 
   /** `rank` : place de l'activité dans son chapitre, pour que les autres s'intercalent. */
   function skillItem(chapter: Chapter, skill: Skill, due: number, work: SessionWork, rank: number): WorkItem {
-    const { score, reason } = describe(chapter, due === 0, due === 2)
+    const { score, reason: usual } = describe(chapter, due === 0, due === 2)
+    const exercise = work.exerciseId ? exercisesOf.get(skill.id)?.find((e) => e.id === work.exerciseId) : undefined
+    const reason = skill.rank ? sortedReason(chapter, skill, exercise, due, usual) : usual
     return {
       key: `skill:${skill.id}`, source: 'practice', refId: chapter.id, ...(!(chapter.status === 'connu' && work.exerciseId) && { skillId: skill.id }), subjectId: chapter.subjectId,
       ...work, score: score - rank * INTERLEAVING, reason, dueDate: null, inProgress: false, mandatory: false,
     }
   }
 
+  /** Chapitre trié : à quoi sert l'exercice, plutôt que le nom du chapitre. */
+  function sortedReason(chapter: Chapter, skill: Skill, exercise: Exercise | undefined, due: number, usual: string): string {
+    if (examOf(ws, chapter.id, today)) return usual
+    if (isToRedo(skill, ws, today)) return 'Un exercice proche, seul cette fois'
+    if (due === 0) return usual
+    return (exercise ? servesOf(exercise, ws.skills) : skill.serves) ?? usual
+  }
+
+  /** L'essentiel est solide : l'épreuve finale du chapitre, seule et chronométrée. */
+  function finalItem(chapter: Chapter): WorkItem[] {
+    if (!open.has(chapter.id)) return []
+    const final = chapterFocus(ws, chapter.id)?.final
+    if (final?.state !== 'ouverte') return []
+    const { exercise } = final
+    return [{
+      key: `final:${exercise.id}`, source: 'practice', refId: chapter.id, exerciseId: exercise.id, method: FINAL_METHOD, title: exercise.title, subjectId: chapter.subjectId,
+      minutes: exercise.targetMinutes ?? STAGE_MINUTES[exercise.stage], score: describe(chapter, false, false).score + FINAL_BONUS,
+      reason: 'L’essentiel est solide : vérifie-le', dueDate: null, inProgress: false, mandatory: false,
+    }]
+  }
+
   function skillItems(chapter: Chapter, all: Skill[]): WorkItem[] {
     const skills = all.filter((s) => isTeachable(chapter, s))
     if (skills.length === 0) return []
-    const quota = paceOf(ws, chapter, skills, today).perDay - skills.filter((s) => workedOn(s, ws, today)).length
+    const quota = paceOf(ws, chapter, skills, today).perDay - skills.filter((s) => workedOn(s, ws, today) && !isToRedo(s, ws, today)).length
     const chosen: WorkItem[] = []
     for (const { skill, turn: due } of queueOf(skills)) {
       if (chosen.length >= quota) break
@@ -237,9 +281,13 @@ export function trainingOf(ws: Workspace, today: ISODate, importance: (subjectId
   function sessionWork(skill: Skill): SessionWork | null {
     const own = focus(skill)
     const { next } = skillSession(own, skill, today)
+    // Plus un seul énoncé utile : la séance propose de comprendre autrement, puis d'obtenir un autre exercice.
+    if (next?.type === 'a_ajouter' && next.spent) return { title: `Comprendre autrement : ${skill.label}`, minutes: EXPLAIN_MINUTES, method: EXPLAIN_METHOD }
     if (!next || next.type === 'a_ajouter' || (next.error?.nextReviewOn && next.error.nextReviewOn <= today)) return null
     // L'activité porte le titre de l'exercice : c'est celui que l'étudiant retrouve dans le chapitre, la séance et le chat.
     if (next.type === 'exercice') return { title: next.exercise.title, detail: skill.label, exerciseId: next.exercise.id, minutes: activityMinutes(next), method: practiceMethod(next.exercise.stage) }
+    // Chapitre trié : on cherche un exercice d'abord ; le cours ne se récite que si une erreur en vient.
+    if (skill.rank && !next.error) return null
     const { items: course, linked } = courseOf(own, skill, today)
     // Le cours de tout un chapitre passe par le bloc de récitation, pas par chaque compétence.
     if (!linked) return null

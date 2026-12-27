@@ -5,6 +5,7 @@
 import { toISODate } from '../domain/dates'
 import type { Exercise, Workspace } from '../domain/schema'
 import { attemptsOn } from './mastery'
+import { isSpent } from './priority'
 
 /** Dans la liste tant qu'aucun essai n'a suivi le choix. */
 export const isPicked = ({ id, picked }: Exercise, { attempts }: Pick<Workspace, 'attempts'>): boolean =>
@@ -22,6 +23,7 @@ export const pickedReason = ({ picked }: Exercise) => (picked?.by === 'claude' ?
 export function exerciseState({ id }: Exercise, { attempts }: Pick<Workspace, 'attempts'>): string {
   const last = attemptsOn(id, attempts).at(-1)
   if (!last) return 'Pas encore fait'
+  if (isSpent(id, attempts)) return 'Raté deux fois'
   if (last.result === 'reussi') return last.autonomy === 'seul' ? 'Réussi seul' : 'Réussi avec aide'
   return last.result === 'partiel' ? 'Partiel' : 'Échoué'
 }
