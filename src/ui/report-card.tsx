@@ -5,6 +5,7 @@ import { attemptResultLabels, autonomyLabels, errorCategoryLabels, writingLabels
 import { autonomyLevels, type Attempt, type Exercise } from '../domain/schema'
 import { formatMinutes } from '../domain/dates'
 import { discardExercise, type ExerciseReport } from '../pedagogy/practice-service'
+import { isFiling } from '../relay/chat-service'
 import { correctReport, saveReport } from '../relay/report-service'
 import { AnswerSheet } from './answer-sheet'
 import { useDraft } from './components/fields'
@@ -16,12 +17,13 @@ import { ReportFields } from './report-fields'
 import { useWorkspace } from './workspace'
 
 export function ReportCard({ question }: { question: ChatMessage }) {
-  const { ws, today } = useWorkspace()
+  const { ws, now, today } = useWorkspace()
   const [open, setOpen] = useState<'corriger' | 'renvoyer' | 'noter' | null>(null)
   const close = () => setOpen(null)
   const { report, answer } = question
   const exercise = ws.exercises.find((e) => e.id === (report ?? answer)?.exerciseId)
   if (!exercise || (!report && !answer)) return null
+  if (isFiling(question, now)) return <p role="status" className="mt-3 rounded-2xl bg-sunken p-3.5 text-[15px]">Claude remplit ta fiche…</p>
   if (!report) {
     return (
       <div className="mt-3 rounded-2xl bg-sunken p-3.5">

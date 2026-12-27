@@ -11,8 +11,9 @@ import { useMascotPrefs } from '../data/jarvis-store'
 import { ANSWER_PREFIX, relayDb } from '../data/relay-db'
 import { splitMood, type Mood } from '../pedagogy/mascot'
 import { addQuestion, deliver, markChatRead, receiveAnswers } from '../relay/chat-service'
-import { endConversation, transcribe } from '../relay/dictation-service'
+import { transcribe } from '../relay/dictation-service'
 import { speakable } from '../relay/math-text'
+import { announce, leave } from '../relay/presence'
 import { JARVIS, JARVIS_CONTEXT } from '../relay/threads'
 import { useScreenAwake } from './awake'
 import { Mascot } from './components/Mascot'
@@ -158,6 +159,8 @@ export function VoiceCall({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     alive.current = true
+    // Claude se réveille pendant la première phrase.
+    announce()
     if (dialog.current && !dialog.current.open) dialog.current.showModal()
     void listen()
     const hidden = () => {
@@ -174,7 +177,7 @@ export function VoiceCall({ onClose }: { onClose: () => void }) {
       recording.current?.cancel()
       recording.current = null
       hush.current?.()
-      void endConversation()
+      leave()
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 

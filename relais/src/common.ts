@@ -22,6 +22,9 @@ export interface Env {
   AI?: { run(model: string, input: object): Promise<{ text?: string }> }
 }
 
+/** Ce qu'un outil rend à Claude : un texte, des photos, ou les deux ensemble. */
+export type Content = string | { text?: string; jpegs: string[] }
+
 export class HttpError extends Error {
   constructor(readonly status: number, message: string) {
     super(message)

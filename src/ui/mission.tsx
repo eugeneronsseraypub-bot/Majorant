@@ -1,14 +1,14 @@
 /** Lancer, ouvrir ou terminer une activité du programme, depuis n'importe quel écran. */
-import { MessageCircle } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { setTaskDone } from '../data/commands'
 import { loadFocus, startFocus } from '../data/focus-store'
 import { tasks as taskRepository } from '../data/repositories'
 import { formatMinutes } from '../domain/dates'
 import type { Chapter, Deadline, Exercise, NewEntity, Task } from '../domain/schema'
 import type { WorkItem } from '../planning/engine'
-import { threadOf, threadPath } from '../relay/threads'
+import { threadOf } from '../relay/threads'
+import { AskClaude } from './chat-link'
 import { ChapterReviewSheet, CheckCircle } from './components/items'
 import { Dot, List, Meta } from './components/primitives'
 import { TaskForm } from './forms'
@@ -94,15 +94,6 @@ export function useMission() {
   return { open, start, launch, complete, addTask: () => setPanel({ type: 'task' }), openExercise: ({ id }: Exercise) => setPanel({ type: 'exercise', id }), sheets }
 }
 
-/** Ouvre la conversation propre à cette chose à faire. */
-export function ChatLink({ item, className = '' }: { item: WorkItem; className?: string }) {
-  return (
-    <Link to={threadPath(threadOf(item))} aria-label={`Demander à Claude : ${item.title}`} className={`grid size-11 shrink-0 place-items-center ${className}`}>
-      <MessageCircle size={20} aria-hidden />
-    </Link>
-  )
-}
-
 export function WorkList({ items, connected, onOpen, onComplete }: { items: WorkItem[]; connected: boolean; onOpen: (item: WorkItem) => void; onComplete: (item: WorkItem) => void }) {
   const { subject } = useWorkspace()
   return (
@@ -123,7 +114,7 @@ export function WorkList({ items, connected, onOpen, onComplete }: { items: Work
             </span>
             <span className="shrink-0 text-sm text-muted tabular-nums">{formatMinutes(item.minutes)}</span>
           </button>
-          {connected && <ChatLink item={item} className="text-muted" />}
+          <AskClaude icon thread={threadOf(item)} about={item.title} className="text-muted" />
         </li>
       ))}
     </List>

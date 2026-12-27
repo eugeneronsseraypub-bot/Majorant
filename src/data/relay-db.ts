@@ -70,6 +70,8 @@ export interface ChatMessage {
   voice?: boolean
   /** Présent quand l'étudiant envoie sa réponse depuis un exercice. */
   answer?: SentAnswer
+  /** Correction reçue, fiche attendue depuis cette heure. */
+  filing?: string
   /**
    * Fiche remplie par Claude. `attemptId` : essai enregistré, il porte l'identifiant de l'action reçue.
    * Absent tant que l'étudiant n'a pas dit s'il avait travaillé seul.
@@ -96,6 +98,8 @@ class RelayDatabase extends Dexie {
     this.version(3)
       .stores({ messages: 'id, createdAt, [thread+createdAt]', threads: 'id, updatedAt' })
       .upgrade((tx) => tx.table('messages').toCollection().modify((m: Partial<ChatMessage>) => Object.assign(m, { thread: '', context: '' })))
+    // Retrouver ce qui attend une réponse sans relire les photos.
+    this.version(4).stores({ messages: 'id, createdAt, status, filing, [thread+createdAt]' })
   }
 }
 
@@ -113,6 +117,19 @@ export const useChat = (thread: string): ChatMessage[] | undefined =>
   useLiveQuery(async () => {
     return (await messagesOf(thread).reverse().limit(SHOWN_MESSAGES).toArray()).reverse()
   }, [thread])
+/** Toutes les discussions sauf une, réunies dans l'ordre où elles ont eu lieu. */
+export const messagesExcept = (thread: string) => relayDb.messages.orderBy('createdAt').filter((m) => m.thread !== thread)
+export const useChatExcept = (thread: string, shown = true): ChatMessage[] | undefined =>
+  useLiveQuery(async () => (shown ? (await messagesExcept(thread).reverse().limit(SHOWN_MESSAGES).toArray()).reverse() : []), [thread, shown])
+
+/** Ce qui attend Claude : l'envoi le plus récent, et s'il manque une fiche. Null si rien n'est attendu. */
+export interface Awaited { since: string; filing: boolean }
+export const useAwaited = (): Awaited | null =>
+  useLiveQuery(async () => {
+    const [asked, filing] = await Promise.all([relayDb.messages.where('status').anyOf('attente', 'envoi').toArray(), relayDb.messages.where('filing').above('').toArray()])
+    const since = [...asked.map((m) => m.sentAt ?? m.createdAt), ...filing.map((m) => m.filing!)].sort().at(-1)
+    return since ? { since, filing: filing.length > 0 } : null
+  }, []) ?? null
 
 const SHOWN_THREADS = 30
 export const useThreads = (): ChatThread[] => useLiveQuery(() => relayDb.threads.orderBy('updatedAt').reverse().limit(SHOWN_THREADS).toArray(), []) ?? []

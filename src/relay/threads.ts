@@ -3,7 +3,7 @@
  * se déduit de l'activité : la même tâche rouvre toujours la même conversation.
  * Fonctions pures. Claude ne reçoit que ce que `describeThread` écrit, rien d'autre.
  */
-import { formatLongDate, type ISODate } from '../domain/dates'
+import { formatLongDate, toISODate, type ISODate } from '../domain/dates'
 import { deadlineKindLabels, errorCategoryLabels, exerciseStageLabels, knowledgeKindLabels, skillLevelLabels, taskKindLabels } from '../domain/labels'
 import type { Exercise, Knowledge, Workspace } from '../domain/schema'
 import { skillMastery } from '../pedagogy/mastery'
@@ -33,7 +33,23 @@ export const chapterThread = (chapterId: string) => `chapitre:${chapterId}`
 /** Un exercice se discute avec la compétence qu'il travaille, sauf sans compétence ou dans un chapitre connu : il a alors sa propre conversation. Même règle que `threadOf`. */
 export const exerciseThread = ({ id, skillIds }: Pick<Exercise, 'id' | 'skillIds'>, known = false) => (known || !skillIds[0] ? `exercice:${id}` : `competence:${skillIds[0]}`)
 
-export const threadPath = (thread: string) => (thread ? `/assistant/${encodeURIComponent(thread)}` : '/assistant')
+export const threadPath = (thread: string) => (thread === JARVIS ? '/jarvis' : thread ? `/assistant/${encodeURIComponent(thread)}` : '/assistant')
+
+/** Les deux côtés du chat : le coach, et tout le travail réuni. */
+export type ChatSide = 'jarvis' | 'travail'
+export const sideOf = (thread: string): ChatSide => (thread === JARVIS ? 'jarvis' : 'travail')
+export const sidePath = (side: ChatSide) => (side === 'jarvis' ? '/jarvis' : '/assistant')
+/** Côté ouvert par l'onglet : celui où une réponse attend, sinon le dernier regardé. */
+export function sideToOpen(unread: string[], last: ChatSide): ChatSide {
+  const sides = new Set(unread.map(sideOf))
+  return sides.size === 1 ? [...sides][0]! : last
+}
+
+/** Sujet sur lequel l'étudiant continue quand il rouvre le chat : le dernier, s'il date du jour. */
+export function lastTopic(messages: { thread: string; createdAt: string }[], today: ISODate): string {
+  const last = messages.at(-1)
+  return last && toISODate(new Date(last.createdAt)) === today ? last.thread : GENERAL
+}
 
 const point = (k: Knowledge) => `- ${knowledgeKindLabels[k.kind]} : ${k.title}${k.content ? `\n${k.content}` : ''}`
 

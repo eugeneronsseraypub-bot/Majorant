@@ -6,7 +6,7 @@ import { deleteAllData } from '../src/backup/backup-service'
 import { db } from '../src/data/db'
 import { relayDb } from '../src/data/relay-db'
 import { discardExercise } from '../src/pedagogy/practice-service'
-import { clearChat, exerciseSubject, receiveAnswers, sendQuestion } from '../src/relay/chat-service'
+import { clearChat, exerciseSubject, isFiling, receiveAnswers, sendQuestion } from '../src/relay/chat-service'
 import { connectRelay, disconnectRelay, syncRelay } from '../src/relay/relay-service'
 import { correctReport, saveReport } from '../src/relay/report-service'
 import { chapter, exercise, skill, subject } from './factories'
@@ -52,12 +52,16 @@ describe('fiche remplie par Claude', () => {
     const c = await agent()
     const { id, fiche_attendue } = await next(c)
     expect(fiche_attendue).toBe(true)
-    // Répondre sans la fiche est refusé : l'étudiant l'attend.
-    const refused = await c.call('repondre', { id, texte: 'Incomplet.' })
-    expect(refused).toMatchObject({ isError: true, text: expect.stringContaining('remplir_fiche') as string })
-    expect((await c.call('remplir_fiche', { id, exercice: 'Suite récurrente, ex. 3', ...PARTIAL, competences: ['Passer à la limite'] })).isError).toBe(false)
-    await c.call('repondre', { id, texte: 'Incomplet. La fiche est remplie.' })
+    // La correction part d'abord : l'étudiant la lit pendant que la fiche se remplit.
+    expect(await c.call('repondre', { id, texte: 'Incomplet. Ta fiche arrive.' })).toMatchObject({ isError: false, text: expect.stringContaining('remplir_fiche') as string })
     await receiveAnswers()
+    const early = (await relayDb.messages.get(id))!
+    expect([early.status, early.report, isFiling(early, new Date()), await db.attempts.count()]).toEqual(['repondu', undefined, true, 0])
+    // Claude passe à la suite sans l'avoir remplie : le relais la lui réclame.
+    expect((await c.call('prochaine_question', { attendre: true })).text).toContain(`La fiche de la demande ${id} manque encore`)
+    expect((await c.call('remplir_fiche', { id, exercice: 'Suite récurrente, ex. 3', ...PARTIAL, competences: ['Passer à la limite'] })).isError).toBe(false)
+    await syncRelay()
+    expect(isFiling((await relayDb.messages.get(id))!, new Date())).toBe(false)
 
     const [attempt] = await db.attempts.toArray()
     expect(attempt).toMatchObject({ targetId: 'x', result: 'partiel', autonomy: 'seul', minutes: 22, cause: 'methode', writing: null, origin: 'genere', skillIds: ['k1', 'k2'] })

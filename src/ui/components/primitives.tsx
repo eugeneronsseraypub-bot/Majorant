@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
-import { Link, NavLink } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import type { Subject, SubjectColor } from '../../domain/schema'
 
 const variants = {
@@ -259,13 +259,16 @@ export function Segmented<T extends string | number>({
   )
 }
 
-export function SubNav({ links }: { links: { to: string; label: string }[] }) {
+/** `active` : à préciser quand plusieurs adresses mènent à la même rubrique. `dot` : quelque chose de nouveau s'y trouve. */
+export function SubNav({ links }: { links: { to: string; label: string; active?: boolean; dot?: string | false }[] }) {
+  const { pathname } = useLocation()
   return (
     <nav aria-label="Rubriques" className="mb-5 flex gap-0.5 rounded-full bg-sunken p-0.5">
       {links.map((link) => (
-        <NavLink key={link.to} to={link.to} end className={({ isActive }) => `${segment} ${isActive ? linkOn : segmentOff}`}>
+        <Link key={link.to} to={link.to} aria-current={(link.active ?? pathname === link.to) ? 'page' : undefined} className={`${segment} ${(link.active ?? pathname === link.to) ? linkOn : segmentOff}`}>
           {link.label}
-        </NavLink>
+          {link.dot && <span role="img" aria-label={link.dot} className="ml-1.5 size-2 rounded-full bg-accent" />}
+        </Link>
       ))}
     </nav>
   )

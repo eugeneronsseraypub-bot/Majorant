@@ -5,6 +5,7 @@ import { clockOf } from '../data/focus-store'
 import { canRecord, MicError, record, type Recording } from '../audio/recorder'
 import { SAMPLE_RATE } from '../audio/wav'
 import { transcribe } from '../relay/dictation-service'
+import { announce } from '../relay/presence'
 import { RelayError } from '../relay/relay-service'
 import { Button, Notice } from './components/primitives'
 
@@ -65,6 +66,8 @@ export function useDictation(onText: (text: string) => void) {
       recording.current = opened
       setStartedAt(Date.now())
       setState('enregistrement')
+      // Claude se réveille pendant qu'il parle : la réponse vient plus vite.
+      announce()
     } catch (cause) {
       if (!alive.current) return
       setError(errorText(cause))

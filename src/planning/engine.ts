@@ -249,6 +249,15 @@ function gather(ws: Workspace, today: ISODate): { items: WorkItem[]; ahead: Trai
   return { items: items.sort(byScore), ahead: (minutes, skip, only) => program.ahead(minutes, new Set([...skip, ...claimed]), only) }
 }
 
+/** Assez pour proposer une séance, quelle que soit sa durée. */
+const NEXT_MINUTES = 180
+
+/** Première chose à faire dans une matière, même quand la liste du jour n'en contient plus. */
+export function firstIn(ws: Workspace, now: Date, subjectId: string): WorkItem | null {
+  const { items, ahead } = gather(ws, toISODate(now))
+  return items.find((i) => i.subjectId === subjectId) ?? ahead(NEXT_MINUTES, new Set(), (id) => id === subjectId)[0] ?? null
+}
+
 const byScore = (a: WorkItem, b: WorkItem) => b.score - a.score || a.minutes - b.minutes || a.key.localeCompare(b.key)
 
 /** Temps noté un jour donné : durée du minuteur si elle existe, sinon durée prévue de la tâche. */

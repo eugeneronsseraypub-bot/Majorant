@@ -9,10 +9,10 @@
  */
 import { z } from 'zod'
 import { MAX_AUDIO_LENGTH, MAX_PAGES, MAX_PHOTO_LENGTH, relayDeadlineSchema, relayExerciseSchema, relayFocusSchema, relayPathwaySchema, relayTaskSchema, signedText, type RelayAction } from '../../src/domain/relay'
-import { answer, answersAfter, ask, endConversation, nextQuestion, purgeChat, readPhoto, storePhoto } from './chat'
+import { answer, answersAfter, ask, endConversation, nextQuestion, prepare, purgeChat, readPhoto, storePhoto } from './chat'
 import { transcribe } from './dictation'
 import { forget, MAX_DOSSIER, memories, memoryInput, readDossier, remember, saveDossier } from './dossier'
-import { HttpError, parseJson, readText, same, sha256, toHex, type Env } from './common'
+import { HttpError, parseJson, readText, same, sha256, toHex, type Content, type Env } from './common'
 import { oauth, purgeTokens, refuseMcp } from './oauth'
 import { latestPortrait, portraitInput, writePortrait } from './portrait'
 import { proposalInput, proposalOf, propose } from './proposals'
@@ -48,6 +48,10 @@ export default {
       if (url.pathname === '/questions' && request.method === 'POST') {
         const body = await readText(request, MAX_BODY)
         return reply(await ask(parseJson(body), await authenticate(request, url, env, body), env))
+      }
+      if (url.pathname === '/reveil' && request.method === 'POST') {
+        await authenticate(request, url, env, await readText(request, 200))
+        return reply(await prepare(env))
       }
       if (url.pathname === '/dictee' && request.method === 'POST') {
         const body = await readText(request, MAX_AUDIO_LENGTH)
@@ -230,7 +234,7 @@ interface Tool {
   description: string
   input: z.ZodType
   readOnly: boolean
-  run(input: never, env: Env): Promise<string | { jpeg: string }>
+  run(input: never, env: Env): Promise<Content>
 }
 
 const tools: Record<string, Tool> = {
@@ -265,7 +269,7 @@ const tools: Record<string, Tool> = {
     run: setFocus,
   },
   remplir_fiche: {
-    description: 'Remplit la fiche d’un exercice que l’étudiant vient de t’envoyer : résultat, cause de l’erreur, ce qui n’a pas marché, ce qu’il fallait faire. Majorant enregistre l’essai et range l’erreur dans son carnet ; il peut corriger la fiche. Une fiche par réponse. À appeler avant « repondre », seulement après avoir refait l’exercice toi-même.',
+    description: 'Remplit la fiche d’un exercice que l’étudiant vient de t’envoyer : résultat, cause de l’erreur, ce qui n’a pas marché, ce qu’il fallait faire. Majorant enregistre l’essai et range l’erreur dans son carnet ; il peut corriger la fiche. Une fiche par réponse. Seulement après avoir refait l’exercice toi-même. À appeler juste après « repondre » : il lit ta correction pendant que tu la remplis.',
     input: reportInput,
     readOnly: false,
     run: fillReport,
@@ -295,8 +299,8 @@ const tools: Record<string, Tool> = {
     run: (input: { id: string }, env: Env) => forget(input.id, env),
   },
   prochaine_question: {
-    description: 'Prend la plus ancienne demande de l’étudiant encore sans réponse, avec les échanges précédents de la même conversation. « type » vaut « question », « analyse » (relever le contenu d’un cours ou d’un TD), « mots » (écrire ce que Jarvis dira ces jours-ci) ou « portrait » (dire ce que Jarvis a compris de lui). Chaque demande prise doit finir par « repondre », par « ecrire_mots » pour « mots », ou par « ecrire_portrait » pour « portrait ». « fiche_attendue » : c’est la réponse à un exercice, appelle « remplir_fiche » avant « repondre ». « voix » : il a parlé et écoutera ta réponse.',
-    input: z.object({ attendre: z.boolean().default(false).describe('Pendant une conversation à voix haute seulement : attend jusqu’à 25 secondes que l’étudiant parle.') }),
+    description: 'Prend la plus ancienne demande de l’étudiant encore sans réponse, avec les échanges précédents de la même conversation. « type » vaut « question », « analyse » (relever le contenu d’un cours ou d’un TD), « mots » (écrire ce que Jarvis dira ces jours-ci) ou « portrait » (dire ce que Jarvis a compris de lui). Chaque demande prise doit finir par « repondre », par « ecrire_mots » pour « mots », ou par « ecrire_portrait » pour « portrait ». « fiche_attendue » : c’est la réponse à un exercice, appelle « repondre », puis « remplir_fiche ». « photos_jointes » : les photos sont sous la demande, inutile de les relire. « dossier_lu » : le dossier est déjà là. « voix » : il a parlé et écoutera ta réponse. Si l’étudiant est en train d’écrire, l’outil patiente jusqu’à 25 secondes.',
+    input: z.object({ attendre: z.boolean().default(false).describe('Attend jusqu’à 25 secondes que l’étudiant parle ou envoie sa question. Seulement pendant une conversation à voix haute, ou quand cet outil le demande.') }),
     readOnly: false,
     run: nextQuestion,
   },
@@ -329,7 +333,7 @@ const tools: Record<string, Tool> = {
     input: z.object({
       id: z.string().max(60),
       texte: z.string().trim().min(1).max(8000).describe('Texte simple, sans Markdown. Toute expression mathématique en LaTeX : $u_n \\le 2$ dans une phrase, $$u_{n+1} = \\sqrt{2 + u_n}$$ sur sa propre ligne.'),
-      sans_fiche: z.string().max(300).default('').describe('Seulement si « fiche_attendue » et que tu ne peux pas corriger : photo illisible, réponse absente. Dis pourquoi ; l’essai ne sera pas noté.'),
+      sans_fiche: z.string().max(300).default('').describe('Seulement si « fiche_attendue » et que tu ne peux pas corriger : photo illisible, réponse absente. Dis pourquoi ; aucune fiche ne sera remplie.'),
     }),
     readOnly: false,
     run: answerQuestion,
@@ -337,11 +341,10 @@ const tools: Record<string, Tool> = {
 }
 
 async function answerQuestion({ sans_fiche, ...input }: { id: string; texte: string; sans_fiche: string }, env: Env): Promise<string> {
-  const asked = await env.DB.prepare('SELECT genre, fiche AND NOT EXISTS (SELECT 1 FROM actions WHERE cle = ?) AS fiche FROM questions WHERE id = ?').bind(reportKey(input.id), input.id).first<{ genre: string; fiche: number }>()
+  const asked = await env.DB.prepare('SELECT genre FROM questions WHERE id = ?').bind(input.id).first<{ genre: string }>()
   if (asked?.genre === 'mots') throw new HttpError(400, 'Cette demande attend les mots de Jarvis : utilise ecrire_mots.')
   if (asked?.genre === 'portrait') throw new HttpError(400, 'Cette demande attend un portrait : utilise ecrire_portrait.')
-  if (asked?.fiche && !sans_fiche.trim()) throw new HttpError(400, 'Réponse non envoyée : il attend sa fiche. Appelle d’abord remplir_fiche, puis repondre. Si tu ne peux pas corriger, renvoie ta réponse avec « sans_fiche » et la raison.')
-  return answer(input, env)
+  return answer({ ...input, sansFiche: sans_fiche.trim() !== '' }, env)
 }
 
 async function fillReport(input: z.infer<typeof reportInput>, env: Env): Promise<string> {
@@ -471,7 +474,8 @@ async function mcp(request: Request, env: Env): Promise<Response> {
       try {
         const output = await tool.run(input.data as never, env)
         if (typeof output === 'string') return result(output, false)
-        return reply({ result: { content: [{ type: 'image', data: output.jpeg, mimeType: 'image/jpeg' }], isError: false } })
+        const { text, jpegs } = output
+        return reply({ result: { content: [...(text ? [{ type: 'text', text }] : []), ...jpegs.map((data) => ({ type: 'image', data, mimeType: 'image/jpeg' }))], isError: false } })
       } catch (cause) {
         if (cause instanceof HttpError) return result(cause.message, true)
         throw cause

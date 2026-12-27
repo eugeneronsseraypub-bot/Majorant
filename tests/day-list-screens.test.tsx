@@ -36,23 +36,38 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('met la matière choisie en premier, puis revient à l’ordre habituel', async () => {
+it('montre à l’accueil une seule chose par matière, et rien d’autre', async () => {
   open('/')
-  expect(await screen.findByRole('heading', { name: 'TD m1, exercice 1' })).toBeTruthy()
-  const chips = within(screen.getByRole('group', { name: 'Matière à travailler maintenant' }))
+  const lead = within(await screen.findByRole('region', { name: 'En priorité' }))
+  expect(lead.getByRole('heading', { name: 'TD m1, exercice 1' })).toBeTruthy()
+  const second = within(screen.getByRole('region', { name: 'Physique' }))
+  expect(second.getByRole('heading', { name: 'TD p1, exercice 1' })).toBeTruthy()
+  expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(2)
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  await user.click(second.getByRole('button', { name: 'Commencer l’exercice' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'TD p1, exercice 1' })).toBeTruthy()
+  // Ce qui est commencé passe en haut.
+  cleanup()
+  open('/')
+  expect(within(await screen.findByRole('region', { name: 'En priorité' })).getByRole('button', { name: 'Reprendre' })).toBeTruthy()
+  expect(screen.getByRole('region', { name: 'Maths' })).toBeTruthy()
+})
+
+it('met la matière choisie en premier, puis revient à l’ordre habituel', async () => {
+  open('/liste')
+  const chips = within(await screen.findByRole('group', { name: 'Matière à travailler en premier' }))
   await user.click(chips.getByRole('button', { name: 'Physique' }))
-  await waitFor(() => expect(within(screen.getByRole('region', { name: 'En priorité' })).getByRole('heading', { name: 'TD p1, exercice 1' })).toBeTruthy())
-  expect(screen.getByText('Savoir-faire p1')).toBeTruthy()
-  expect(chips.getByRole('button', { name: 'Physique' }).getAttribute('aria-pressed')).toBe('true')
-  await user.click(chips.getByRole('button', { name: 'Tout' }))
+  await waitFor(() => expect(chips.getByRole('button', { name: 'Physique' }).getAttribute('aria-pressed')).toBe('true'))
+  await user.click(screen.getByRole('link', { name: 'Aujourd’hui' }))
+  expect(within(await screen.findByRole('region', { name: 'En priorité' })).getByRole('heading', { name: 'TD p1, exercice 1' })).toBeTruthy()
+  await user.click(screen.getByRole('link', { name: /^Toute ma liste/ }))
+  await press('Tout')
   await waitFor(async () => expect((await db.settings.get('app'))?.focus).toBeNull())
-  expect(await screen.findByRole('heading', { name: 'TD m1, exercice 1' })).toBeTruthy()
 })
 
 it('réunit tous les exercices, et celui qu’on ajoute arrive en haut de la liste', async () => {
-  open('/')
-  expect(await screen.findByRole('heading', { name: 'Ma liste' })).toBeTruthy()
-  await user.click(screen.getByRole('link', { name: 'Choisir un exercice' }))
+  open('/liste')
+  await user.click(await screen.findByRole('link', { name: 'Choisir un exercice' }))
   await screen.findByRole('heading', { level: 1, name: 'Choisir un exercice' })
   await user.click(await screen.findByRole('button', { name: /Cinématique/ }))
   expect(screen.getByRole('button', { name: /^TD p1, exercice 2/ })).toBeTruthy()
@@ -95,11 +110,14 @@ it('garde la trace de l’exercice fait, et le retire de la liste', async () => 
   await user.click(sheet.getByRole('button', { name: 'Réussi' }))
   await user.click(sheet.getByRole('button', { name: 'Seul' }))
   await user.click(sheet.getByRole('button', { name: 'Enregistrer' }))
-  // Aucune durée saisie : l'accueil ne dit pas pour autant « rien de noté ».
+  // La matière montre ce qui est fait, puis la suite.
+  expect(await screen.findByText('1 fait')).toBeTruthy()
+  await user.click(screen.getByRole('link', { name: /^Toute ma liste/ }))
+  // Aucune durée saisie : la page ne dit pas pour autant « rien de noté ».
   expect(await screen.findByText('exercice fait, sans durée notée')).toBeTruthy()
   await user.click(await screen.findByText('Fait aujourd’hui (1)'))
   expect(await screen.findByRole('button', { name: /^TD p1, exercice 2.*Réussi/ })).toBeTruthy()
-  expect(screen.queryByRole('heading', { name: 'TD p1, exercice 2' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Détails : TD p1, exercice 2' })).toBeNull()
 })
 
 it('montre sous la réponse de Claude l’exercice qu’il a mis dans la liste', async () => {

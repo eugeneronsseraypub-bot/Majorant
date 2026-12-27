@@ -9,7 +9,7 @@ import { errorState } from '../pedagogy/error-cycle'
 import { earnedBadges, longestRun, notedDays, streak, weeklyChallenge, weekRecap, type ChallengeId, type MascotMemory, type MascotPrefs } from '../pedagogy/mascot'
 import { chapterMastery, MAX_LEVEL, skillMastery } from '../pedagogy/mastery'
 import { balanceAdvice, balanceOf } from './balance'
-import { subjectChoices } from './day-list'
+import { homeCards, subjectChoices } from './day-list'
 import { effortOn, type Demand } from './drive'
 import { buildDayPlan, focusOf, type WorkItem } from './engine'
 import { habitsOf, messageEffects, reasonLabels, triedLines } from './habits'
@@ -71,7 +71,9 @@ export function buildDossier(ws: Workspace, now: Date, today: ISODate, tone?: Re
       serie: streak(ws, today),
       record: longestRun(notedDays(ws)),
     },
-    /** La liste que l'étudiant voit à l'accueil, dans cet ordre et avec ces titres. */
+    /** Ce que l'étudiant voit à l'accueil : une chose par matière, la première en haut. */
+    accueil: homeCards(ws, now).flatMap(({ items: [item] }) => (item ? [listed(item)] : [])),
+    /** Sa liste entière, dans la page « Toute ma liste », dans cet ordre et avec ces titres. */
     programme_du_jour: {
       matiere_choisie: subjectName(focusOf(ws, today)),
       /** Ce que l'étudiant verra en premier s'il choisit cette matière. */

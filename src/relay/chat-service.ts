@@ -1,10 +1,12 @@
 /** Conversation avec Claude : une question part par le relais, la réponse arrive quand Claude a fini. */
 import { createId } from '../data/id'
-import { ANSWER_PREFIX, messagesOf, relayDb, unreadAnswers, type ChatMessage, type RelayLink } from '../data/relay-db'
+import { ANSWER_PREFIX, messagesExcept, messagesOf, relayDb, unreadAnswers, type ChatMessage, type RelayLink } from '../data/relay-db'
 import { relayAnswerSchema, relayProposalSchema, type RelayQuestion } from '../domain/relay'
 import type { Exercise } from '../domain/schema'
 import { plainTitle } from './math-text'
+import { stay } from './presence'
 import { RelayError, shared, signedCall, syncRelay, updateLink } from './relay-service'
+import { JARVIS } from './threads'
 
 const MAX_TEXT = 4000
 /** Au-delà, l'étudiant peut relancer sa question. */
@@ -13,6 +15,10 @@ export const LATE_AFTER_MS = 5 * 60_000
 export const LATE_ANALYSIS_MS = 20 * 60_000
 /** Un envoi resté dans cet état a été interrompu, par exemple par la fermeture de l'application. */
 const SENDING_MS = 90_000
+/** Une réponse arrive d'ordinaire en moins de vingt-cinq secondes. */
+export const NUDGE_MS = 35_000
+/** La fiche suit la correction de quelques secondes. Au-delà, elle ne viendra plus. */
+const FILING_MS = 2 * 60_000
 
 /** Exercice transmis avec la question, limité à ce que l'étudiant a lui-même saisi. `more` : ce qui aide à le corriger. */
 export function exerciseSubject({ title, statement, solution }: Pick<Exercise, 'title' | 'statement' | 'solution'>, more: string[] = []): { title: string; content: string } {
@@ -31,6 +37,7 @@ export interface NewQuestion extends Pick<ChatMessage, 'text' | 'subject' | 'pho
 
 /** Rend l'identifiant de la question dès qu'elle est enregistrée ; l'envoi continue seul. */
 export async function sendQuestion(question: NewQuestion): Promise<string> {
+  stay()
   const id = await addQuestion(question)
   await deliver(id)
   return id
@@ -63,12 +70,7 @@ export async function deliver(id: string): Promise<void> {
       // Dix photos sur un réseau lent : tant que ça avance, l'envoi n'est pas interrompu.
       await relayDb.messages.update(id, { sentAt: new Date().toISOString() })
     }
-    const question: RelayQuestion = {
-      id, kind: message.analysis ? 'analyse' : 'question', thread: message.thread, text: message.text, photos: message.photos.length,
-      subject: [message.context, message.subject?.content].filter(Boolean).join('\n\n'),
-      ...(message.answer && { report: true }), ...(message.voice && { voice: true }),
-    }
-    await signedCall(link, 'POST', '/questions', JSON.stringify(question))
+    await signedCall(link, 'POST', '/questions', JSON.stringify(questionOf(message)))
     result = { status: 'attente' }
   } catch (cause) {
     result = { status: 'echec', error: cause instanceof RelayError ? cause.message : 'L’envoi a échoué.' }
@@ -79,6 +81,21 @@ export async function deliver(id: string): Promise<void> {
   })
 }
 
+const questionOf = (message: ChatMessage): RelayQuestion => ({
+  id: message.id, kind: message.analysis ? 'analyse' : 'question', thread: message.thread, text: message.text, photos: message.photos.length,
+  subject: [message.context, message.subject?.content].filter(Boolean).join('\n\n'),
+  ...(message.answer && { report: true }), ...(message.voice && { voice: true }),
+})
+
+/** Claude, réveillé d'avance, n'est peut-être jamais arrivé : le relais le réveille de nouveau si personne n'a pris la question. */
+export async function nudge(): Promise<void> {
+  const link = await relayDb.link.get('app')
+  if (!link) return
+  for (const message of await relayDb.messages.where('status').equals('attente').toArray()) {
+    await signedCall(link, 'POST', '/questions', JSON.stringify(questionOf(message))).catch(() => undefined)
+  }
+}
+
 export const receiveAnswers = shared(async () => {
   for (;;) {
     const link = await relayDb.link.get('app')
@@ -87,8 +104,6 @@ export const receiveAnswers = shared(async () => {
     if (!received.success) throw new RelayError('Le relais a envoyé des données que cette version ne comprend pas. Mets Majorant à jour.')
     const last = received.data.at(-1)
     if (!last) return
-    // Ce que Claude a mis dans la liste arrive avec sa réponse, pas une minute après. En cas d'échec, la réponse s'affiche quand même.
-    await syncRelay().catch(() => undefined)
     const proposals = new Map<string, ChatMessage['proposal']>()
     for (const { question } of received.data) {
       if ((await relayDb.messages.get(question))?.analysis) proposals.set(question, await fetchProposal(link, question))
@@ -100,7 +115,7 @@ export const receiveAnswers = shared(async () => {
         if (!asked) continue
         const proposal = proposals.get(question)
         // Les pages analysées sont déjà dans la bibliothèque : inutile de les garder en double.
-        await relayDb.messages.update(question, { status: 'repondu', error: '', ...(asked.analysis && { photos: [] }) })
+        await relayDb.messages.update(question, { status: 'repondu', error: '', ...(asked.analysis && { photos: [] }), ...(asked.answer && !asked.report && { filing: new Date().toISOString() }) })
         await relayDb.messages.put({
           id: ANSWER_PREFIX + question, author: 'claude', thread: asked.thread, context: '', text, subject: null, photos: [], createdAt, status: null, sentAt: null, error: '', unread: true,
           ...(proposal && { proposal, analysis: asked.analysis }),
@@ -109,6 +124,9 @@ export const receiveAnswers = shared(async () => {
       }
     })
     await updateLink(link, () => ({ answerCursor: last.seq }))
+    // La réponse est déjà à l'écran. Ce que Claude a mis dans la liste, ou la fiche, suit aussitôt.
+    await syncRelay().catch(() => undefined)
+    for (const { question, report } of received.data) if (!report) await relayDb.messages.update(question, { filing: undefined })
   }
 })
 
@@ -123,6 +141,16 @@ async function fetchProposal(link: RelayLink, question: string): Promise<ChatMes
   return knowledge.length + skills.length + exercises.length > 0 ? { knowledge, skills, exercises } : undefined
 }
 
+/** La correction est là, Claude remplit encore la fiche. */
+export const isFiling = ({ filing }: ChatMessage, now: Date): boolean => filing !== undefined && now.getTime() - Date.parse(filing) < FILING_MS
+
+/** Rythme des demandes au relais pendant une attente : serré au début, quand la réponse arrive en général. Null : la vérification de chaque minute suffit. */
+export function pollDelay(waitedMs: number): number | null {
+  if (waitedMs < 90_000) return 1200
+  if (waitedMs < LATE_AFTER_MS) return 3000
+  return waitedMs < 30 * 60_000 ? 10_000 : null
+}
+
 export const isWaiting = (message: ChatMessage): boolean => message.status === 'attente' || message.status === 'envoi'
 
 /** Question à relancer : échec, envoi interrompu ou attente anormalement longue. */
@@ -132,6 +160,7 @@ export function needsRetry({ status, sentAt, analysis }: ChatMessage, now: Date)
 }
 
 export const markChatRead = (thread: string) => unreadAnswers().and((m) => m.thread === thread).modify({ unread: false })
+export const markWorkRead = () => unreadAnswers().and((m) => m.thread !== JARVIS).modify({ unread: false })
 
 /** Le contenu relevé a été ajouté au chapitre. */
 export const markProposalAdded = (messageId: string) => relayDb.messages.update(messageId, { added: true })
@@ -146,4 +175,10 @@ export const clearChat = (thread?: string) =>
     }
     await messagesOf(thread).delete()
     await relayDb.threads.delete(thread)
+  })
+/** Efface toutes les discussions de travail. Celle de Jarvis reste. */
+export const clearWork = () =>
+  relayDb.transaction('rw', relayDb.messages, relayDb.threads, async () => {
+    await messagesExcept(JARVIS).delete()
+    await relayDb.threads.where('id').notEqual(JARVIS).delete()
   })

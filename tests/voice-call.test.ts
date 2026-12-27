@@ -1,7 +1,7 @@
 /** Dictée et conversation à voix haute : son, silences, voix, limite gratuite, écoute du relais. Le micro lui-même ne se teste que sur un appareil. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ask, endConversation, nextQuestion } from '../relais/src/chat'
-import type { Env } from '../relais/src/common'
+import { ask, endConversation, nextQuestion, prepare } from '../relais/src/chat'
+import type { Content, Env } from '../relais/src/common'
 import worker from '../relais/src/index'
 import { chooseVoice, say, sentences } from '../src/audio/speech'
 import { createTurn, QUIET_MS, type TurnState } from '../src/audio/turn'
@@ -9,7 +9,7 @@ import { PIECE_SECONDS, resample, SAMPLE_RATE, splitSpeech, toBase64, toWav } fr
 import { MAX_AUDIO_LENGTH } from '../src/domain/relay'
 import { transcribe } from '../src/relay/dictation-service'
 import { connectRelay, disconnectRelay } from '../src/relay/relay-service'
-import { CODE, fakeEnv, RELAY, ROUTINE, SITE } from './fake-relay'
+import { claude, CODE, fakeEnv, RELAY, ROUTINE, signIn, SITE } from './fake-relay'
 
 const tone = (seconds: number, level = 0.3) => Float32Array.from({ length: seconds * SAMPLE_RATE }, (_, i) => level * Math.sin(i / 5))
 const join = (...parts: Float32Array[]) => Float32Array.from(parts.flatMap((p) => [...p]))
@@ -166,36 +166,94 @@ describe('dictée par le relais', () => {
 })
 
 describe('écoute pendant une conversation', () => {
+  const textOf = async (content: Promise<Content>) => {
+    const found = await content
+    return typeof found === 'string' ? found : (found.text ?? '')
+  }
+  const clock = () => vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
   const spoken = (id: string) => ask({ id: `00000000-0000-4000-8000-00000000000${id}`, thread: 'jarvis', subject: '', text: `phrase ${id}`, photos: 0, voice: true }, 'a1', env)
   beforeEach(async () => {
     await env.DB.prepare("INSERT INTO appareils (id, nom, cle, curseur, cree_le) VALUES ('a1', 'iPhone', '{}', 0, '2027')").bind().run()
   })
   it('sert les phrases suivantes sans réveiller Claude, puis s’arrête quand la fenêtre se ferme', async () => {
-    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    clock()
     await spoken('1')
     expect(wakes).toBe(1)
-    expect(await nextQuestion({ attendre: false }, env)).toContain('"voix":true')
-    const waiting = nextQuestion({ attendre: true }, env)
+    expect(await textOf(nextQuestion({ attendre: false }, env))).toContain('"voix":true')
+    const waiting = textOf(nextQuestion({ attendre: true }, env))
     await vi.advanceTimersByTimeAsync(4000)
     await spoken('2')
     await vi.advanceTimersByTimeAsync(2000)
     expect(await waiting).toContain('phrase 2')
     expect(wakes).toBe(1)
 
-    const last = nextQuestion({ attendre: true }, env)
+    const last = textOf(nextQuestion({ attendre: true }, env))
     await vi.advanceTimersByTimeAsync(3000)
     await endConversation(env)
     await vi.advanceTimersByTimeAsync(2000)
-    expect(await last).toContain('conversation est terminée')
+    expect(await last).toContain('L’étudiant est parti')
     // Plus personne n'écoute : la phrase suivante réveille Claude.
     await spoken('3')
     expect(wakes).toBe(2)
   })
+  it('réveille Claude dès les premières lettres : il attend la question, une seule session vient', async () => {
+    clock()
+    await Promise.all([prepare(env), prepare(env)])
+    expect(wakes).toBe(1)
+    await vi.advanceTimersByTimeAsync(5000)
+    const waiting = textOf(nextQuestion({ attendre: false }, env))
+    await vi.advanceTimersByTimeAsync(8000)
+    await prepare(env)
+    await spoken('1')
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(await waiting).toContain('phrase 1')
+    // Il rédige : commencer la question suivante n'ouvre pas une seconde session.
+    await prepare(env)
+    expect(wakes).toBe(1)
+  })
+  it('ne perd pas une question envoyée avant l’arrivée de Claude, et réveille si personne ne vient', async () => {
+    clock()
+    await prepare(env)
+    await vi.advanceTimersByTimeAsync(2000)
+    await spoken('1')
+    expect(wakes).toBe(1)
+    expect(await textOf(nextQuestion({ attendre: false }, env))).toContain('phrase 1')
+    await endConversation(env)
+    await prepare(env)
+    await vi.advanceTimersByTimeAsync(16_000)
+    await spoken('2')
+    expect(wakes).toBeGreaterThan(1)
+  })
+  it('laisse repartir Claude si l’étudiant quitte la page sans rien envoyer', async () => {
+    clock()
+    await prepare(env)
+    await vi.advanceTimersByTimeAsync(3000)
+    await endConversation(env)
+    expect(await textOf(nextQuestion({ attendre: false }, env))).toContain('Aucune question')
+  })
+  it('reste sous la limite gratuite de 50 requêtes par appel, même en écoutant jusqu’au bout', async () => {
+    clock()
+    let queries = 0
+    const counted: Env = { ...env, DB: { ...env.DB, prepare: (sql) => { queries++; return env.DB.prepare(sql) } } }
+    const { access_token } = await signIn(env)
+    await env.DB.prepare("INSERT INTO photos (question, numero, appareil, contenu, cree_le) VALUES ('00000000-0000-4000-8000-000000000001', 1, 'a1', '/9j/', '2027')").bind().run()
+    await prepare(env)
+    // Le pire : attendre jusqu'au bout, puis joindre la photo et le dossier. Connexion comprise.
+    const waiting = claude(counted, access_token).call('prochaine_question')
+    // Le jeton se vérifie en temps réel : laisser l'écoute commencer avant d'avancer l'horloge.
+    while (queries < 5) await new Promise((resolve) => setImmediate(resolve))
+    await vi.advanceTimersByTimeAsync(24_500)
+    await ask({ id: '00000000-0000-4000-8000-000000000001', thread: 'jarvis', subject: '', text: 'phrase 1', photos: 1 }, 'a1', env)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(await waiting).toMatchObject({ text: expect.stringContaining('dossier_lu') as string, images: ['/9j/'] })
+    expect(queries).toBeGreaterThan(30)
+    expect(queries).toBeLessThanOrEqual(45)
+  })
   it('rend la main au bout de 25 secondes, et oublie une écoute perdue', async () => {
-    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
-    const waiting = nextQuestion({ attendre: true }, env)
+    clock()
+    const waiting = textOf(nextQuestion({ attendre: true }, env))
     await vi.advanceTimersByTimeAsync(27_000)
-    expect(await waiting).toContain('Personne n’a encore parlé')
+    expect(await waiting).toContain('Rien encore')
     await spoken('1')
     expect(wakes).toBe(1)
     // Session disparue sans prévenir : son écoute expire seule.

@@ -43,10 +43,10 @@ it('récite les points dus l’un après l’autre, puis s’arrête', async () 
   await db.knowledge.bulkAdd([knowledge({ id: 'n1', title: 'Suite bornée', content: 'Majorée et minorée.' }), knowledge({ id: 'n2', title: 'Suite monotone' })])
   open('/')
   expect(await screen.findByRole('heading', { level: 2, name: /^Réciter\s: 2 points de cours$/ })).toBeTruthy()
-  // La méthode de travail accompagne toujours la tâche.
-  expect(screen.getByText(/Cours fermé, écris chaque point de mémoire/)).toBeTruthy()
   await userEvent.click(screen.getByRole('button', { name: 'Commencer à réciter' }))
   expect(await screen.findByText('1 sur 2')).toBeTruthy()
+  // La méthode de travail accompagne toujours la tâche.
+  expect(screen.getByText(/Cours fermé, écris chaque point de mémoire/)).toBeTruthy()
   expect(screen.queryByText('Majorée et minorée.')).toBeNull()
   await userEvent.click(screen.getByRole('button', { name: 'Comparer' }))
   expect(screen.getByText('Majorée et minorée.')).toBeTruthy()
@@ -69,12 +69,13 @@ it('montre l’avancement de chaque chapitre et ce qui empêche de le couvrir', 
   expect(screen.getByText('1 compétence sans exercice adapté')).toBeTruthy()
 })
 
-it('ouvre une discussion propre à une tâche, sans la mélanger à la générale', async () => {
+it('retrouve la même conversation de travail partout, chaque sujet gardant son fil', async () => {
   await db.tasks.add(task({ id: 't', title: 'DM 4', subjectId: 's' }))
   await connect()
   open('/')
   await userEvent.click(await screen.findByRole('link', { name: 'Demander à Claude : DM 4' }))
-  expect(await screen.findByRole('heading', { level: 1, name: 'DM 4' })).toBeTruthy()
+  expect(await screen.findByRole('heading', { level: 1, name: 'Travail' })).toBeTruthy()
+  expect(screen.getByText('À propos de :').textContent).toBe('À propos de : DM 4')
   await userEvent.type(screen.getByLabelText('Ta question'), 'Par où commencer ?')
   await userEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
   await waitFor(() => expect(sent).toMatchObject([{ thread: 'tache:t', text: 'Par où commencer ?', subject: expect.stringContaining('Tâche : DM 4') as string }]))
@@ -83,11 +84,33 @@ it('ouvre une discussion propre à une tâche, sans la mélanger à la général
 
   cleanup()
   open('/assistant')
-  expect(await screen.findByRole('heading', { level: 1, name: 'Demander à Claude' })).toBeTruthy()
-  expect(screen.queryByText('Par où commencer ?')).toBeNull()
-  await userEvent.click(await screen.findByText('Discussions par tâche (1)'))
-  await userEvent.click(screen.getByRole('link', { name: /DM 4/ }))
+  // Ouvert depuis l'onglet : la conversation est là, et la suite part sur le même sujet.
   expect(await screen.findByText('Par où commencer ?')).toBeTruthy()
+  expect(screen.getByText('À propos de :').textContent).toBe('À propos de : DM 4')
+  await userEvent.click(screen.getByRole('button', { name: 'Changer de sujet : question libre' }))
+  await userEvent.type(screen.getByLabelText('Ta question'), 'Et une question à part')
+  await userEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
+  await waitFor(() => expect(sent.at(-1)).toMatchObject({ thread: '', text: 'Et une question à part' }))
+  expect(await screen.findByText('Question libre')).toBeTruthy()
+  expect(screen.getByText('Par où commencer ?')).toBeTruthy()
+
+  // Un sujet seul, puis tout de nouveau.
+  await userEvent.click(screen.getByText('Retrouver un sujet (1)'))
+  await userEvent.click(screen.getByRole('link', { name: /^DM 4.+/ }))
+  expect(await screen.findByText('Tout voir')).toBeTruthy()
+  expect(screen.getByText('Par où commencer ?')).toBeTruthy()
+  expect(screen.queryByText('Et une question à part')).toBeNull()
+  await userEvent.click(screen.getByText('Tout voir'))
+  expect(await screen.findByText('Et une question à part')).toBeTruthy()
+
+  // Le chapitre ouvre la même conversation, et « Retour » y ramène.
+  cleanup()
+  open('/chapitre/c')
+  await userEvent.click(await screen.findByRole('link', { name: 'Demander à Claude : Suites' }))
+  expect(await screen.findByText('Par où commencer ?')).toBeTruthy()
+  expect(screen.getByText('À propos de :').textContent).toBe('À propos de : Suites')
+  await userEvent.click(screen.getByRole('link', { name: 'Retour' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Suites' })).toBeTruthy()
 })
 
 it('fait relire le contenu relevé, puis n’ajoute que ce qui est gardé', async () => {

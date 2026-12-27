@@ -61,7 +61,9 @@ export function QuestionCard({ onDemand = false }: { onDemand?: boolean }) {
   const stop = learn === false || onDemand ? null : stopToExplain(ws, today)
   const question = stop || quiet ? null : nextQuestion(ws, today, onDemand ? NO_LIMIT : more)
   const [reply, setReply] = useState<string | null>(null)
-  if (!open) return question && <Button className="mb-3 w-full" onClick={() => setOpen(true)}>Pose-moi une question</Button>
+  // Tant que sa question du jour attend en haut de l'écran, inutile d'en demander une autre.
+  const waiting = nextQuestion(ws, today) !== null || (learn !== false && stopToExplain(ws, today) !== null)
+  if (!open) return question && !waiting && <Button className="mb-3 w-full" onClick={() => setOpen(true)}>Pose-moi une question</Button>
   const answer = (asked: Question, text: string) => {
     void tellJarvis((about) => answered(about, asked.id, text, today, asked.own ? asked.text : undefined))
     setReply(text ? replyTo(asked, text) : null)

@@ -1,10 +1,12 @@
 /** Envoyer sa réponse à un exercice : Claude la corrige et remplit la fiche. */
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { autonomyLabels, exerciseStageLabels } from '../domain/labels'
 import { autonomyLevels, type Attempt, type Exercise } from '../domain/schema'
 import { exerciseSubject, sendQuestion } from '../relay/chat-service'
+import { announce, attend } from '../relay/presence'
 import { describeThread, exerciseThread, threadPath } from '../relay/threads'
+import { entryFrom } from './chat-link'
 import { NumberField, TextArea } from './components/fields'
 import { MathText } from './components/MathText'
 import { Figures } from './components/page-image'
@@ -29,12 +31,14 @@ export function AnswerSheet({ exercise, minutes = null, retry = false, onSent, o
 }) {
   const { ws, today, chapter } = useWorkspace()
   const navigate = useNavigate()
+  const { pathname, search } = useLocation()
   const saved = drafts.get(exercise.id)
   const [text, setText] = useState(saved?.text ?? '')
   const pictures = usePhotos(saved?.photos)
   const [autonomy, setAutonomy] = useState<Attempt['autonomy'] | null>(retry ? 'indice' : null)
   const [duration, setDuration] = useState(minutes)
   const dictation = useDictation((said) => setText((current) => joinText(current, said)))
+  useEffect(() => attend(), [])
 
   const close = () => {
     drafts.set(exercise.id, { text, photos: pictures.photos })
@@ -53,7 +57,7 @@ export function AnswerSheet({ exercise, minutes = null, retry = false, onSent, o
     drafts.delete(exercise.id)
     const path = threadPath(id)
     if (onSent) onSent(path)
-    else navigate(path)
+    else navigate(path, { state: entryFrom(pathname + search) })
   }
   return (
     <FormSheet title="Ma réponse" onClose={onClose} onSubmit={send} submitLabel="Envoyer" closeLabel="Fermer" onDismiss={close}>
@@ -65,11 +69,11 @@ export function AnswerSheet({ exercise, minutes = null, retry = false, onSent, o
       <DictationBar dictation={dictation} />
       {(dictation.state === 'repos' || dictation.state === 'echec') && (
         <div className="flex gap-2">
-          {!pictures.full && <PhotoButton busy={pictures.busy} onFiles={(files) => void pictures.add(files)} label="Ma copie" />}
+          {!pictures.full && <PhotoButton busy={pictures.busy} onFiles={(files) => { announce(); void pictures.add(files) }} label="Ma copie" />}
           <MicButton dictation={dictation} label="Dicter" />
         </div>
       )}
-      <TextArea label="Ta réponse, ou ce qui t’a bloqué" rows={4} value={text} onChange={setText} />
+      <TextArea label="Ta réponse, ou ce qui t’a bloqué" rows={4} value={text} onChange={(value) => { announce(); setText(value) }} />
       <Choice label="Tu l’as fait comment ?" values={[...autonomyLevels].reverse()} labels={autonomyLabels} value={autonomy} onChange={setAutonomy} />
       <NumberField label="Durée réelle (min), si tu la connais" value={duration} onChange={setDuration} />
       <p className="text-sm text-muted">Claude corrige ce qu’il voit et remplit la fiche : résultat, ce qui n’a pas marché, ce qu’il fallait faire. Tu pourras la corriger. Ta copie passe par ton relais, puis par Claude : n’y montre pas ton nom.</p>

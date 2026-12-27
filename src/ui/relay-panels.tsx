@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useRelayLink, useUnreadThreads } from '../data/relay-db'
-import { receiveAnswers } from '../relay/chat-service'
+import { useAwaited, useRelayLink, useUnreadThreads } from '../data/relay-db'
+import { NUDGE_MS, nudge, pollDelay, receiveAnswers } from '../relay/chat-service'
 import { disconnectDevice } from '../relay/reminder-service'
 import { connectRelay, markRelaySeen, RelayError, syncRelay } from '../relay/relay-service'
-import { threadPath } from '../relay/threads'
+import { sideOf, sidePath, threadPath, type ChatSide } from '../relay/threads'
 import { TextField } from './components/fields'
 import { Button, Card, ConfirmButton, Notice } from './components/primitives'
 
@@ -29,6 +29,34 @@ export function useRelaySync() {
       window.removeEventListener('online', sync)
     }
   }, [connected])
+
+  // Une question attend : la réponse est relevée aussitôt prête, quel que soit l'écran.
+  const awaited = useAwaited()
+  const since = awaited?.since
+  const filing = awaited?.filing ?? false
+  useEffect(() => {
+    if (!connected || !since) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let stopped = false
+    let nudged = Date.now() - Date.parse(since) > NUDGE_MS
+    const next = () => {
+      const delay = stopped ? null : pollDelay(Date.now() - Date.parse(since))
+      if (delay !== null) timer = setTimeout(() => void poll(), delay)
+    }
+    const poll = async () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) await Promise.allSettled([receiveAnswers(), ...(filing ? [syncRelay()] : [])])
+      if (!nudged && !stopped && Date.now() - Date.parse(since) > NUDGE_MS) {
+        nudged = true
+        void nudge()
+      }
+      next()
+    }
+    next()
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }, [connected, since, filing])
 }
 
 /** Ce que Claude vient d'ajouter, jusqu'à ce que l'étudiant l'ait vu. */
@@ -36,12 +64,14 @@ export function RelayNotice() {
   const unseen = useRelayLink()?.unseen ?? []
   const answered = useUnreadThreads()
   if (unseen.length === 0 && answered.length === 0) return null
+  // Un avis par conversation, pas un par sujet : tout le travail se lit au même endroit.
+  const sides = (['jarvis', 'travail'] as ChatSide[]).map((side) => ({ side, replies: answered.filter((a) => sideOf(a.thread) === side) })).filter((s) => s.replies.length > 0)
   return (
     <div className="space-y-3">
-      {answered.map(({ thread, title }) => (
-        <Notice key={thread}>
-          <Link to={threadPath(thread)} className="flex min-h-6 items-center justify-between gap-3 font-semibold">
-            <span className="min-w-0 break-words">{title ? `Claude a répondu : ${title}` : 'Claude a répondu à ta question.'}</span><span className="shrink-0 px-2 text-accent">Lire</span>
+      {sides.map(({ side, replies: [reply, ...others] }) => (
+        <Notice key={side}>
+          <Link to={others.length > 0 ? sidePath(side) : threadPath(reply!.thread)} className="flex min-h-6 items-center justify-between gap-3 font-semibold">
+            <span className="min-w-0 break-words">{side === 'jarvis' ? 'Jarvis t’a répondu.' : others.length > 0 ? `Claude a répondu à ${others.length + 1} questions.` : reply!.title ? `Claude a répondu : ${reply!.title}` : 'Claude a répondu à ta question.'}</span><span className="shrink-0 px-2 text-accent">Lire</span>
           </Link>
         </Notice>
       ))}

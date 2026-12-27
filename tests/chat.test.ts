@@ -1,9 +1,11 @@
 /** Chat et connexion du connecteur : de la question de l'étudiant à la réponse de Claude, avec le vrai code du relais. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Env } from '../relais/src/common'
+import { saveDossier } from '../relais/src/dossier'
 import worker from '../relais/src/index'
 import { relayDb } from '../src/data/relay-db'
-import { clearChat, deliver, exerciseSubject, LATE_AFTER_MS, needsRetry, receiveAnswers, sendQuestion } from '../src/relay/chat-service'
+import { clearChat, deliver, exerciseSubject, LATE_AFTER_MS, needsRetry, nudge, receiveAnswers, sendQuestion } from '../src/relay/chat-service'
+import { announce, attend } from '../src/relay/presence'
 import { connectRelay, disconnectRelay } from '../src/relay/relay-service'
 import { authorizationCode, authorizeParams, CALLBACK, claude, CODE, fakeEnv, post, RELAY, ROUTINE, signIn, SITE, tokenRequest, VERIFIER, type Tokens } from './fake-relay'
 
@@ -51,8 +53,11 @@ describe('chat', () => {
     await question({ photos: [PHOTO, PHOTO], subject: exerciseSubject({ title: 'TD 8, ex. 3', statement: 'Étudier uₙ.', solution: '' }) })
     expect((await messages())[0]).toMatchObject({ status: 'attente', error: '' })
     const c = await agent()
-    const asked = await next(c)
-    expect(asked).toMatchObject({ question: 'Pourquoi cette suite converge ?', photos_a_lire: 2, sujet: 'Exercice : TD 8, ex. 3\n\nÉnoncé :\nÉtudier uₙ.' })
+    // Les photos arrivent avec la question : Claude n'a pas à les demander une par une.
+    const taken = await c.call('prochaine_question')
+    expect(taken.images).toEqual([PHOTO, PHOTO])
+    const asked = JSON.parse(taken.text) as { id: string }
+    expect(asked).toMatchObject({ question: 'Pourquoi cette suite converge ?', photos_jointes: 2, sujet: 'Exercice : TD 8, ex. 3\n\nÉnoncé :\nÉtudier uₙ.' })
     expect((await c.call('lire_photo', { id: asked.id, numero: 2 })).image).toBe(PHOTO)
     await c.call('repondre', { id: asked.id, texte: 'Elle est croissante et majorée.' })
     expect(await count('photos')).toBe(0)
@@ -118,11 +123,47 @@ describe('chat', () => {
     await question()
     expect((await messages()).at(-1)!.error).toContain('pas encore activé')
   })
-  it('plafonne les réveils sur 24 heures', async () => {
+  it('ne limite pas le nombre de questions', async () => {
     await connect()
-    for (let i = 0; i < 26; i++) await question()
-    expect(wakes).toHaveLength(25)
-    expect((await messages()).filter((m) => m.status === 'echec')).toMatchObject([{ error: expect.stringContaining('Limite de 25') as string }])
+    for (let i = 0; i < 40; i++) await question()
+    expect(wakes).toHaveLength(40)
+    expect((await messages()).every((m) => m.status === 'attente')).toBe(true)
+  })
+  it('relance Claude sans renvoyer les photos quand il n’est jamais arrivé, et seulement dans ce cas', async () => {
+    await connect()
+    await question({ photos: [PHOTO] })
+    await nudge()
+    expect([wakes.length, await count('questions'), await count('photos')]).toEqual([2, 1, 1])
+    await next(await agent())
+    await nudge()
+    expect(wakes).toHaveLength(2)
+  })
+  it('prévient Claude dès les premières lettres, une seule fois, sans rien transmettre de ce qui est écrit', async () => {
+    await connect()
+    announce()
+    announce()
+    await vi.waitFor(() => expect(wakes).toHaveLength(1))
+    expect(wakes[0]!.body).toBe('{}')
+    await question()
+    // Il arrive : la question ne le réveille pas une seconde fois.
+    expect(wakes).toHaveLength(1)
+    // Passer d'un sujet à l'autre referme la saisie puis la rouvre : ce n'est pas partir.
+    const listening = () => env.DB.prepare('SELECT finie_le, annonce_le FROM ecoute').first()
+    attend()()
+    const close = attend()
+    await new Promise((resolve) => setTimeout(resolve, 1700))
+    expect(await listening()).toMatchObject({ finie_le: null, annonce_le: expect.any(String) as string })
+    close()
+    await vi.waitFor(async () => expect(await listening()).toMatchObject({ finie_le: expect.any(String) as string, annonce_le: null }), { timeout: 3000 })
+  }, 8000)
+  it('joint le dossier à la première question posée à Jarvis, pas aux discussions de travail', async () => {
+    await connect()
+    await saveDossier(JSON.stringify({ accueil: [{ quoi: 'TD 4' }] }), (await relayDb.link.get('app'))!.deviceId, env)
+    const c = await agent()
+    await question()
+    expect(await next(c)).not.toHaveProperty('dossier_lu')
+    await question({ thread: { id: 'jarvis', title: 'Jarvis', context: '' } })
+    expect(JSON.stringify((await next(c) as unknown as { dossier_lu: object }).dossier_lu)).toContain('TD 4')
   })
   it('accepte dix photos, pas onze', async () => {
     await connect()

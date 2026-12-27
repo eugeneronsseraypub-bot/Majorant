@@ -8,8 +8,8 @@ import type { Recommendation } from '../pedagogy/choice'
 import { isPicked } from '../pedagogy/picked'
 import { chapterProgress } from '../pedagogy/progress'
 import { skillSession } from '../pedagogy/session'
-import { buildDayPlan, focusOf, type DayPlan, type WorkItem } from './engine'
-import { openChapters } from './pathway'
+import { buildDayPlan, firstIn, focusOf, type DayPlan, type WorkItem } from './engine'
+import { isUnplaced, openChapters, pathwayOf } from './pathway'
 
 /** Prochain exercice d'un chapitre : celui de la liste du jour s'il y en a un, sinon la suite du chapitre. */
 export function chapterNext(ws: Workspace, chapterId: string, now: Date): { next: Recommendation | null; listed: boolean } {
@@ -37,6 +37,49 @@ export function subjectChoices(ws: Workspace, plan: Pick<DayPlan, 'today' | 'lat
     ...ws.chapters.filter((c) => open.has(c.id) && taught.has(c.id)).map((c) => c.subjectId),
   ])
   return ws.subjects.filter((s) => useful.has(s.id))
+}
+
+export interface HomeCard {
+  subject: Subject | null
+  /** À faire dans cette matière, dans l'ordre de la liste. Vide : rien pour l'instant. */
+  items: WorkItem[]
+  /** L'étudiant n'a pas dit où il en est dans cette matière. */
+  unplaced: boolean
+  /** Exercices essayés aujourd'hui dans cette matière. */
+  done: number
+}
+
+/** Sans aucun cours enregistré, l'accueil montre au plus autant de matières. */
+const MAX_CARDS = 3
+
+/**
+ * L'accueil : une seule chose à faire par matière travaillée dans Majorant, tirée de la liste du jour et dans
+ * son ordre. Le reste attend dans « Toute ma liste ». Une autre matière n'apparaît que si quelque chose y est dû.
+ */
+export function homeCards(ws: Workspace, now: Date): HomeCard[] {
+  const today = toISODate(now)
+  const plan = buildDayPlan(ws, now)
+  const queue = [...plan.today, ...plan.later]
+  const taught = new Set(ws.skills.map((s) => s.chapterId))
+  const studied = new Set(ws.chapters.filter((c) => taught.has(c.id)).map((c) => c.subjectId))
+  const subjects = new Map<string | null, Subject | null>(ws.subjects.map((s) => [s.id, s]))
+  const keys = new Set<string | null>([...studied, ...queue.filter((i) => studied.size === 0 || i.mandatory).map((i) => i.subjectId)])
+  const tried = ws.attempts.filter((a) => a.date === today && a.targetType === 'exercice')
+  const owner = new Map(ws.chapters.map((c) => [c.id, c.subjectId]))
+  const rank = (card: HomeCard) => (card.items[0] ? (queue.includes(card.items[0]) ? queue.indexOf(card.items[0]) : queue.length) : Infinity)
+
+  const cards = [...keys].map((key): HomeCard => {
+    const subject = (key && subjects.get(key)) || null
+    const listed = queue.filter((i) => i.subjectId === key)
+    const next = listed.length === 0 && subject ? firstIn(ws, now, subject.id) : null
+    return {
+      subject, items: next ? [next] : listed,
+      unplaced: subject !== null && isUnplaced(pathwayOf(ws, subject, today), ws),
+      done: tried.filter((a) => owner.get(a.chapterId) === key).length,
+    }
+  })
+  const sorted = cards.sort((a, b) => rank(a) - rank(b) || ws.subjects.indexOf(a.subject!) - ws.subjects.indexOf(b.subject!))
+  return studied.size === 0 ? sorted.slice(0, MAX_CARDS) : sorted
 }
 
 export interface DoneToday {

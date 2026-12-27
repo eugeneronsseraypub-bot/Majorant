@@ -1,5 +1,5 @@
 /** Focus : une mission, un minuteur, rien d'autre. Le temps se compte même si l'iPhone suspend l'application. */
-import { ChevronDown, MessageCircle, Pause, Play } from 'lucide-react'
+import { ChevronDown, Pause, Play } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { setTaskDone } from '../../data/commands'
@@ -8,7 +8,6 @@ import { useMascotPrefs } from '../../data/jarvis-store'
 import { launchesThisWeek, recordLaunch } from '../../data/launch-store'
 import { noteSignal } from '../../data/signals'
 import { useVoiceState } from '../../data/voice-store'
-import { useRelayLink } from '../../data/relay-db'
 import { bindPunctuation, formatMinutes, isLate } from '../../domain/dates'
 import { moodOf } from '../../planning/cheer'
 import { effortOn } from '../../planning/drive'
@@ -16,7 +15,8 @@ import { buildDayPlan } from '../../planning/engine'
 import { beforeStop } from '../../planning/habits'
 import { LAUNCH_MS, launchLine } from '../../planning/launch'
 import { quitWord } from '../../planning/word'
-import { exerciseThread, threadPath } from '../../relay/threads'
+import { exerciseThread } from '../../relay/threads'
+import { AskClaude } from '../chat-link'
 import { Mascot } from '../components/Mascot'
 import { bigButton, Button, ButtonLink, ConfirmButton, Meta, Notice } from '../components/primitives'
 import { Ring } from '../components/progress-charts'
@@ -193,7 +193,6 @@ function Launch({ timer, onLeave }: { timer: FocusTimer; onLeave: (to: string) =
 
 function Running({ timer, onDone, onLeave }: { timer: FocusTimer; onDone: (done: { title: string; minutes: number | null }) => void; onLeave: (to: string) => void }) {
   const { ws, today } = useWorkspace()
-  const connected = Boolean(useRelayLink())
   const prefs = useMascotPrefs()
   const running = timer.startedAt !== null
   const now = Math.max(useClock(running), timer.startedAt ?? 0)
@@ -250,11 +249,7 @@ function Running({ timer, onDone, onLeave }: { timer: FocusTimer; onDone: (done:
           <ChevronDown size={26} aria-hidden />
         </Link>
         {compact && <h1 className="line-clamp-3 min-w-0 flex-1 text-center text-[16px] leading-tight font-semibold text-balance break-words">{bindPunctuation(timer.title)}</h1>}
-        {connected && (
-          <Link to={threadPath(exercise ? exerciseThread(exercise, ws.chapters.some((c) => c.id === exercise.chapterId && c.status === 'connu')) : `tache:${id}`)} aria-label="Je bloque : demander à Claude" className="-mr-2 grid size-11 place-items-center">
-            <MessageCircle size={22} aria-hidden />
-          </Link>
-        )}
+        <AskClaude icon thread={exercise ? exerciseThread(exercise, ws.chapters.some((c) => c.id === exercise.chapterId && c.status === 'connu')) : `tache:${id}`} about={timer.title} className="-mr-2" />
       </div>
 
       {compact ? (

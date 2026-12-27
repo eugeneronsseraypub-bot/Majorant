@@ -5,6 +5,8 @@
 import { useMemo, useState } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useRelayLink } from '../../data/relay-db'
+import { chapterThread } from '../../relay/threads'
+import { AskClaude } from '../chat-link'
 import type { PendingPdf } from '../../documents/document-service'
 import { formatDueDate } from '../../domain/dates'
 import { chapterStatusLabels, contentOrigin, exerciseStageLabels, knowledgeGroupLabels, skillLevelLabels } from '../../domain/labels'
@@ -66,6 +68,7 @@ export function ChapterScreen() {
     >
       <div className="mb-5">
         <Segmented label="Rubriques du chapitre" value={view} options={[...views]} onChange={show} />
+        <AskClaude thread={chapterThread(id)} about={current.title} className="mt-2.5" />
       </div>
       {view === 'bilan' && <Overview chapter={current} progress={progress} onOpen={setPanel} onShow={show} />}
       {view === 'cours' && <CourseView chapter={current} progress={progress} onOpen={setPanel} />}

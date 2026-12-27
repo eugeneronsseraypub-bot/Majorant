@@ -1,77 +1,63 @@
-/** Accueil : une seule réponse à « que dois-je faire maintenant ? », puis le repos quand la journée est finie. */
-import { ChevronRight, Play, Rocket, Settings, Target } from 'lucide-react'
+/** Accueil : une chose à faire par matière, et rien d’autre. Le reste est dans « Toute ma liste ». */
+import { Check, ChevronRight, Play, Rocket, Settings } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { daysWithoutBackup } from '../../backup/reminder'
-import { addPcsiSubjects, chooseSubject } from '../../data/commands'
+import { addPcsiSubjects } from '../../data/commands'
 import { loadDemo } from '../../data/demo'
 import { useFocus } from '../../data/focus-store'
 import { launchedOn, useLaunches } from '../../data/launch-store'
 import { noteSignal } from '../../data/signals'
 import { useVoiceState } from '../../data/voice-store'
 import { useRelayLink } from '../../data/relay-db'
-import { bindPunctuation, daysBetween, formatLongDate, formatMinutes, isLate, minutesOfDay } from '../../domain/dates'
+import { bindPunctuation, formatLongDate, formatMinutes, isLate, minutesOfDay } from '../../domain/dates'
 import { slotKindLabels } from '../../domain/labels'
 import type { Slot } from '../../domain/schema'
 import { aboutOf, classesOn } from '../../pedagogy/acquaintance'
-import { masteryHistory } from '../../pedagogy/history'
-import { doneToday, subjectChoices } from '../../planning/day-list'
+import { homeCards, type HomeCard } from '../../planning/day-list'
 import { tomorrowOf } from '../../planning/day-review'
 import { effortOn, type Effort } from '../../planning/drive'
-import { buildDayPlan, focusOf, type DayPlan, type WorkItem } from '../../planning/engine'
-import { isUnplaced, pathwayOf } from '../../planning/pathway'
+import { buildDayPlan, type DayPlan, type WorkItem } from '../../planning/engine'
 import { currentAndNext } from '../../planning/timetable'
 import { dailyWord, type DailyWord } from '../../planning/welcome'
+import { CheckCircle } from '../components/items'
 import { Mascot } from '../components/Mascot'
-import { AddButton, bigButton, Button, ButtonLink, Empty, FoldedSection, Gauge, Meta, Notice, Page, Section } from '../components/primitives'
-import { Sparkline } from '../components/progress-charts'
+import { AddButton, bigButton, Button, ButtonLink, Dot, Empty, Notice, Page } from '../components/primitives'
 import { Scene } from '../components/Scene'
 import { Speech } from '../components/Speech'
-import { DoneSection, SubjectChips } from '../day-list'
 import { useMascot } from '../jarvis'
-import { DailyPoint, QuestionCard } from '../jarvis-word'
-import { ChatLink, startLabel, useMission, WorkList } from '../mission'
+import { QuestionCard } from '../jarvis-word'
+import { startLabel, useMission } from '../mission'
+import { threadOf } from '../../relay/threads'
+import { AskClaude } from '../chat-link'
 import { RelayNotice } from '../relay-panels'
-import { ReminderInvite } from '../reminder-panel'
 import { useWorkspace } from '../workspace'
-
-const SHOWN_NEXT = 3
 
 export function TodayScreen() {
   const { ws, now, today } = useWorkspace()
   const connected = Boolean(useRelayLink())
-  const running = useFocus()
+  const timer = useFocus()
   const mission = useMission()
   const jarvis = useMascot('accueil')
   const unsavedDays = daysWithoutBackup(ws, today)
-  /** « Autre chose » : la suite du programme, sans rien changer au programme lui-même. */
-  const [skipped, setSkipped] = useState<string[]>([])
   const [awake, setAwake] = useState(false)
 
   const plan = useMemo(() => buildDayPlan(ws, now), [ws, now])
+  const cards = useMemo(() => homeCards(ws, now), [ws, now])
   const isEmpty = ws.subjects.length === 0 && ws.tasks.length === 0 && ws.deadlines.length === 0
-  /** Matières dont les chapitres sont prêts, mais dont Jarvis ignore le point de départ. */
-  const unplaced = useMemo(() => ws.subjects.filter((s) => isUnplaced(pathwayOf(ws, s, today), ws)), [ws, today])
-  const queue = [...plan.today, ...plan.later]
-  const waiting = queue.filter((i) => !skipped.includes(i.key))
-  const first = waiting[0] ?? queue[0]
-  const next = plan.today.filter((i) => i !== first)
-  /** Un exercice choisi, par l'étudiant ou par Jarvis, n'est jamais caché dans la partie repliée. */
-  const shown = next.filter((i, rank) => rank < SHOWN_NEXT || i.picked)
-  const hidden = next.filter((i) => !shown.includes(i))
-  const later = plan.later.filter((i) => i !== first)
-  const choices = useMemo(() => subjectChoices(ws, plan, today), [ws, plan, today])
-  const overloaded = plan.plannedMinutes > plan.capacityMinutes
+  const running = (item: WorkItem) => timer !== null && (timer.key === `exercise:${item.exerciseId}` || (item.source === 'task' && timer.key === `task:${item.refId}`))
+  const started = cards.find((c) => c.items.some(running))
+  /** Ce qui est commencé passe devant, sinon l'ordre de la liste. */
+  const shown = started ? [started, ...cards.filter((c) => c !== started)] : cards
+  const first = shown[0]?.items[0]
   const { current, next: coming } = currentAndNext(classesOn(ws, today), minutesOfDay(now))
-  const done = useMemo(() => doneToday(ws, today), [ws, today])
-  // Tant que rien n'est commencé, le premier bouton lance cinq minutes : c'est le pas le plus dur.
   const launched = launchedOn(today, useLaunches())
-  const cold = !launched && plan.doneMinutes === 0
   const { voice } = useVoiceState()
   const word = useMemo(() => dailyWord(ws, now, first, launched, jarvis.prefs.humor, voice, jarvis.prefs.demand), [ws, now, first, launched, jarvis.prefs.humor, jarvis.prefs.demand, voice])
   const effort = useMemo(() => effortOn(ws, today, jarvis.prefs.demand), [ws, today, jarvis.prefs.demand])
   const talks = jarvis.prefs.frequency === 'souvent' && !(current && jarvis.prefs.discreetInClass)
-  const resting = !isEmpty && !awake && !running && (isLate(now) || (plan.today.length === 0 && plan.doneMinutes > 0 && !(effort.short && first)))
+  const resting = !isEmpty && !awake && !timer && (isLate(now) || (plan.today.length === 0 && plan.doneMinutes > 0 && !(effort.short && first)))
+  const about = aboutOf(ws)
 
   return (
     <Page
@@ -88,17 +74,12 @@ export function TodayScreen() {
       }
     >
       {!resting && <Welcome jarvis={jarvis} word={word} talks={talks} slot={current ?? coming ?? null} current={Boolean(current)} />}
-      {/* Premier contact : Jarvis se présente avant de faire le point. */}
-      {!resting && !isEmpty && (aboutOf(ws).name === '' && aboutOf(ws).skipped.length === 0 ? <QuestionCard /> : <DailyPoint word={word} />)}
+      {/* Premier contact seulement : ensuite, ses questions sont dans l'onglet Jarvis. */}
+      {!resting && !isEmpty && about.name === '' && about.skipped.length === 0 && <QuestionCard />}
       <div className="mb-4 space-y-3 empty:hidden">
         <RelayNotice />
       </div>
 
-      {!isEmpty && !resting && choices.length > 1 && (
-        <div className="mb-3">
-          <SubjectChips label="Matière à travailler maintenant" subjects={choices} value={focusOf(ws, today)} onChange={(id) => { setSkipped([]); void chooseSubject(id, today) }} />
-        </div>
-      )}
       {isEmpty ? (
         <Empty
           title="Commence par tes matières"
@@ -114,21 +95,12 @@ export function TodayScreen() {
       ) : resting ? (
         <Resting plan={plan} effort={effort} jarvis={jarvis} onContinue={first && (() => setAwake(true))} />
       ) : first ? (
-        <MissionHero
-          key={first.key}
-          item={first}
-          label={first === plan.today[0] ? 'En priorité' : plan.today.length === 0 && first === plan.later[0] ? (effort.short ? 'Pour aller au bout' : 'Si tu veux avancer') : 'Une autre mission'}
-          onOpen={() => mission.open(first)}
-          onStart={() => mission.start(first)}
-          onLaunch={running?.launch || (cold && !running) ? () => mission.launch(first) : undefined}
-          onComplete={first.source === 'task' ? () => mission.complete(first) : undefined}
-          onSkip={queue.length > 1 ? () => {
-            setSkipped(waiting.length > 1 ? [...skipped, first.key] : [])
-            const subject = ws.subjects.find((s) => s.id === first.subjectId)
-            if (subject) noteSignal({ kind: 'evite', text: subject.name.slice(0, 300) })
-          } : undefined}
-          connected={connected}
-        />
+        <div className="space-y-2.5">
+          {timer && !started && <RunningCard title={timer.title} />}
+          {shown.map((card, i) => (
+            <SubjectCard key={card.subject?.id ?? ''} card={card} lead={i === 0 && !(timer && !started)} running={running} cold={!launched && plan.doneMinutes === 0} mission={mission} />
+          ))}
+        </div>
       ) : connected && ws.skills.length === 0 ? (
         <Empty
           title="Ton programme attend tes cours"
@@ -141,52 +113,21 @@ export function TodayScreen() {
         >
           Majorant ne connaît encore aucune compétence à travailler. Un cours et son TD suffisent pour commencer.
         </Empty>
+      ) : ws.skills.length > 0 && ws.chapters.every((c) => c.status === 'a_venir') ? (
+        <Empty title="Où en es-tu ?" action={<><ButtonLink to={`/matiere/${cards.find((c) => c.unplaced)?.subject?.id ?? ''}`} variant="primary">Dire où j’en suis</ButtonLink><Button onClick={mission.addTask}>Ajouter une tâche</Button></>}>
+          Tes chapitres sont tous « à venir ». Dis ce que tu connais déjà et je prépare la suite.
+        </Empty>
       ) : (
-        <div className="mb-4">
-          {ws.skills.length > 0 && ws.chapters.every((c) => c.status === 'a_venir') ? (
-            <Empty title="Où en es-tu ?" action={<><ButtonLink to={unplaced[0] ? `/matiere/${unplaced[0].id}` : '/matieres'} variant="primary">Dire où j’en suis</ButtonLink><Button onClick={mission.addTask}>Ajouter une tâche</Button></>}>
-              Tes chapitres sont tous « à venir ». Dis ce que tu connais déjà et je prépare la suite.
-            </Empty>
-          ) : (
-            <Empty title="Rien à faire pour l’instant" action={<Button variant="primary" onClick={mission.addTask}>Ajouter une tâche</Button>}>
-              Aucune tâche, révision ou échéance proche.
-            </Empty>
-          )}
-        </div>
+        <Empty title="Rien à faire pour l’instant" action={<Button variant="primary" onClick={mission.addTask}>Ajouter une tâche</Button>}>
+          Aucune tâche, révision ou échéance proche.
+        </Empty>
       )}
 
-      {!resting && (first || ws.exercises.length > 0) && !isEmpty && (
-        <Section title="Ma liste" aside={plan.today.length > 0 && `${plan.today.length} à faire, ${formatMinutes(plan.plannedMinutes)}`}>
-          {shown.length > 0 && <WorkList items={shown} connected={connected} onOpen={mission.open} onComplete={mission.complete} />}
-          {ws.exercises.length > 0 && <ButtonLink to="/exercices" className="mt-2 w-full">Choisir un exercice</ButtonLink>}
-          <div className="mt-2 -mb-4 empty:hidden">
-            {hidden.length > 0 && (
-              <FoldedSection title={`Encore ${hidden.length} aujourd’hui`}>
-                <WorkList items={hidden} connected={connected} onOpen={mission.open} onComplete={mission.complete} />
-              </FoldedSection>
-            )}
-            {later.length > 0 && (
-              <FoldedSection title={`Peut attendre (${later.length})`}>
-                <WorkList items={later} connected={connected} onOpen={mission.open} onComplete={mission.complete} />
-              </FoldedSection>
-            )}
-          </div>
-        </Section>
-      )}
-      <DoneSection done={done} onOpen={mission.openExercise} />
-
-      {!isEmpty && !resting && (aboutOf(ws).name !== '' || aboutOf(ws).skipped.length > 0) && <QuestionCard />}
-      {!isEmpty && !resting && <ProgressCard />}
-      {!isEmpty && <Glance plan={plan} effort={effort} overloaded={overloaded} resting={resting} untimed={plan.doneMinutes === 0 ? done.exercises.length : 0} />}
-      <div className="mb-7 empty:hidden"><ReminderInvite /></div>
-      {!resting && first && unplaced.length > 0 && (
-        <div className="mb-7">
-          <Notice>
-            <Link to={`/matiere/${unplaced[0]!.id}`} className="flex min-h-6 items-center justify-between gap-3">
-              <span className="min-w-0 break-words">{bindPunctuation(`${unplaced[0]!.name} : dis-moi où tu en es, sinon je n’y propose rien.`)}</span><span className="shrink-0 px-2 font-semibold text-accent">Régler</span>
-            </Link>
-          </Notice>
-        </div>
+      {!isEmpty && (
+        <Link to="/liste" className="mt-3 flex min-h-12 items-center justify-center gap-1 text-[16px] font-medium text-accent">
+          Toute ma liste{plan.today.length > 0 && ` (${plan.today.length})`}
+          <ChevronRight size={18} aria-hidden />
+        </Link>
       )}
 
       {unsavedDays !== null && (
@@ -222,7 +163,7 @@ function Welcome({ jarvis: { reaction, accessories, prefs }, word, talks, slot, 
   return (
     <div className="-mt-1 mb-3 flex items-center gap-3">
       <Link to="/jarvis" aria-label="Ouvrir Jarvis" className="shrink-0 rounded-3xl">
-        <Mascot mood={stern ?? reaction.mood} posture={reaction.big || reaction.situation === 'matin' ? 'debout' : 'lecture'} size={146} big={reaction.big} greeting={reaction.situation === 'matin'} accessories={accessories} animate={prefs.animations} />
+        <Mascot mood={stern ?? reaction.mood} posture={reaction.big || reaction.situation === 'matin' ? 'debout' : 'lecture'} size={124} big={reaction.big} greeting={reaction.situation === 'matin'} accessories={accessories} animate={prefs.animations} />
       </Link>
       {(said.length > 0 || slot || !quiet) && (
         <Speech className="min-w-0 flex-1">
@@ -235,125 +176,91 @@ function Welcome({ jarvis: { reaction, accessories, prefs }, word, talks, slot, 
   )
 }
 
-/** La mission du jour : une carte claire à lire, un bouton pour la lancer. */
-function MissionHero({ item, label, connected, onOpen, onStart, onLaunch, onComplete, onSkip }: {
-  item: WorkItem
-  label: string
-  connected: boolean
-  onOpen: () => void
-  onStart: () => void
-  onLaunch?: () => void
-  onComplete?: () => void
-  onSkip?: () => void
+/** Une matière, une seule chose à faire. Un appui sur la carte montre les détails. */
+function SubjectCard({ card, lead, running, cold, mission }: {
+  card: HomeCard
+  /** Première de la liste : c'est par là qu'il commence. */
+  lead: boolean
+  running: (item: WorkItem) => boolean
+  /** Rien n'est commencé aujourd'hui : le premier bouton lance cinq minutes, c'est le pas le plus dur. */
+  cold: boolean
+  mission: ReturnType<typeof useMission>
 }) {
-  const { subject } = useWorkspace()
+  const { chapter } = useWorkspace()
   const timer = useFocus()
-  const running = timer?.key === `task:${item.refId}` && !timer.launch
-  const late = item.mandatory && item.reason.startsWith('En retard')
+  const [skipped, setSkipped] = useState<string[]>([])
+  const waiting = card.items.filter((i) => !skipped.includes(i.key))
+  const item = card.items.find(running) ?? waiting[0] ?? card.items[0]
+  const name = card.subject?.name ?? 'Autre'
+  const launch = item && lead && (timer?.launch || (cold && !timer)) ? () => mission.launch(item) : undefined
+  const skip = () => {
+    if (!item) return
+    setSkipped(waiting.length > 1 ? [...skipped, item.key] : [])
+    // Ce qu'il laisse de côté : le chapitre, pas la matière, puisque la suite est dans la même.
+    const left = chapter(item.chapterId ?? item.refId)?.title ?? card.subject?.name
+    if (left) noteSignal({ kind: 'evite', text: left.slice(0, 300) })
+  }
+  const start = item && (running(item) && !timer?.launch ? 'Reprendre' : startLabel(item))
+  const late = item?.mandatory && item.reason.startsWith('En retard')
   return (
-    <section aria-label={label} className="rise mb-5">
-      <div className="paper relative flex items-start gap-3.5 rounded-2xl p-4">
-        <span aria-hidden className="fill mt-0.5 grid size-11 shrink-0 place-items-center rounded-xl"><Target size={24} /></span>
-        <div className="min-w-0 flex-1">
-          <p className={`text-sm font-semibold ${late ? 'text-danger' : 'text-accent'}`}>{item.reason}</p>
-          <h2 className={`mt-0.5 font-semibold tracking-[-0.015em] break-words ${item.title.length > 60 ? 'text-[18px] leading-snug' : 'text-[21px] leading-[1.2]'}`}>{bindPunctuation(item.title)}</h2>
-          {item.detail && <p className="mt-1 text-[15px] leading-snug break-words">{item.detail}</p>}
-          <Meta subject={subject(item.subjectId)} items={[formatMinutes(item.minutes), label !== 'En priorité' && label]} />
-          <p className="mt-1.5 text-[15px] leading-snug text-muted">{item.method}</p>
-        </div>
-        <ChevronRight size={22} aria-hidden className="mt-3 -mr-1 shrink-0 text-muted" />
-        <button type="button" aria-label={`Détails : ${item.title}`} onClick={onOpen} className="absolute inset-0 rounded-2xl" />
+    <section aria-label={lead ? 'En priorité' : name} className={`relative rounded-2xl px-4 pt-1 pb-3.5 ${lead ? 'paper' : 'bg-surface'}`}>
+      <div className="flex items-center">
+        <p className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-[15px] font-semibold">
+          <Dot color={card.subject?.color ?? 'gris'} />
+          <span className="min-w-0 break-words">{name}</span>
+          {card.done > 0 && <span className="flex shrink-0 items-center gap-1 text-sm font-medium text-gain"><Check size={15} strokeWidth={3} aria-hidden />{card.done} fait{card.done > 1 ? 's' : ''}</span>}
+        </p>
+        {card.items.length > 1 && <button type="button" onClick={skip} className="relative z-1 min-h-11 shrink-0 px-2 text-sm font-medium text-muted active:opacity-80">Autre chose</button>}
+        {item && <AskClaude icon thread={threadOf(item)} about={item.title} className="relative z-1 -mr-2.5" />}
       </div>
-      {onLaunch && (
-        <Button variant="primary" className={`mt-3 ${bigButton}`} onClick={onLaunch}>
-          {timer?.launch ? 'Reprendre mes 5 minutes' : 'Je m’y mets : 5 minutes'}
-          <Rocket size={19} aria-hidden />
-        </Button>
+      {item ? (
+        <>
+          <button type="button" aria-label={`Détails : ${item.title}`} onClick={() => mission.open(item)} className="absolute inset-0 rounded-2xl" />
+          <div className="flex items-center gap-2">
+            {item.source === 'task' && <span className="relative z-1 -ml-2.5 shrink-0 self-start"><CheckCircle checked={false} label={`Terminer : ${item.title}`} onToggle={() => mission.complete(item)} /></span>}
+            <div className="min-w-0 flex-1">
+              <h2 className={`font-semibold tracking-[-0.01em] break-words ${item.title.length > 60 ? 'text-[16px] leading-snug' : 'text-[18px] leading-tight'}`}>{bindPunctuation(item.title)}</h2>
+              {lead && item.detail && <p className="mt-0.5 text-[15px] leading-snug break-words">{item.detail}</p>}
+              {/* Une seule ligne : le reste se lit dans les détails. */}
+              <p className={`mt-0.5 flex gap-3 text-sm ${late ? 'font-medium text-danger' : 'text-muted'}`}><span className="shrink-0">{formatMinutes(item.minutes)}</span><span className="truncate">{item.reason}</span></p>
+            </div>
+            {(!lead || launch) && (
+              <button type="button" aria-label={start} onClick={() => mission.start(item)} className={`relative z-1 -mr-1 grid size-12 shrink-0 place-items-center rounded-full active:opacity-80 ${launch ? 'bg-sunken' : 'fill'}`}>
+                <Play size={20} fill="currentColor" aria-hidden className="translate-x-px" />
+              </button>
+            )}
+          </div>
+          {launch && (
+            <Button variant="primary" className={`relative z-1 mt-3 ${bigButton}`} onClick={launch}>
+              {timer?.launch ? 'Reprendre mes 5 minutes' : 'Je m’y mets : 5 minutes'}
+              <Rocket size={19} aria-hidden />
+            </Button>
+          )}
+          {lead && !launch && <Button variant="primary" className={`relative z-1 mt-3 ${bigButton}`} onClick={() => mission.start(item)}>{start}</Button>}
+        </>
+      ) : card.unplaced ? (
+        <>
+          <p className="text-[15px] leading-snug text-muted">Dis-moi où tu en es, et je prépare la suite.</p>
+          <ButtonLink to={`/matiere/${card.subject!.id}`} className="mt-3 w-full">Dire où j’en suis</ButtonLink>
+        </>
+      ) : (
+        <>
+          <p className="text-[15px] leading-snug text-muted">Rien de prévu pour l’instant.</p>
+          <ButtonLink to={`/exercices?matiere=${card.subject?.id ?? ''}`} className="mt-3 w-full">Choisir un exercice</ButtonLink>
+        </>
       )}
-      <Button variant={onLaunch ? 'secondary' : 'primary'} className={onLaunch ? 'mt-2 w-full' : `mt-3 ${bigButton}`} onClick={onStart}>
-        {running ? 'Reprendre' : startLabel(item)}
-        {!onLaunch && <Play size={17} fill="currentColor" aria-hidden />}
-      </Button>
-      <div className="mt-2 flex gap-2">
-        {onComplete && <Button className="flex-1" onClick={onComplete}>C’est fait</Button>}
-        {onSkip && <Button className="flex-1" onClick={onSkip}>Autre chose</Button>}
-        {connected && <ChatLink item={item} className="rounded-full bg-sunken" />}
-      </div>
     </section>
   )
 }
 
-const signed = (delta: number) => `${delta > 0 ? '+' : '−'}${Math.abs(delta)} point${Math.abs(delta) > 1 ? 's' : ''}`
-
-/** Maîtrise prouvée par les essais, et ce qu'elle a gagné en une semaine. */
-function ProgressCard() {
-  const { ws, today } = useWorkspace()
-  const { points, value, delta } = useMemo(() => masteryHistory(ws, today, 'semaine'), [ws, today])
-  const change = delta === null ? 0 : Math.round(delta * 100)
-  const percent = value === null ? null : Math.round(value * 100)
+/** Un minuteur tourne pour autre chose que ce qui est affiché. */
+function RunningCard({ title }: { title: string }) {
   return (
-    <Link to="/progression" className="mb-2.5 block rounded-2xl bg-surface p-4">
-      <span className="flex items-center justify-between gap-3">
-        <span className="min-w-0">
-          <span className="block text-[15px] font-medium">Ma progression</span>
-          <span className="mt-1 flex flex-wrap items-baseline gap-x-2.5">
-            <span className="text-[28px] leading-none font-semibold tracking-[-0.02em] tabular-nums">{percent === null ? '–' : `${percent} %`}</span>
-            <span className={`text-sm ${change > 0 ? 'font-semibold text-gain' : 'text-muted'}`}>
-              {percent === null ? 'Commence par un premier essai' : change === 0 ? 'de maîtrise' : `${signed(change)} en 7 jours`}
-            </span>
-          </span>
-        </span>
-        <Sparkline points={points} className="w-28 shrink-0" />
-      </span>
-      {percent !== null && <span className="mt-3 block"><Gauge done={percent} goal={100} label={`Maîtrise : ${percent} %`} /></span>}
-    </Link>
-  )
-}
-
-/** Deux repères seulement : la prochaine épreuve et la journée. */
-function Glance({ plan, effort, overloaded, resting, untimed }: { plan: DayPlan; effort: Effort; overloaded: boolean; resting: boolean; /** Exercices faits aujourd'hui sans aucune durée notée. */ untimed: number }) {
-  const { ws, today } = useWorkspace()
-  const [exam, following] = ws.deadlines.filter((d) => d.date >= today)
-  const days = exam ? daysBetween(today, exam.date) : 0
-  // Exigeant, il compte jusqu'à l'objectif ; sinon, jusqu'au bout du programme.
-  const total = Math.max(effort.goal, plan.doneMinutes + plan.plannedMinutes)
-  const tile = 'flex min-h-28 flex-col justify-between rounded-2xl bg-surface p-4'
-  return (
-    <div className="mb-7">
-      <div className="grid grid-cols-2 gap-2.5">
-        <Link to="/travail/echeances" className={tile}>
-          {exam ? (
-            <>
-              <span className={`text-[24px] leading-none font-semibold tracking-[-0.02em] tabular-nums ${days <= 2 ? 'text-danger' : ''}`}>{days === 0 ? 'Aujourd’hui' : `J−${days}`}</span>
-              <span className="mt-3">
-                <span className="block text-[15px] leading-snug font-medium break-words">{exam.title}</span>
-                <span className="text-sm text-muted">{following ? `puis ${following.title}` : formatLongDate(exam.date)}</span>
-              </span>
-            </>
-          ) : (
-            <>
-              <span className="text-[15px] font-medium">Aucune échéance</span>
-              <span className="text-sm text-muted">Ajoute tes DS et tes khôlles</span>
-            </>
-          )}
-        </Link>
-        <Link to="/bilan" className={tile}>
-          <span>
-            <span className="block text-[24px] leading-none font-semibold tracking-[-0.02em] tabular-nums">{plan.doneMinutes > 0 ? formatMinutes(plan.doneMinutes) : untimed || 'Rien'}</span>
-            <span className="mt-1 block text-sm text-muted">{plan.doneMinutes > 0 ? 'notées aujourd’hui' : untimed > 0 ? `exercice${untimed > 1 ? 's faits' : ' fait'}, sans durée notée` : 'de noté aujourd’hui'}</span>
-          </span>
-          <span className="mt-3 block">
-            {total > 0 && <Gauge done={plan.doneMinutes} goal={total} label="Avancement de la journée" />}
-            <span className="mt-1.5 block text-sm text-muted">{effort.held ? 'Objectif tenu' : effort.goal > 0 && !resting ? `Objectif : ${formatMinutes(effort.goal)}` : plan.plannedMinutes > 0 && !resting ? `Reste ${formatMinutes(plan.plannedMinutes)}` : 'Voir le bilan'}</span>
-          </span>
-        </Link>
-      </div>
-      {overloaded && !resting && (
-        <p className="mt-2.5 px-1 text-[15px] text-danger">
-          {plan.capacityMinutes > 0 ? `Journée surchargée : ${formatMinutes(plan.capacityMinutes)} disponibles.` : 'Au-delà du temps prévu aujourd’hui.'}
-        </p>
-      )}
-    </div>
+    <section aria-label="En cours" className="paper rounded-2xl p-4">
+      <p className="text-sm font-semibold text-accent">En cours</p>
+      <h2 className="mt-0.5 text-[18px] leading-tight font-semibold break-words">{bindPunctuation(title)}</h2>
+      <ButtonLink to="/focus" variant="primary" className="mt-3 w-full">Reprendre</ButtonLink>
+    </section>
   )
 }
 

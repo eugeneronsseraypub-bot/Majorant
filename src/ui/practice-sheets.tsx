@@ -24,6 +24,7 @@ import { Figures } from './components/page-image'
 import { Button, ButtonLink, ConfirmButton, Meta, Notice, Segmented } from './components/primitives'
 import { FormSheet, Sheet } from './components/Sheet'
 import { ReportFields } from './report-fields'
+import { entryFrom } from './chat-link'
 import { useWorkspace } from './workspace'
 
 /** Origine et lien vers la page du PDF. Un contenu généré est toujours signalé. */
@@ -155,6 +156,7 @@ export function ExerciseSheet({ exercise, minutes = null, onEdit, onSaved, onSen
   /** Sans relais, personne d'autre ne peut remplir la fiche. Indéfini : pas encore lu. */
   const manual = filling || link === null
   const navigate = useNavigate()
+  const { pathname, search } = useLocation()
   // Aucun résultat présélectionné : il faut se prononcer.
   const { draft, set } = useDraft<ExerciseReport>({ result: null, autonomy: null, writing: null, minutes, cause: null, mistake: '', correction: '', errorSkillIds: exercise.skillIds })
   const skills = ws.skills.filter((s) => exercise.skillIds.includes(s.id))
@@ -198,8 +200,8 @@ export function ExerciseSheet({ exercise, minutes = null, onEdit, onSaved, onSen
             const path = threadPath(exerciseThread(exercise, chapter(exercise.chapterId)?.status === 'connu'))
             // La discussion peut être l'écran du dessous : la feuille se referme d'elle-même.
             onClose()
-            navigate(path, { state: { subject: exerciseSubject(exercise) } })
-          }}>Poser une question</Button>
+            navigate(path, { state: entryFrom(pathname + search, exerciseSubject(exercise)) })
+          }}>Demander à Claude</Button>
         </div>
       )}
       {exercise.solution &&

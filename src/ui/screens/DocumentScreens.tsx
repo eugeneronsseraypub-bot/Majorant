@@ -19,6 +19,8 @@ import { Button, Card, ConfirmButton, Empty, List, Meta, Notice, Page, Section, 
 import { FormSheet } from '../components/Sheet'
 import { DocumentForm } from '../forms'
 import { PhotoCourseSheet } from '../photo-course'
+import { chapterThread, GENERAL } from '../../relay/threads'
+import { AskClaude } from '../chat-link'
 import { useWorkspace } from '../workspace'
 import { courseLinks } from './SubjectScreens'
 
@@ -393,6 +395,7 @@ export function DocumentViewer() {
           <ChevronLeft size={24} aria-hidden />
         </button>
         <h1 className="min-w-0 flex-1 truncate py-3 font-semibold">{meta?.name ?? 'Document introuvable'}</h1>
+        <AskClaude icon thread={meta?.chapterIds[0] ? chapterThread(meta.chapterIds[0]) : GENERAL} about={meta?.name} />
         <button type="button" aria-label="Réduire" disabled={zoom === 0} onClick={() => setZoom(zoom - 1)} className={tool}>
           <ZoomOut size={20} aria-hidden />
         </button>

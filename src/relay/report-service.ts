@@ -30,6 +30,8 @@ export async function receiveReport(id: string, report: RelayReport): Promise<st
   if (needsAnalysis(report) && (!report.cause || !report.mistake)) return `rien, fiche incomplète : ${report.title}`
   await relayDb.messages.update(message.id, { report: { ...report, id, exerciseId: exercise.id } })
   if (message.answer) await saveReport(message.id, message.answer.autonomy, message.answer.minutes)
+  // La fiche s'affiche une fois l'essai noté, pas entre les deux.
+  await relayDb.messages.update(message.id, { filing: undefined })
   return null
 }
 

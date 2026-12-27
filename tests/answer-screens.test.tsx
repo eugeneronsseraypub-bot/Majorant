@@ -112,10 +112,11 @@ it('envoie la réponse depuis le chrono, puis montre la fiche remplie et propose
   await press('Envoyer')
 
   // Dans la discussion de travail, pas dans celle de Jarvis.
-  expect(await screen.findByRole('heading', { level: 1, name: 'Étudier une suite' })).toBeTruthy()
+  expect(await screen.findByRole('heading', { level: 1, name: 'Travail' })).toBeTruthy()
+  expect(await screen.findByRole('link', { name: 'Étudier une suite' })).toBeTruthy()
   expect(loadFocus()).toBeNull()
   await waitFor(() => expect(sent).toMatchObject([{ report: true, thread: 'competence:k', text: `La limite vaut 2. ${heard}`, subject: expect.stringContaining('Compétences : Étudier une suite') as string }]))
-  expect(await screen.findByText(/^Claude corrige et remplit la fiche/)).toBeTruthy()
+  expect(await screen.findByText(/^Claude corrige/)).toBeTruthy()
 
   correct()
   const card = within(await screen.findByRole('region', { name: 'Fiche de l’exercice' }, { timeout: 8000 }))
@@ -162,7 +163,7 @@ it('envoie sa réponse à un exercice proposé, depuis la conversation de Jarvis
   await user.type(await screen.findByLabelText('Ta réponse, ou ce qui t’a bloqué'), 'Convergente')
   await press('Avec corrigé')
   await press('Envoyer')
-  expect(await screen.findByRole('heading', { level: 1, name: 'Étudier une suite' })).toBeTruthy()
+  expect(await screen.findByRole('link', { name: 'Étudier une suite' })).toBeTruthy()
   cleanup()
   open('/jarvis')
   expect(await screen.findByText(/^Réponse envoyée/)).toBeTruthy()

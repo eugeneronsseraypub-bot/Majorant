@@ -9,6 +9,7 @@ import { useVoiceState } from '../../data/voice-store'
 import { useRelayLink } from '../../data/relay-db'
 import { tasks as taskRepository } from '../../data/repositories'
 import { bindPunctuation } from '../../domain/dates'
+import { homeCards } from '../../planning/day-list'
 import { buildDayPlan } from '../../planning/engine'
 import { quitWord } from '../../planning/word'
 import { isLaunchTime, launchTarget } from '../../planning/launch'
@@ -45,7 +46,8 @@ export function LaunchScreen() {
   const wanted = (useLocation().state as { key?: string } | null)?.key
   const plan = useMemo(() => buildDayPlan(ws, now), [ws, now])
   const queue = [...plan.today, ...plan.later]
-  const item = queue.find((i) => i.key === wanted) ?? queue[0]
+  // L'accueil propose parfois une séance que la liste du jour n'a plus la place de contenir.
+  const item = queue.find((i) => i.key === wanted) ?? homeCards(ws, now).flatMap((c) => c.items).find((i) => !wanted || i.key === wanted) ?? queue[0]
   const [left, setLeft] = useState(guard ? GUARD_COUNT : COUNT)
   const [help, setHelp] = useState(false)
   /** Ce que Jarvis répond à « Pas maintenant ». Le compte s'arrête : partir reste possible. */

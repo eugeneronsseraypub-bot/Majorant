@@ -9,9 +9,3 @@ export async function transcribe(samples: Float32Array): Promise<string> {
   const texts = await Promise.all(splitSpeech(samples).map(async (piece) => (await signedCall(link, 'POST', '/dictee', toBase64(toWav(piece)))).texte))
   return texts.filter((t) => typeof t === 'string' && t !== '').join(' ')
 }
-
-/** Claude reste à l'écoute entre deux phrases : on lui dit que c'est fini. */
-export async function endConversation(): Promise<void> {
-  const link = await relayDb.link.get('app')
-  if (link) await signedCall(link, 'POST', '/conversation/fin', 'fin').catch(() => undefined)
-}

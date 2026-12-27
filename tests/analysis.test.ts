@@ -78,7 +78,7 @@ describe('analyse d’un cours', () => {
     await ask(owner.id)
     const c = await agent()
     const asked = await next(c)
-    expect(asked).toMatchObject({ type: 'analyse', photos_a_lire: 2, sujet: 'Chapitre : Suites' })
+    expect(asked).toMatchObject({ type: 'analyse', photos_jointes: 2, sujet: 'Chapitre : Suites' })
 
     const first = await c.call('proposer_contenu', { id: asked.id, lot: 1, cours: [course], competences: [skillInput], exercices: [work('TD 8, exercice 1', 'application', 2)] })
     expect(first.text).toContain('1 compétences, 1 exercices')

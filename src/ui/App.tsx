@@ -1,10 +1,11 @@
-import { BookOpen, CalendarDays, ChartNoAxesColumn, House, MessageCircle, Settings, type LucideIcon } from 'lucide-react'
+import { BookOpen, CalendarDays, ChartNoAxesColumn, House, Settings, type LucideIcon } from 'lucide-react'
 import { MascotIcon } from './components/Mascot'
 import { useEffect } from 'react'
-import { HashRouter, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { HashRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { clearDemo } from '../data/demo'
 import { useMascotPrefs } from '../data/jarvis-store'
-import { useRelayLink } from '../data/relay-db'
+import { useLastSide } from '../data/chat-store'
+import { useUnreadThreads } from '../data/relay-db'
 import { processLibrary } from '../documents/extraction-service'
 import { applyAppearance } from './appearance'
 import { AnalysisScreen } from './screens/AnalysisScreen'
@@ -15,6 +16,7 @@ import { DocumentsScreen, DocumentViewer } from './screens/DocumentScreens'
 import { ErrorsScreen } from './screens/ErrorsScreen'
 import { ExercisesScreen } from './screens/ExercisesScreen'
 import { FocusScreen } from './screens/FocusScreen'
+import { ListScreen } from './screens/ListScreen'
 import { PersonalizeScreen } from './screens/PersonalizeScreen'
 import { ProgressScreen } from './screens/ProgressScreen'
 import { ProposalScreen } from './screens/ProposalScreen'
@@ -27,6 +29,7 @@ import { SkillsScreen, SubjectScreen, SubjectsScreen } from './screens/SubjectSc
 import { TodayScreen } from './screens/TodayScreen'
 import { WeekScreen } from './screens/WeekScreen'
 import { DeadlinesScreen, TasksScreen } from './screens/WorkScreens'
+import { sidePath, sideToOpen } from '../relay/threads'
 import { useRelaySync } from './relay-panels'
 import { useDossierSync, useVoiceSync } from './jarvis'
 import { usePortraitSync, useReceivedSync } from './jarvis-portrait'
@@ -42,9 +45,9 @@ interface Tab {
 }
 
 const tabs: Tab[] = [
-  { to: '/', label: 'Accueil', icon: House, also: ['/bilan', '/recitation'] },
+  { to: '/', label: 'Accueil', icon: House, also: ['/liste', '/exercices', '/bilan', '/recitation'] },
   { to: '/semaine', label: 'Planning', icon: CalendarDays, also: ['/travail'] },
-  { to: '/jarvis', label: 'Jarvis', icon: MascotIcon },
+  { to: '/jarvis', label: 'Jarvis', icon: MascotIcon, also: ['/assistant'] },
   { to: '/progression', label: 'Progression', icon: ChartNoAxesColumn, also: ['/seance/'] },
   { to: '/matieres', label: 'Cours', icon: BookOpen, also: ['/matiere/', '/chapitre/', '/documents', '/document/', '/analyse'] },
 ]
@@ -63,8 +66,8 @@ export function App() {
 function Shell() {
   const { pathname } = useLocation()
   useEffect(() => {
-    // Accolades nécessaires : scrollTo renvoie une promesse dans les navigateurs récents.
-    void window.scrollTo(0, 0)
+    // Le chat se place lui-même sur le dernier message.
+    if (!pathname.startsWith('/assistant')) void window.scrollTo(0, 0)
   }, [pathname])
   // Notification touchée alors que l'application est déjà ouverte.
   const navigate = useNavigate()
@@ -117,6 +120,7 @@ function Shell() {
         <Route path="/matiere/:id" element={<SubjectScreen />} />
         <Route path="/chapitre/:id" element={<ChapterScreen />} />
         <Route path="/seance/:id" element={<SessionScreen />} />
+        <Route path="/liste" element={<ListScreen />} />
         <Route path="/exercices" element={<ExercisesScreen />} />
         <Route path="/recitation" element={<RecallScreen />} />
         <Route path="/documents" element={<DocumentsScreen />} />
@@ -135,8 +139,9 @@ function Shell() {
 }
 
 function Navigation() {
-  const connected = Boolean(useRelayLink())
   const { pathname } = useLocation()
+  const unread = useUnreadThreads().map((t) => t.thread)
+  const chat = sidePath(sideToOpen(unread, useLastSide()))
   const isActive = (tab: Tab) =>
     (tab.to === '/' ? pathname === '/' : pathname.startsWith(tab.to)) || (tab.also?.some((prefix) => pathname.startsWith(prefix)) ?? false)
 
@@ -148,28 +153,28 @@ function Navigation() {
       <p className="mb-5 hidden px-3 text-xl font-bold tracking-tight md:block">Majorant</p>
       <div className="mx-auto grid max-w-lg grid-cols-5 md:grid-cols-1 md:gap-1">
         {tabs.map((tab) => (
-          <TabLink key={tab.to} tab={tab} active={isActive(tab)} />
+          <TabLink key={tab.to} tab={tab} to={tab.to === '/jarvis' ? chat : tab.to} active={isActive(tab)} dot={tab.to === '/jarvis' && unread.length > 0} />
         ))}
-        {connected && <TabLink tab={{ to: '/assistant', label: 'Claude', icon: MessageCircle }} active={pathname.startsWith('/assistant')} desktopOnly />}
         <TabLink tab={{ to: '/reglages', label: 'Réglages', icon: Settings }} active={pathname === '/reglages' || pathname === '/personnalisation'} desktopOnly />
       </div>
     </nav>
   )
 }
 
-function TabLink({ tab, active, desktopOnly }: { tab: Tab; active: boolean; desktopOnly?: boolean }) {
+function TabLink({ tab, to = tab.to, active, dot, desktopOnly }: { tab: Tab; to?: string; active: boolean; /** Une réponse attend d'être lue. */ dot?: boolean; desktopOnly?: boolean }) {
   const Icon = tab.icon
   return (
-    <NavLink
-      to={tab.to}
+    <Link
+      to={to}
       aria-current={active ? 'page' : undefined}
       className={`min-h-[54px] flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors duration-150 md:min-h-11 md:flex-row md:justify-start md:gap-3 md:rounded-xl md:px-3 md:text-[15px] ${desktopOnly ? 'hidden md:flex' : 'flex'} ${active ? 'text-accent md:bg-accent-soft' : 'text-muted'}`}
     >
-      <span className="grid h-6 place-items-center">
+      <span className="relative grid h-6 place-items-center">
         <Icon size={tab.to === '/jarvis' ? 26 : 22} strokeWidth={active ? 2.3 : 1.8} aria-hidden />
+        {dot && <span aria-hidden className="absolute -top-0.5 -right-1.5 size-2.5 rounded-full bg-accent ring-2 ring-bg" />}
       </span>
-      {tab.label}
-    </NavLink>
+      <span>{tab.label}{dot && <span className="sr-only">, nouvelle réponse</span>}</span>
+    </Link>
   )
 }
 

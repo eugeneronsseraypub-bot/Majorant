@@ -80,11 +80,14 @@ it('propose autre chose sans toucher au programme', async () => {
   open('/')
   expect(within(await screen.findByRole('region', { name: 'En priorité' })).getByRole('heading', { name: 'A' })).toBeTruthy()
   await press('Autre chose')
-  expect(within(await screen.findByRole('region', { name: 'Une autre mission' })).getByRole('heading', { name: 'B' })).toBeTruthy()
-  expect(screen.getByRole('checkbox', { name: 'Terminer : A' })).toBeTruthy()
+  expect(await screen.findByRole('heading', { name: 'B' })).toBeTruthy()
   // Après la dernière, on revient à la première.
   await press('Autre chose')
   expect(within(await screen.findByRole('region', { name: 'En priorité' })).getByRole('heading', { name: 'A' })).toBeTruthy()
+  // Rien n'a disparu : tout est dans la liste complète.
+  await user.click(screen.getByRole('link', { name: 'Toute ma liste (2)' }))
+  expect(await screen.findByRole('checkbox', { name: 'Terminer : A' })).toBeTruthy()
+  expect(screen.getByRole('checkbox', { name: 'Terminer : B' })).toBeTruthy()
 })
 
 it('passe au repos le soir, sans enfermer', async () => {

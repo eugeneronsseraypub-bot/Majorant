@@ -1,8 +1,7 @@
 /** Séance guidée d'une compétence : une seule chose à faire à la fois, du cours au transversal. */
 import { Check } from 'lucide-react'
 import { useState } from 'react'
-import { Link, Navigate, useLocation, useParams } from 'react-router-dom'
-import { useRelayLink } from '../../data/relay-db'
+import { Navigate, useLocation, useParams } from 'react-router-dom'
 import { formatMinutes } from '../../domain/dates'
 import { skillLevelLabels, stageLabels } from '../../domain/labels'
 import { SESSION_STEPS, skillSession, verdict, type SessionStep, type SkillSession } from '../../pedagogy/session'
@@ -13,7 +12,7 @@ import { Scene } from '../components/Scene'
 import { Speech } from '../components/Speech'
 import { useMascot } from '../jarvis'
 import { NextStep, PracticePanels, type PracticePanel } from '../practice-panels'
-import { threadPath } from '../../relay/threads'
+import { AskClaude } from '../chat-link'
 import { useWorkspace } from '../workspace'
 
 export function SessionScreen() {
@@ -21,7 +20,6 @@ export function SessionScreen() {
   const { ws, today, chapter } = useWorkspace()
   const fromToday = (useLocation().state as { from?: string } | null)?.from === 'accueil'
   const [panel, setPanel] = useState<PracticePanel | null>(null)
-  const connected = Boolean(useRelayLink())
   const { reaction, accessories, prefs } = useMascot('seance')
   const skill = ws.skills.find((s) => s.id === id)
   if (!skill) return <Navigate to="/progression/competences" replace />
@@ -47,7 +45,7 @@ export function SessionScreen() {
       )}
       {next ? <NextStep label="Maintenant" next={next} onOpen={setPanel} /> : !pause && <Finished session={session} />}
 
-      {connected && next && <Link to={threadPath(`competence:${id}`)} className="-mt-4 mb-1 inline-flex min-h-11 items-center px-1 text-[16px] font-medium text-accent">Je bloque : demander à Claude</Link>}
+      <AskClaude thread={`competence:${id}`} about={skill.label} className="mb-4 w-full" />
       {/* Au bivouac : ce qui manque encore pour monter, dit par Jarvis. */}
       <section aria-label="Ton niveau" className="relative isolate -mx-4 mb-5 flex h-60 items-end gap-3 overflow-hidden px-4 pb-7 md:mx-0 md:rounded-2xl">
         <Scene kind="bivouac" className="-z-10 [mask-image:linear-gradient(transparent,#000_35%)] md:[mask-image:none]" />

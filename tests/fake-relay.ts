@@ -70,7 +70,8 @@ export function claude(env: Env, token: string) {
   }
   const call = async (name: string, args: object = {}) => {
     const { result } = (await rpc('tools/call', { name, arguments: args })).body as unknown as { result: { content: { type: string; text?: string; data?: string }[]; isError: boolean } }
-    return { text: result.content[0]!.text ?? '', image: result.content[0]!.data ?? null, isError: result.isError }
+    const images = result.content.flatMap((c) => (c.type === 'image' ? [c.data!] : []))
+    return { text: result.content.find((c) => c.type === 'text')?.text ?? '', image: images[0] ?? null, images, isError: result.isError }
   }
   return { rpc, call }
 }

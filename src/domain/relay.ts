@@ -123,14 +123,14 @@ export const relayQuestionSchema = z
     subject: z.string().max(8000),
     text: z.string().max(4000),
     photos: z.number().int().min(0).max(MAX_PAGES),
-    /** Réponse à un exercice : Claude remplit la fiche avant de répondre. */
+    /** Réponse à un exercice : Claude corrige, puis remplit la fiche. */
     report: z.boolean().default(false),
     /** Dite à voix haute, et la réponse sera écoutée : courte, sans formule à lire. */
     voice: z.boolean().default(false),
   })
   .refine((q) => (q.kind === 'analyse' ? q.photos > 0 : q.photos <= MAX_PHOTOS && (q.text.trim() !== '' || q.photos > 0)))
 
-export const relayAnswerSchema = z.object({ seq: z.number().int().positive(), question: z.string().min(1), text: z.string().min(1), createdAt: z.string() })
+export const relayAnswerSchema = z.object({ seq: z.number().int().positive(), question: z.string().min(1), text: z.string().min(1), createdAt: z.string(), /** La correction est là, la fiche suit. */ report: z.boolean().optional() })
 
 /** Telle que l'application l'envoie : ce qui a une valeur par défaut peut manquer. */
 export type RelayQuestion = z.input<typeof relayQuestionSchema>

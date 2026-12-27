@@ -11,7 +11,7 @@ import { launchedOn } from '../src/data/launch-store'
 import { dodgeLines, quitLines } from '../src/planning/drive'
 import { App } from '../src/ui/App'
 import { defaultSettings } from '../src/domain/schema'
-import { chapter, deadline, exercise, knowledge, skill, subject, task } from './factories'
+import { chapter, deadline, exercise, knowledge, signal, skill, subject, task } from './factories'
 
 const today = '2027-01-05'
 const setTime = (time: string) => vi.setSystemTime(new Date(`${today}T${time}`))
@@ -109,13 +109,21 @@ it('montre ce que Jarvis a compris, se laisse corriger, et pose des questions à
     portrait: { date: '2027-01-03', traits: [{ theme: 'frein' as const, text: 'Tu lâches après un calcul faux.', proof: 'Quatre arrêts sur cinq.', trust: 'probable' as const, confirmed: false }], evolution: '', talk: 'Une question courte.', questions: [{ id: 'claude-2027-01-03-1', text: 'Que fais-tu juste après une erreur ?', use: 'Tout se joue là.' }] },
   }
   await db.settings.put({ ...defaultSettings, about })
+  // Un arrêt à expliquer passe avant les questions du jour, en haut de son onglet.
+  await db.signals.add(signal({ id: 'stop', kind: 'arret', date: today, stayed: false, minutes: 20 }))
   open('/jarvis')
-  await press('Pose-moi une question')
+  await press('C’était trop dur')
+  expect(await screen.findByText(/pile au moment où tu apprenais/)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Pose-moi une question' })).toBeNull()
+  await press('Une question')
   await user.type(await screen.findByRole('textbox', { name: /^Tu vises quoi/ }), 'une école')
   await press('Répondre')
   await user.type(await screen.findByRole('textbox', { name: 'Que fais-tu juste après une erreur ?' }), 'je ferme le cahier')
   await press('Répondre')
   await waitFor(async () => expect((await db.settings.get('app'))!.about!.facts).toMatchObject([{ id: 'but' }, { text: 'je ferme le cahier', question: 'Que fais-tu juste après une erreur ?' }]))
+  // Deux questions par jour ; davantage seulement s'il en redemande.
+  await press('Plus tard')
+  await press('Pose-moi une question')
   await press('C’est bon pour aujourd’hui')
   expect(await screen.findByText(/Je ne sais pas encore/)).toBeTruthy()
   await press('C’est faux')

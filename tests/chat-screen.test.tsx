@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** Écran du chat : question envoyée depuis un exercice, attente, réponse signalée puis lue. Le trajet réel est testé dans chat.test.ts. */
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { deleteAllData } from '../src/backup/backup-service'
@@ -18,6 +18,8 @@ beforeEach(async () => {
   await deleteAllData()
   await relayDb.link.clear()
   await relayDb.messages.clear()
+  await relayDb.threads.clear()
+  localStorage.clear()
   sent = []
   answered = false
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
@@ -54,7 +56,7 @@ it('envoie une réponse à un exercice, attend, puis signale et affiche la corre
   window.location.hash = `#/chapitre/${exercise.chapterId}?vue=exercices`
   render(<App />)
   await userEvent.click(await screen.findByRole('button', { name: /TD Suites, exercice 1/ }))
-  await userEvent.click(await screen.findByRole('button', { name: 'Poser une question' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Demander à Claude' }))
   const field = await screen.findByLabelText('Ta réponse ou ta question')
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Envoyer' }).disabled).toBe(true)
   await userEvent.type(field, 'La suite est')
@@ -82,8 +84,8 @@ it('envoie une réponse à un exercice, attend, puis signale et affiche la corre
   // Une simple question n'est pas un essai : sans fiche, la maîtrise ne change pas.
   expect(await db.attempts.filter((a) => a.targetId === exercise.id && !a.demo).count()).toBe(0)
 
-  await userEvent.click(screen.getByRole('button', { name: 'Effacer la conversation' }))
-  await userEvent.click(screen.getByRole('button', { name: 'Effacer de cet appareil ?' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Effacer toutes les discussions' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Tout effacer de cet appareil ?' }))
   await waitFor(() => expect(screen.queryByText(/Ligne 2 : le signe est faux/)).toBeNull())
 }, 15_000)
 
@@ -98,16 +100,25 @@ it('garde la conversation de Jarvis à part, et montre l’humeur qu’il a choi
   expect(sent[0]!.subject).toMatch(/^Conversation avec Jarvis/)
   const asked = await relayDb.messages.toArray()
   expect(asked.map((m) => m.thread)).toEqual(['jarvis'])
-  await relayDb.messages.add({ ...asked[0]!, id: 'r:1', author: 'claude', text: '[humeur:fier] Trois soirs de suite, bravo.', status: null, unread: false })
+  await relayDb.messages.add({ ...asked[0]!, id: 'reponse-1', author: 'claude', text: '[humeur:fier] Trois soirs de suite, bravo.', status: null, unread: false })
   expect(await screen.findByText('Trois soirs de suite, bravo.')).toBeTruthy()
   expect(screen.getByRole('img', { name: 'Jarvis, fier de toi' })).toBeTruthy()
   expect(screen.queryByText(/\[humeur/)).toBeNull()
 
-  // « Demander à Claude » ne la liste pas parmi les discussions de travail.
-  cleanup()
-  window.location.hash = '#/assistant'
-  render(<App />)
-  await screen.findByRole('heading', { level: 1, name: 'Demander à Claude' })
-  expect(screen.queryByText(/Discussions par tâche/)).toBeNull()
+  // Le travail est juste à côté, sans rien de cette conversation.
+  await userEvent.click(screen.getByRole('link', { name: 'Travail' }))
+  await screen.findByRole('heading', { level: 1, name: 'Travail' })
+  expect(screen.queryByText(/Retrouver un sujet/)).toBeNull()
   expect(screen.queryByText('Trois soirs de suite, bravo.')).toBeNull()
+  // L'onglet ramène au dernier côté regardé, ou à celui où une réponse attend.
+  const tab = () => within(screen.getByRole('navigation', { name: 'Navigation principale' })).getByRole('link', { name: /^Jarvis/ })
+  await waitFor(() => expect(tab().getAttribute('href')).toBe('#/assistant'))
+  await relayDb.messages.update('reponse-1', { unread: true })
+  await waitFor(() => expect(tab().getAttribute('href')).toBe('#/jarvis'))
+  // L'ancienne adresse de cette conversation mène au même endroit.
+  cleanup()
+  window.location.hash = '#/assistant/jarvis'
+  render(<App />)
+  expect(await screen.findByText('Trois soirs de suite, bravo.')).toBeTruthy()
+  expect(window.location.hash).toBe('#/jarvis')
 })
