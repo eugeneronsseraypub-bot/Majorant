@@ -78,7 +78,7 @@ export function AnswerSheet({ exercise, minutes = null, retry = false, helped = 
       <TextArea label="Ta réponse, ou ce qui t’a bloqué" rows={4} value={text} onChange={(value) => { announce(); setText(value) }} />
       <Choice label="Tu l’as fait comment ?" values={[...autonomyLevels].reverse()} labels={autonomyLabels} value={autonomy} onChange={setAutonomy} />
       <NumberField label="Durée réelle (min), si tu la connais" value={duration} onChange={setDuration} />
-      <p className="text-sm text-muted">Claude corrige ce qu’il voit et remplit la fiche : résultat, ce qui n’a pas marché, ce qu’il fallait faire. Tu pourras la corriger. Ta copie passe par ton relais, puis par Claude : n’y montre pas ton nom.</p>
+      <p className="text-sm text-muted">Ta copie passe par ton relais, puis par Claude : n’y montre pas ton nom.</p>
     </FormSheet>
   )
 }

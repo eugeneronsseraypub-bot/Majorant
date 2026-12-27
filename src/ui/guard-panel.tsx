@@ -15,7 +15,7 @@ export function GuardPanel() {
   const { guard } = useLaunches()
   return (
     <div className="space-y-3">
-      <p className="text-[15px]">Majorant ne peut pas bloquer ton iPhone. L’Accès guidé d’Apple le peut : il verrouille l’écran sur une seule application, sans rien installer.</p>
+      <p className="text-[15px]">Majorant ne peut pas bloquer ton iPhone, mais l’Accès guidé d’Apple le peut.</p>
       <ol className="space-y-3">
         {steps.map((step, i) => (
           <li key={step.title} className="flex gap-3">
@@ -26,7 +26,7 @@ export function GuardPanel() {
       </ol>
       <Notice>Pendant l’Accès guidé, l’appel d’urgence par les boutons et la détection des accidents sont coupés. Termine-le pour t’en servir.</Notice>
       <label className="flex min-h-12 items-center gap-3 text-[15px]">
-        <span className="min-w-0 flex-1"><span className="block font-medium">Me le rappeler au départ</span><span className="block text-sm text-muted">Quand le réglage de l’iPhone est fait.</span></span>
+        <span className="min-w-0 flex-1"><span className="block font-medium">Me le rappeler au départ</span></span>
         <input type="checkbox" className="switch" aria-label="Me le rappeler au départ" checked={guard} onChange={() => setGuard(!guard)} />
       </label>
     </div>

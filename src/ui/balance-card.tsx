@@ -7,7 +7,7 @@ import { useWorkspace } from './workspace'
 
 export function BalanceSection() {
   const { ws, today } = useWorkspace()
-  const { course, practice, share, target, state } = useMemo(() => balanceOf(ws, today), [ws, today])
+  const { course, practice, target, state } = useMemo(() => balanceOf(ws, today), [ws, today])
   if (course + practice === 0) return null
   const percent = Math.round((course / (course + practice)) * 100)
   return (
@@ -22,7 +22,7 @@ export function BalanceSection() {
           <span className="absolute -inset-y-1 w-0.5 rounded-full bg-ink" style={{ left: `${Math.round(target * 100)}%` }} />
         </div>
         <p className="text-[15px] leading-snug">{balanceAdvice[state]}</p>
-        <p className="mt-1 text-sm text-muted">Repère : {target === 0.5 ? 'moitié de cours, une khôlle approche' : 'un tiers de cours'}.{share === null && ' Les durées sont estimées quand rien n’est chronométré.'}</p>
+        <p className="mt-1 text-sm text-muted">Repère : {target === 0.5 ? 'moitié de cours, une khôlle approche' : 'un tiers de cours'}.</p>
       </Card>
     </Section>
   )

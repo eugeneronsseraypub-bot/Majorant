@@ -198,7 +198,6 @@ function DaySlots({ date, plan, onOpen, onWork, compact }: { date: ISODate; plan
         </div>
       )}
       {!compact && nextStudy && (bySlot.get(nextStudy.id)?.length ?? 0) > 0 && <Hint start={nextStudy.start} title={bySlot.get(nextStudy.id)![0]!.title} />}
-      {onWork && !compact && plan && plan.items.length > 0 && <p className="px-1 pt-1 text-sm text-muted">Prévision recalculée chaque jour, à partir de tes tâches, de tes échéances et de tes essais.</p>}
     </div>
   )
 }

@@ -86,7 +86,7 @@ export function ChapterReviewSheet({ chapter, onClose }: { chapter: Chapter; onC
           ))}
         </ul>
       )}
-      <p className="mb-2 text-sm font-medium text-muted">Comment ça s’est passé ? La prochaine révision en dépend.</p>
+      <p className="mb-2 text-sm font-medium text-muted">Comment ça s’est passé ?</p>
       <OutcomeButtons
         stage={chapter.reviewStage}
         onChoose={(outcome) => {

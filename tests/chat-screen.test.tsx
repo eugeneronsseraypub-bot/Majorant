@@ -84,10 +84,37 @@ it('envoie une réponse à un exercice, attend, puis signale et affiche la corre
   // Une simple question n'est pas un essai : sans fiche, la maîtrise ne change pas.
   expect(await db.attempts.filter((a) => a.targetId === exercise.id && !a.demo).count()).toBe(0)
 
+  // Rien ne traîne sous la saisie : tout le reste est derrière un seul bouton.
+  expect(screen.queryByText(/passent par ton relais/)).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'Options de la conversation' }))
+  expect(screen.getByText(/passent par ton relais/)).toBeTruthy()
   await userEvent.click(screen.getByRole('button', { name: 'Effacer toutes les discussions' }))
   await userEvent.click(screen.getByRole('button', { name: 'Tout effacer de cet appareil ?' }))
   await waitFor(() => expect(screen.queryByText(/Ligne 2 : le signe est faux/)).toBeNull())
 }, 15_000)
+
+it('ouvre Travail sur le dernier message et Jarvis en haut, puis descend quand un message arrive', async () => {
+  await connectRelay('https://relais.test#code-de-connexion-de-test', 'iPhone')
+  const message = (id: string, thread: string) => ({ id, thread, author: 'moi' as const, text: `Message ${id}`, photos: [], subject: null, context: '', createdAt: new Date().toISOString(), sentAt: null, status: 'repondu' as const, error: '', unread: false })
+  await relayDb.messages.bulkAdd([message('travail-1', ''), message('jarvis-1', 'jarvis')])
+  Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 5000 })
+  const scroll = vi.spyOn(window, 'scrollTo')
+  const last = () => scroll.mock.calls.at(-1)
+  window.location.hash = '#/assistant'
+  render(<App />)
+  expect(await screen.findByText('Message travail-1')).toBeTruthy()
+  await waitFor(() => expect(last()).toEqual([0, 5000]))
+
+  // Même avec un échange tout récent, Jarvis s'ouvre en haut.
+  await userEvent.click(within(screen.getByRole('main')).getByRole('link', { name: 'Jarvis' }))
+  expect(await screen.findByText('Message jarvis-1')).toBeTruthy()
+  expect(last()).toEqual([0, 0])
+  await relayDb.messages.add(message('jarvis-2', 'jarvis'))
+  expect(await screen.findByText('Message jarvis-2')).toBeTruthy()
+  await waitFor(() => expect(last()).toEqual([0, 5000]))
+  scroll.mockRestore()
+  Reflect.deleteProperty(document.documentElement, 'scrollHeight')
+})
 
 it('garde la conversation de Jarvis à part, et montre l’humeur qu’il a choisie', async () => {
   await connectRelay('https://relais.test#code-de-connexion-de-test', 'iPhone')

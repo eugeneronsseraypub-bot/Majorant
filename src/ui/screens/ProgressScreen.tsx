@@ -138,7 +138,6 @@ function Overview() {
         )}
       </p>
       <ProgressChart key={period} points={points} labels={points.map((p) => labelOf(p, period))} title="Maîtrise" />
-      <p className="mt-1 px-1 text-sm text-muted">Calculée sur les exercices réussis, jamais sur ton ressenti.</p>
     </section>
   )
 }
@@ -163,7 +162,7 @@ function ActivityGrid() {
           />
         ))}
       </div>
-      <p className="mt-2.5 px-1 text-sm text-muted">{run > 1 ? `${run} jours d’affilée. ` : ''}Une case vide veut dire « rien de noté », pas « rien de fait ».</p>
+      <p className="mt-2.5 px-1 text-sm text-muted">{run > 1 ? `${run} jours d’affilée. ` : ''}Case vide : rien de noté.</p>
     </Section>
   )
 }

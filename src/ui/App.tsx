@@ -66,7 +66,7 @@ export function App() {
 function Shell() {
   const { pathname } = useLocation()
   useEffect(() => {
-    // Le chat se place lui-même sur le dernier message.
+    // Travail se place lui-même sur le dernier message. Tout le reste s'ouvre en haut, Jarvis compris.
     if (!pathname.startsWith('/assistant')) void window.scrollTo(0, 0)
   }, [pathname])
   // Notification touchée alors que l'application est déjà ouverte.

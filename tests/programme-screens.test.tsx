@@ -46,7 +46,7 @@ it('récite les points dus l’un après l’autre, puis s’arrête', async () 
   await userEvent.click(screen.getByRole('button', { name: 'Commencer à réciter' }))
   expect(await screen.findByText('1 sur 2')).toBeTruthy()
   // La méthode de travail accompagne toujours la tâche.
-  expect(screen.getByText(/Cours fermé, écris chaque point de mémoire/)).toBeTruthy()
+  expect(screen.getByText(/sans support. Compare ensuite/)).toBeTruthy()
   expect(screen.queryByText('Majorée et minorée.')).toBeNull()
   await userEvent.click(screen.getByRole('button', { name: 'Comparer' }))
   expect(screen.getByText('Majorée et minorée.')).toBeTruthy()
@@ -95,7 +95,7 @@ it('retrouve la même conversation de travail partout, chaque sujet gardant son 
   expect(screen.getByText('Par où commencer ?')).toBeTruthy()
 
   // Un sujet seul, puis tout de nouveau.
-  await userEvent.click(screen.getByText('Retrouver un sujet (1)'))
+  await userEvent.click(screen.getByRole('button', { name: 'Options de la conversation' }))
   await userEvent.click(screen.getByRole('link', { name: /^DM 4.+/ }))
   expect(await screen.findByText('Tout voir')).toBeTruthy()
   expect(screen.getByText('Par où commencer ?')).toBeTruthy()

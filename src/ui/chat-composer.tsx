@@ -15,9 +15,9 @@ import { VoiceCall } from './voice-call'
 /** Un brouillon pour Jarvis, un pour le travail, gardés tant que l'application reste ouverte : on peut aller vérifier son cours avant d'envoyer. */
 const drafts = new Map<string, { text: string; photos: string[] }>()
 
-/** Où vont les messages. Sous la saisie, hors de la partie qui reste à l'écran. */
+/** Où vont les messages. Dans les options de la conversation, pas sous la saisie. */
 export const ComposerNote = () => (
-  <p className="px-1 text-sm text-muted">Ta question et tes photos passent par ton relais, puis par Claude. Évite d’y montrer ton nom.{canRecord() && ' Une dictée est transcrite par Cloudflare, qui n’en garde rien.'}</p>
+  <p className="px-1 text-sm text-muted">Tes messages et tes photos passent par ton relais, puis par Claude : n’y montre pas ton nom.{canRecord() && ' Une dictée est transcrite par Cloudflare, qui n’en garde rien.'}</p>
 )
 
 export function Composer({ thread, subject = null, draft = '', onFree, onSent }: {

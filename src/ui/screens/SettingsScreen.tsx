@@ -9,7 +9,7 @@ import { addDays, formatLongDate, formatMinutes, mondayOf, toISODate, weekLetter
 import { clearChat } from '../../relay/chat-service'
 import { Field, FieldRow } from '../components/fields'
 import { Mascot } from '../components/Mascot'
-import { Button, Card, ConfirmButton, Notice, Page, RowChevron, Section, Segmented } from '../components/primitives'
+import { Button, Card, ConfirmButton, FoldedSection, Notice, Page, RowChevron, Section, Segmented } from '../components/primitives'
 import { Sheet } from '../components/Sheet'
 import { ReminderPanel } from '../reminder-panel'
 import { RelayPanel } from '../relay-panels'
@@ -41,7 +41,7 @@ export function SettingsScreen() {
         <Mascot mood="content" size={44} animate={false} />
         <span className="min-w-0 flex-1">
           <span className="block font-medium">Personnalisation</span>
-          <span className="text-sm text-muted">Caractère de Jarvis, thème, animations</span>
+          <span className="text-sm text-muted">Jarvis, thème, animations</span>
         </span>
         <RowChevron />
       </Link>
@@ -55,11 +55,20 @@ export function SettingsScreen() {
             {target('Jour de semaine', settings.weekdayMinutes, 'weekdayMinutes')}
             {target('Week-end, par jour', settings.weekendMinutes, 'weekendMinutes')}
           </FieldRow>
-          <p className="mt-3 text-sm text-muted">Les jours où l’emploi du temps contient des créneaux de travail personnel, ce sont eux qui comptent.</p>
+          <p className="mt-3 text-sm text-muted">Tes créneaux de travail personnel passent avant.</p>
         </Card>
       </Section>
 
-      <Section title="Alternance des semaines">
+      <Section title="Notification du soir">
+        <ReminderPanel />
+      </Section>
+
+      <Section title="Assistant IA">
+        <RelayPanel />
+      </Section>
+
+      {/* Ce qui se règle une fois : replié. */}
+      <FoldedSection title="Alternance des semaines">
         <Card>
           <Segmented
             label="Semaine actuelle"
@@ -69,27 +78,19 @@ export function SettingsScreen() {
               void updateSettings({ weekAReference: choice === 'aucune' ? null : choice === 'A' ? mondayOf(today) : addDays(mondayOf(today), -7) })
             }
           />
-          <p className="mt-3 text-sm text-muted">Indique la semaine en cours. À corriger au retour des vacances si l’alternance a glissé.</p>
+          <p className="mt-3 text-sm text-muted">Choisis la semaine en cours.</p>
         </Card>
-      </Section>
+      </FoldedSection>
 
-      <Section title="Notification du soir">
-        <ReminderPanel />
-      </Section>
-
-      <Section title="Bloquer l’iPhone au départ">
+      <FoldedSection title="Bloquer l’iPhone au départ">
         <Card><GuardPanel /></Card>
-      </Section>
+      </FoldedSection>
 
-      <Section title="Assistant IA">
-        <RelayPanel />
-      </Section>
-
-      <Section title="Widgets de l’iPhone">
+      <FoldedSection title="Widgets de l’iPhone">
         <WidgetPanel />
-      </Section>
+      </FoldedSection>
 
-      <Section title="Données">
+      <FoldedSection title="Données">
         <Card className="space-y-3">
           <StorageLine />
           {hasDemo ? (
@@ -99,7 +100,7 @@ export function SettingsScreen() {
           )}
           <ConfirmButton className="w-full" label="Tout effacer sur cet appareil" confirmLabel="Effacer définitivement toutes les données ?" onConfirm={() => void Promise.all([deleteAllData(), clearChat()])} />
         </Card>
-      </Section>
+      </FoldedSection>
     </Page>
   )
 }

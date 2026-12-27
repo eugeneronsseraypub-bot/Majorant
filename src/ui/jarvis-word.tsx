@@ -92,7 +92,6 @@ function StopForm({ stop, onReply }: { stop: Signal; onReply: (reply: string | n
   return (
     <div>
       <p id={label} className="text-[16px] leading-snug font-semibold">{stop.date === today ? 'Tu as arrêté avant l’objectif. C’était quoi, en vrai ?' : 'Hier, tu as arrêté avant l’objectif. C’était quoi, en vrai ?'}</p>
-      <p className="mt-0.5 text-sm text-muted">À force, je saurai intervenir avant.</p>
       <div role="group" aria-labelledby={label} className="mt-3 grid grid-cols-2 gap-2">
         {stopReasons.map((reason) => <Button key={reason} className="px-2" onClick={() => say(reason)}>{reasonLabels[reason]}</Button>)}
       </div>
@@ -101,7 +100,8 @@ function StopForm({ stop, onReply }: { stop: Signal; onReply: (reply: string | n
   )
 }
 
-function QuestionForm({ question, onAnswer }: { question: Question; onAnswer: (text: string) => void }) {
+/** `why` : à quoi servira la réponse. Utile dans « Ce que tu lui as raconté », de trop quand il pose sa question du jour. */
+function QuestionForm({ question, why = false, onAnswer }: { question: Question; why?: boolean; onAnswer: (text: string) => void }) {
   const { today } = useWorkspace()
   const [text, setText] = useState('')
   const label = useId()
@@ -112,7 +112,7 @@ function QuestionForm({ question, onAnswer }: { question: Question; onAnswer: (t
   return (
     <form onSubmit={submit}>
       <p id={label} className="text-[16px] leading-snug font-semibold">{question.text}</p>
-      <p className="mt-0.5 text-sm text-muted">{question.use}</p>
+      {why && <p className="mt-0.5 text-sm text-muted">{question.use}</p>}
       {question.id === 'forme' ? (
         <div role="group" aria-labelledby={label} className="mt-3 grid grid-cols-2 gap-2">
           {dayForms.map((form) => <Button key={form} onClick={() => onAnswer(form)}>{formLabels[form]}</Button>)}
@@ -162,7 +162,7 @@ export function AboutList() {
         <List>
           {entries.map((e) => (
             <li key={e.id} className="px-4 py-3">
-              {editing === e.id && edited ? <QuestionForm question={edited} onAnswer={(text) => save(edited, text)} /> : (
+              {editing === e.id && edited ? <QuestionForm why question={edited} onAnswer={(text) => save(edited, text)} /> : (
                 <>
                   <p className="text-sm font-semibold text-muted">{e.label}</p>
                   <p className="text-[15px] break-words">{e.text}</p>
@@ -176,7 +176,7 @@ export function AboutList() {
           ))}
         </List>
       )}
-      {edited && missing.some((id) => id === editing) && <Card className="mt-3"><QuestionForm key={editing} question={edited} onAnswer={(text) => save(edited, text)} /></Card>}
+      {edited && missing.some((id) => id === editing) && <Card className="mt-3"><QuestionForm key={editing} why question={edited} onAnswer={(text) => save(edited, text)} /></Card>}
       {missing.length > 0 && !missing.some((id) => id === editing) && (
         <>
           <p className="mt-3 px-1 text-[15px] text-muted">Tu peux aussi lui parler de :</p>
@@ -185,7 +185,7 @@ export function AboutList() {
           </div>
         </>
       )}
-      <p className="mt-3 px-1 text-sm text-muted">Ces réponses sont dans tes sauvegardes. Si ton relais est connecté, Claude les lit pour te parler juste. Jarvis ne te les récite pas, et elles ne s’affichent jamais dans une notification.</p>
+      <p className="mt-3 px-1 text-sm text-muted">Dans tes sauvegardes, et lu par Claude si ton relais est connecté. Jamais dans une notification.</p>
     </FoldedSection>
   )
 }

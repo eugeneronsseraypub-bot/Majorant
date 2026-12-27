@@ -69,7 +69,7 @@ export function ReminderPanel() {
       <p className="text-[15px]">
         {empty ? `La notification est réglée à ${reminder.time}, mais ton programme est vide.` : reminder ? `Chaque soir à ${reminder.time}, ton programme arrive sur cet appareil.` : 'Reçois chaque soir ce que tu dois travailler, même si Majorant est fermé.'}
         <span className="block text-sm text-muted">
-          {empty ? 'Aucune notification n’arrivera tant que Majorant ne sait pas quoi te faire travailler.' : reminder ? 'Rien n’est envoyé les soirs où tout est fait. Ouvre Majorant au moins une fois par semaine pour garder un programme à jour.' : 'Les titres de ton programme des sept prochains soirs sont confiés à ton relais.'}
+          {empty ? 'Aucune notification n’arrivera tant que Majorant ne sait pas quoi te faire travailler.' : reminder ? 'Ouvre Majorant au moins une fois par semaine pour garder un programme à jour.' : 'Les titres de ton programme des sept prochains soirs sont confiés à ton relais.'}
         </span>
       </p>
       {empty && <ButtonLink to="/analyse" variant="primary" className="w-full">Faire analyser un cours</ButtonLink>}
@@ -102,7 +102,7 @@ export function ReminderPanel() {
               </label>
             )}
             <TimeField label="Bilan du jour" value={coach.review} onChange={(review) => review !== coach.review && setCoach({ ...coach, review })} />
-            <p className="text-sm text-muted">Efface une heure pour couper ce message. Jarvis ne sait que ce qui est noté dans Majorant, et seulement si l’application a été ouverte depuis.</p>
+            <p className="text-sm text-muted">Efface une heure pour couper ce message.</p>
           </fieldset>
           <Button className="w-full" disabled={busy} onClick={() => void run(testReminder, 'Envoyée. Elle doit s’afficher dans quelques secondes.')}>{busy ? 'Un instant…' : 'Envoyer un essai maintenant'}</Button>
           <ConfirmButton className="w-full" label="Désactiver" confirmLabel="Confirmer ?" onConfirm={() => void run(disableReminder, 'Notification désactivée.')} />

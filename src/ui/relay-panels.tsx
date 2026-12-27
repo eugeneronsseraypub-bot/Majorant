@@ -123,7 +123,7 @@ export function RelayPanel() {
           <p className="text-[15px]">
             Relais connecté.
             <span className="block text-sm text-muted">
-              {link.lastSyncAt ? `Dernier échange : ${new Date(link.lastSyncAt).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.` : 'Pas encore d’échange.'} Claude peut ajouter des tâches et répondre à tes questions. Il ne reçoit que ce que tu lui envoies.
+              {link.lastSyncAt ? `Dernier échange : ${new Date(link.lastSyncAt).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.` : 'Pas encore d’échange.'}
             </span>
           </p>
           {message && <Notice tone={message.tone}>{message.text}</Notice>}
@@ -144,7 +144,7 @@ export function RelayPanel() {
         >
           <p className="text-[15px]">
             Aucune IA n’est connectée.
-            <span className="block text-sm text-muted">Majorant fonctionne entièrement sans elle. Connecte ton relais pour que Claude puisse répondre à tes questions et ajouter des tâches.</span>
+            <span className="block text-sm text-muted">Majorant fonctionne sans elle. Connecte ton relais pour parler à Claude.</span>
           </p>
           {message && <Notice tone={message.tone}>{message.text}</Notice>}
           <TextField label="Code de connexion" value={code} onChange={setCode} required placeholder="https://…" />

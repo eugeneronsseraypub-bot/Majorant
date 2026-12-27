@@ -7,7 +7,7 @@ import { accessoriesOf, acknowledge, earnedBadges, mascotReaction, type MascotPr
 import { Mascot } from './components/Mascot'
 import { useRelayLink } from '../data/relay-db'
 import { emptyVoice, saveVoiceState, useVoiceState } from '../data/voice-store'
-import { daysBetween, formatMinutes, formatShortDate } from '../domain/dates'
+import { formatMinutes, formatShortDate } from '../domain/dates'
 import { aboutOf } from '../pedagogy/acquaintance'
 import { buildDayPlan } from '../planning/engine'
 import { basisOf } from '../planning/voice'
@@ -105,8 +105,6 @@ export function useMascot(place: Place) {
 
 /** Une mission courte vaut mieux que rien : la première du programme qui tient en vingt minutes. */
 const SHORT_MINUTES = 20
-/** Au-delà, une épreuve n'a pas sa place dans « en ce moment ». */
-const SOON_DAYS = 3
 
 /** Haut de l'onglet Jarvis : son mot du moment et ce qu'il peut lancer tout de suite, sans attendre Claude. */
 export function JarvisHeader() {
@@ -124,25 +122,12 @@ export function JarvisHeader() {
   const stern = reaction.big ? null : word.stern
   const event = reaction.line && !stern && !['mission', 'matin', 'libre', 'pas-assez'].includes(reaction.situation)
   const [rated, setRated] = useState<string | null>(null)
-  const exams = ws.deadlines.filter((d) => d.date >= today && daysBetween(today, d.date) <= SOON_DAYS && d.kind !== 'autre' && !reaction.line?.includes(d.title))
-  const facts = [
-    ...exams.map((d) => `${d.title}, ${daysBetween(today, d.date) === 0 ? 'aujourd’hui' : daysBetween(today, d.date) === 1 ? 'demain' : `dans ${daysBetween(today, d.date)} jours`}`),
-    plan.today.length > 0 && `${plan.today.length} chose${plan.today.length > 1 ? 's' : ''} dans ta liste, ${formatMinutes(plan.plannedMinutes)}`,
-  ].filter(Boolean)
   return (
     <>
       <section aria-label="Jarvis" className="mb-3 flex items-end gap-2.5">
         <Mascot mood={stern ?? reaction.mood} size={104} big={reaction.big} greeting={reaction.situation === 'matin'} accessories={accessories} animate={prefs.animations} className="-ml-2" />
         <div className="min-w-0 flex-1 rounded-3xl rounded-bl-md bg-surface px-4 py-3">
           <p className="text-[16px] leading-snug font-medium" aria-live="polite"><span className="block font-semibold">{word.greeting}</span>{event ? reaction.line : word.cheer}</p>
-          {facts.length > 0 && (
-            <>
-              <p className="mt-2 text-[15px] text-muted">En ce moment, tu as :</p>
-              <ul className="mt-0.5 list-disc space-y-0.5 pl-4.5 text-[15px] leading-snug marker:text-accent">
-                {facts.map((fact) => <li key={String(fact)}>{fact}</li>)}
-              </ul>
-            </>
-          )}
           {event && reaction.line && rated !== reaction.line && (
             <div className="-mb-2 -ml-2 flex text-sm">
               <button type="button" className="min-h-11 px-2 font-medium text-accent" onClick={() => { rateTone(reaction.tone, 1); setRated(reaction.line) }}>Ça m’aide</button>
@@ -201,7 +186,7 @@ export function MemoryList() {
   return (
     <FoldedSection title={`Ce qu’il retient de vos discussions${memories ? ` (${memories.length})` : ''}`}>
       {error && <Notice tone="danger">{error}</Notice>}
-      {memories?.length === 0 && <p className="px-1 text-[15px] text-muted">Rien pour l’instant. Dis-lui tes objectifs ou ce qui te bloque : il s’en souviendra et tu pourras l’effacer ici.</p>}
+      {memories?.length === 0 && <p className="px-1 text-[15px] text-muted">Rien pour l’instant.</p>}
       {memories && memories.length > 0 && (
         <List>
           {memories.map((m) => (
@@ -259,11 +244,11 @@ export function MascotSettings() {
   const connected = Boolean(useRelayLink())
   const { voice, pending } = useVoiceState()
   const ownWords = connected && prefs.ownWords !== false
-  const writing = !connected ? 'Il faut ton relais. Sans lui, il choisit parmi des phrases préparées.'
-    : !ownWords ? 'Il choisit parmi des phrases préparées, sans IA.'
-    : pending ? 'Claude est en train d’écrire. D’ici là, des phrases préparées.'
-    : voice ? `Écrits le ${formatShortDate(voice.date)}. Une demande par jour en général, trois au plus, sur ton abonnement.`
-    : 'Pas encore écrits. D’ici là, des phrases préparées.'
+  const writing = !connected ? 'Il faut ton relais.'
+    : !ownWords ? 'Phrases préparées, sans IA.'
+    : pending ? 'Claude est en train d’écrire.'
+    : voice ? `Écrits le ${formatShortDate(voice.date)}.`
+    : 'Pas encore écrits.'
   return (
     <>
       <Card className="mb-3 space-y-1">
@@ -271,16 +256,15 @@ export function MascotSettings() {
         <Slider label="Exigence" value={prefs.demand} onChange={(demand) => set({ demand })} options={[{ value: 1, label: 'Douce' }, { value: 2, label: 'Normale' }, { value: 3, label: 'Haute' }]} />
         <Slider label="Énergie" value={prefs.intensity} onChange={(intensity) => set({ intensity })} options={[{ value: 1, label: 'Sobre' }, { value: 2, label: 'Normale' }, { value: 3, label: 'Expansive' }]} />
         <Slider label="Fréquence" value={prefs.frequency} onChange={(frequency) => set({ frequency })} options={[{ value: 'silencieux', label: 'Silence' }, { value: 'important', label: 'L’important' }, { value: 'souvent', label: 'Souvent' }]} />
-        <p className="text-sm text-muted">{prefs.demand === 1 ? 'Exigence douce : il encourage, et te laisse arrêter quand tu veux.' : 'Il réclame le temps de travail fixé dans les réglages, trois heures au moins, et te retient si tu arrêtes avant. Il se calme un jour « À plat » et tard le soir.'}</p>
+        <p className="text-sm text-muted">{prefs.demand === 1 ? 'Il encourage, et te laisse arrêter quand tu veux.' : 'Il réclame trois heures au moins, sauf un jour « À plat » et tard le soir.'}</p>
       </Card>
       <Card className="mb-3 divide-y divide-line py-1.5">
         <Switch label="Ses mots écrits par Claude" detail={writing} disabled={!connected} checked={ownWords} onChange={() => { set({ ownWords: !ownWords }); if (ownWords) saveVoiceState(emptyVoice) }} />
-        <Switch label="Apprendre de mes habitudes" detail="Il retient quand tu commences, quand tu arrêtes et ce qui te relance. Dans Majorant seulement." checked={prefs.learn !== false} onChange={() => set({ learn: prefs.learn === false })} />
-        <Switch label="Discret en cours" detail="Il se tait pendant ton emploi du temps." checked={prefs.discreetInClass} onChange={() => set({ discreetInClass: !prefs.discreetInClass })} />
+        <Switch label="Apprendre de mes habitudes" detail="Dans Majorant seulement." checked={prefs.learn !== false} onChange={() => set({ learn: prefs.learn === false })} />
+        <Switch label="Discret en cours" checked={prefs.discreetInClass} onChange={() => set({ discreetInClass: !prefs.discreetInClass })} />
         <Switch label="Animations" checked={prefs.animations} onChange={() => set({ animations: !prefs.animations })} />
       </Card>
       <ConfirmButton quiet className="w-full" label="Réinitialiser Jarvis" confirmLabel="Revenir au caractère d’origine ?" onConfirm={resetJarvis} />
-      <p className="mt-1 px-1 text-sm text-muted">Ces réglages restent sur cet appareil. Jarvis apprend aussi de tes « Ça m’aide » et « Pas pour moi ».</p>
     </>
   )
 }

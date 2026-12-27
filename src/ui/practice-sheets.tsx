@@ -202,7 +202,6 @@ export function ExerciseSheet({ exercise, minutes = null, helped = false, onEdit
       {connected && (
         <div>
           <Button variant={onSaved ? 'primary' : 'secondary'} className="w-full" onClick={() => setAnswering(true)}>Envoyer ma réponse</Button>
-          <p className="mt-1.5 text-sm text-muted">Claude la corrige et remplit la fiche à ta place.</p>
           <Button className="mt-3 w-full" onClick={() => {
             const path = threadPath(exerciseThread(exercise, chapter(exercise.chapterId)?.status === 'connu'))
             // La discussion peut être l'écran du dessous : la feuille se referme d'elle-même.
@@ -305,7 +304,7 @@ export function SkillSheet({ skill, onEdit, onClose }: { skill: Skill; onEdit: (
             options={skillLevelLabels.slice(1).map((label, i) => ({ value: i + 1, label }))}
             onChange={(level) => void assessSkill(skill.id, level === skill.level ? 0 : level)}
           />
-          <p className="mt-1.5 text-sm text-muted">À titre indicatif : seuls tes exercices font monter le niveau.</p>
+          <p className="mt-1.5 text-sm text-muted">Seuls tes exercices font monter le niveau.</p>
         </div>
         <Button variant="ghost" className="w-full" onClick={onEdit}>Modifier la compétence</Button>
       </div>

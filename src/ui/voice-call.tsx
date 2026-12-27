@@ -206,7 +206,7 @@ export function VoiceCall({ onClose }: { onClose: () => void }) {
           {phase === 'parole' && <Button variant="primary" className={bigButton} onClick={() => void listen()}>{muted ? 'Parler' : 'Je te coupe'}</Button>}
           {phase === 'pause' && <Button variant="primary" className={bigButton} onClick={() => void listen()}>Parler</Button>}
           {busy && <Button className={bigButton} onClick={onClose}>Terminer</Button>}
-          <p className="text-center text-sm text-muted">Ta voix passe par ton relais, est transcrite par Cloudflare, puis oubliée. Seul le texte est gardé.</p>
+          <p className="text-center text-sm text-muted">Cloudflare transcrit ta voix, puis l’oublie. Seul le texte est gardé.</p>
         </div>
       </div>
     </dialog>

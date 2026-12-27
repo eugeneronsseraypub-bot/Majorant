@@ -104,8 +104,8 @@ export function PortraitSection() {
   const learning = prefs.learn !== false
   const habits = habitsOf(ws, today)
   const wait = portraitWait(ws, today)
-  const status = !learning ? 'Il n’apprend plus de tes habitudes. Tu peux le réactiver dans ses réglages.'
-    : !connected ? 'Le portrait est écrit par Claude : il faut ton relais. Tes habitudes, elles, sont comptées ici.'
+  const status = !learning ? 'Il n’apprend plus de tes habitudes.'
+    : !connected ? 'Le portrait est écrit par Claude : il faut ton relais.'
     : pending ? 'Claude est en train de l’écrire. Il sera là d’ici quelques minutes.'
     : wait ?? 'Il écrira le prochain dans un instant.'
   const redraw = () => {
@@ -117,7 +117,7 @@ export function PortraitSection() {
     <FoldedSection title={`Ce que Jarvis a compris de toi${portrait ? ` (${formatShortDate(portrait.date)})` : ''}`}>
       {portrait && (
         <>
-          <p className="mb-2 px-1 text-[15px] text-muted">Écrit par Claude d’après ton travail noté. Il peut se tromper : c’est toi qui tranches, et il en tient compte.</p>
+          <p className="mb-2 px-1 text-[15px] text-muted">Écrit par Claude d’après ton travail noté. Il peut se tromper : c’est toi qui tranches.</p>
           {portrait.evolution && <p className="mb-3 rounded-2xl bg-surface px-4 py-3 text-[15px] leading-snug"><span className="block text-sm font-semibold text-muted">Ce qui a changé</span>{bindPunctuation(portrait.evolution)}</p>}
           {portrait.traits.length > 0 && <List>{portrait.traits.map((trait) => <TraitItem key={trait.text} trait={trait} />)}</List>}
           <p className="mt-3 rounded-2xl bg-surface px-4 py-3 text-[15px] leading-snug"><span className="block text-sm font-semibold text-muted">Comment il compte te parler</span>{bindPunctuation(portrait.talk)}</p>
@@ -134,7 +134,7 @@ export function PortraitSection() {
           ))}
         </ul>
       ) : (
-        <p className="mt-1 px-1 text-[15px] text-muted">Je ne sais pas encore. Il me faut au moins cinq jours où tu commences et arrêtes dans Majorant : compte deux à trois semaines.</p>
+        <p className="mt-1 px-1 text-[15px] text-muted">Je ne sais pas encore : il me faut deux à trois semaines.</p>
       )}
       <p aria-live="polite" className="mt-4 px-1 text-[15px]">{status}</p>
       {error && <Notice tone="danger">{error}</Notice>}
@@ -150,7 +150,7 @@ export function PortraitSection() {
           <ul className="mt-1 space-y-1.5 text-[15px] leading-snug">{past.map((p) => <li key={p.date}><span className="text-muted">{formatShortDate(p.date)} : </span>{bindPunctuation(p.text)}</li>)}</ul>
         </div>
       )}
-      <p className="mt-3 px-1 text-sm text-muted">Il ne note que ce que tu fais dans Majorant : départs, arrêts, messages reçus. Rien de ton téléphone. {connected ? 'Claude lit ce résumé par ton relais.' : 'Tout reste sur cet appareil et dans tes sauvegardes.'}</p>
+      <p className="mt-3 px-1 text-sm text-muted">Il ne voit que Majorant, rien de ton téléphone.{connected && ' Claude lit ce résumé par ton relais.'}</p>
     </FoldedSection>
   )
 }

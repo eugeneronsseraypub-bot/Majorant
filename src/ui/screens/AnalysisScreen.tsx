@@ -116,7 +116,7 @@ export function AnalysisScreen() {
   }
   return (
     <Page back={back} title="Analyser un cours">
-      <p className="-mt-2 mb-5 text-[15px] text-muted">Claude relève les compétences, le cours à réciter et les exercices. Tu relis tout avant de l’ajouter. Joins le cours et le TD du même chapitre.</p>
+      <p className="-mt-2 mb-5 text-[15px] text-muted">Joins le cours et le TD du même chapitre. Tu relis tout avant l’ajout.</p>
       {photographing && (
         <PhotoCourseSheet
           links={{ subjectId: target.subjectId, chapterIds: target.chapterId ? [target.chapterId] : [], origin: null }}
@@ -150,7 +150,7 @@ export function AnalysisScreen() {
         <Button variant="primary" className="w-full" disabled={busy !== '' || total === 0 || total > MAX_PAGES || !hasChapter} onClick={() => void send()}>
           {busy || (total > 1 ? `Analyser ${total} pages` : 'Analyser la page')}
         </Button>
-        <p className="text-sm text-muted">Les pages passent par ton relais, puis par Claude. Le relais les efface dès la réponse, ou après un jour. Compte quelques minutes : une analyse consomme plus ton abonnement qu’une question.</p>
+        <p className="text-sm text-muted">Les pages passent par ton relais, qui les efface ensuite, puis par Claude. Compte quelques minutes.</p>
       </div>
     </Page>
   )

@@ -1,4 +1,4 @@
-import { SlidersHorizontal } from 'lucide-react'
+import { Ellipsis } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { canSpeak, say } from '../../audio/speech'
@@ -15,39 +15,56 @@ import { AnswerSheet } from '../answer-sheet'
 import { Composer, ComposerNote } from '../chat-composer'
 import type { ChatEntry } from '../chat-link'
 import { MathText } from '../components/MathText'
-import { Button, ButtonLink, ConfirmButton, Empty, FoldedSection, List, Meta, Page, RowChevron, SubNav } from '../components/primitives'
+import { Button, ButtonLink, ConfirmButton, Empty, List, Meta, Page, RowChevron, Section, SubNav } from '../components/primitives'
 import { splitMood } from '../../pedagogy/mascot'
 import { Mascot } from '../components/Mascot'
-import { JarvisHeader, MemoryList, QuickQuestions } from '../jarvis'
-import { PortraitSection } from '../jarvis-portrait'
-import { AboutList, QuestionCard } from '../jarvis-word'
+import { Sheet } from '../components/Sheet'
+import { JarvisHeader, QuickQuestions } from '../jarvis'
+import { QuestionCard } from '../jarvis-word'
 import { ExerciseSheet } from '../practice-sheets'
 import { ReportCard } from '../report-card'
 import { useWorkspace } from '../workspace'
 
-/** Au-delà, l'onglet Jarvis s'ouvre en haut : son mot du moment, puis la conversation. */
-const RECENT_MS = 30 * 60_000
-
-/** Bas de la conversation : la saisie juste au-dessus du choix Jarvis ou Travail, le dernier message au-dessus d'elle. */
-const END = 'scroll-mb-[calc(110px+env(safe-area-inset-bottom))]'
-
 /** Place des messages : même courte, la conversation pousse la saisie en bas de l'écran. */
-const ROOM = 'min-h-[calc(100dvh-17.25rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))]'
+const ROOM = 'min-h-[calc(100dvh-15.7rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))]'
+
+/**
+ * Va au dernier message et y reste le temps que les photos et les formules s'affichent.
+ * Au premier geste de l'étudiant, il a la main. Rend de quoi tout arrêter.
+ */
+function stayAtEnd(): () => void {
+  const go = () => void window.scrollTo(0, document.documentElement.scrollHeight)
+  go()
+  if (typeof ResizeObserver === 'undefined') return () => undefined
+  const gestures = ['touchstart', 'pointerdown', 'wheel', 'keydown']
+  const observer = new ResizeObserver(go)
+  const stop = () => {
+    observer.disconnect()
+    gestures.forEach((name) => window.removeEventListener(name, stop))
+  }
+  observer.observe(document.body)
+  gestures.forEach((name) => window.addEventListener(name, stop, { passive: true }))
+  return stop
+}
 
 /**
  * Les deux côtés du chat, sous le pouce, juste au-dessus des onglets : on passe de l'un à l'autre sans remonter.
  * À placer en dernier dans la page : il reste ainsi à l'écran partout, et au même endroit des deux côtés.
+ * `more` : le bouton « … » à côté. Tout ce qui ne sert pas à discuter est derrière lui, rien ne traîne sous la saisie.
  */
-function ChatSides({ side }: { side: ChatSide }) {
+function ChatSides({ side, more }: { side: ChatSide; more: ReactNode }) {
   const unread = useUnreadThreads().map((t) => sideOf(t.thread))
   useEffect(() => rememberSide(side), [side])
   const link = (to: string, label: string, own: ChatSide) => ({ to, label, active: side === own, dot: side !== own && unread.includes(own) && 'Nouvelle réponse' })
   return (
-    <div className="sticky bottom-[calc(54px+env(safe-area-inset-bottom))] z-5 -mx-4 -mb-[calc(58px-env(safe-area-inset-bottom))] bg-bg px-4 pb-2 md:bottom-0 md:-mb-12">
-      <SubNav className="" links={[link('/jarvis', 'Jarvis', 'jarvis'), link('/assistant', 'Travail', 'travail')]} />
+    <div className="sticky bottom-[calc(54px+env(safe-area-inset-bottom))] z-5 -mx-4 -mb-[calc(58px-env(safe-area-inset-bottom))] flex items-center gap-2 bg-bg px-4 pb-2 md:bottom-0 md:-mb-12">
+      <SubNav className="flex-1" links={[link('/jarvis', 'Jarvis', 'jarvis'), link('/assistant', 'Travail', 'travail')]} />
+      {more}
     </div>
   )
 }
+
+const moreClass = 'grid size-11 shrink-0 place-items-center rounded-full text-muted active:opacity-80'
 
 const NotConnected = () => (
   <Empty title="Aucune IA n’est connectée" action={<ButtonLink to="/reglages" variant="primary">Ouvrir les réglages</ButtonLink>}>
@@ -91,20 +108,19 @@ export function AssistantScreen() {
   const topic = useMemo(() => (topicId ? describeThread(ws, topicId, today) : null), [ws, topicId, today])
   const titleOf = (id: string) => (id === topicId ? topic?.title : undefined) ?? threads.find((t) => t.id === id)?.title ?? 'Discussion'
   const unread = messages?.some((m) => m.unread) ?? false
-  const end = useRef<HTMLDivElement>(null)
   const count = messages?.length ?? 0
+  const [options, setOptions] = useState(false)
   useEffect(() => {
     if (unread) void (alone ? markChatRead(asked) : markWorkRead())
   }, [unread, alone, asked])
-  useEffect(() => {
-    if (count > 0) end.current?.scrollIntoView?.({ block: 'end' })
-  }, [count, topicId])
+  // Toujours ouvert sur le dernier message.
+  useEffect(() => (count > 0 ? stayAtEnd() : undefined), [count, topicId])
 
   if (asked === JARVIS) return <Navigate to="/jarvis" replace />
   if (link === undefined || !messages) return null
   const go = (path: string, state: ChatEntry) => navigate(path, { replace: true, state: { ...(from && { from }), ...state } })
   return (
-    <Page title="Travail" eyebrow="Tes questions à Claude" back={from ? { to: from, label: 'Retour' } : undefined}>
+    <Page title="Travail" back={from ? { to: from, label: 'Retour' } : undefined}>
       <div className={ROOM}>
         {alone && (
           <div className="mb-4 flex items-center justify-between gap-3 rounded-xl bg-surface pl-3.5 text-[15px]">
@@ -113,9 +129,7 @@ export function AssistantScreen() {
           </div>
         )}
         {messages.length === 0 && link && (
-          <p className="mb-5 text-[15px] text-muted">
-            Un cours, un exercice, une copie à corriger : tout se demande ici, et tout s’y retrouve. Claude répond en quelques secondes. Il peut se tromper, surtout sur une photo : vérifie avec ton cours.
-          </p>
+          <p className="mb-5 text-[15px] text-muted">Un cours, un exercice ou une copie à corriger ? Claude peut se tromper : vérifie avec ton cours.</p>
         )}
         <Messages
           messages={messages}
@@ -125,6 +139,7 @@ export function AssistantScreen() {
         />
         {!link && <NotConnected />}
       </div>
+      {link && from?.startsWith('/document/') && <p className="px-1 text-sm text-muted">Claude ne voit pas la page que tu lisais : joins une photo.</p>}
       {link && (
         <Composer
           thread={topicId ? { id: topicId, title: titleOf(topicId), context: topic?.context ?? '' } : undefined}
@@ -134,83 +149,70 @@ export function AssistantScreen() {
           onSent={() => subject && go(threadPath(topicId), {})}
         />
       )}
-      <div ref={end} className={END} />
-      {link && from?.startsWith('/document/') && <p className="mb-2 px-1 text-sm text-muted">Claude ne voit pas la page que tu lisais : envoie-lui une photo ou recopie le passage.</p>}
-      {link && <ComposerNote />}
-      {topic && link && (
-        <details className="mt-1">
-          <summary className="flex min-h-11 items-center px-1 text-[15px] font-medium text-accent">Ce que Claude reçoit avec ta question</summary>
-          <MathText text={topic.context} className="rounded-xl bg-surface px-3 py-2.5 text-[15px]" />
-        </details>
+      <ChatSides side="travail" more={<button type="button" aria-label="Options de la conversation" className={moreClass} onClick={() => setOptions(true)}><Ellipsis size={22} aria-hidden /></button>} />
+      {options && (
+        <Sheet title="Conversation" onClose={() => setOptions(false)}>
+          <ThreadList threads={threads} onOpen={() => setOptions(false)} />
+          {topic && link && (
+            <details>
+              <summary className="flex min-h-11 items-center px-1 text-[15px] font-medium text-accent">Ce que Claude reçoit avec ta question</summary>
+              <MathText text={topic.context} className="mb-3 rounded-xl bg-sunken px-3 py-2.5 text-[15px]" />
+            </details>
+          )}
+          <ComposerNote />
+          {messages.length > 0 && (alone
+            ? <ConfirmButton quiet className="mt-3 w-full" label="Effacer cette discussion" confirmLabel="Effacer de cet appareil ?" onConfirm={() => void clearChat(asked).then(() => { setOptions(false); return navigate('/assistant', { replace: true }) })} />
+            : <ConfirmButton quiet className="mt-3 w-full" label="Effacer toutes les discussions" confirmLabel="Tout effacer de cet appareil ?" onConfirm={() => void clearWork().then(() => setOptions(false))} />)}
+        </Sheet>
       )}
-      <div className="mt-3"><ThreadList threads={threads} /></div>
-      {messages.length > 0 && (alone
-        ? <ConfirmButton quiet label="Effacer cette discussion" confirmLabel="Effacer de cet appareil ?" onConfirm={() => void clearChat(asked).then(() => navigate('/assistant', { replace: true }))} />
-        : <ConfirmButton quiet label="Effacer toutes les discussions" confirmLabel="Tout effacer de cet appareil ?" onConfirm={() => void clearWork()} />)}
-      <ChatSides side="travail" />
     </Page>
   )
 }
 
-/** Onglet Jarvis : ce qu'il conseille maintenant, la conversation avec lui, ce qu'il sait de toi. */
+/** Onglet Jarvis : ce qu'il conseille maintenant, puis la conversation. Ce qu'il sait de l'étudiant est dans Personnalisation. */
 export function JarvisScreen() {
   const link = useRelayLink()
   const messages = useChat(JARVIS)
   const unread = messages?.some((m) => m.unread) ?? false
-  const end = useRef<HTMLDivElement>(null)
-  const count = messages?.length ?? 0
-  const last = messages?.at(-1)?.createdAt
-  /** La mascotte reste en haut à l'ouverture, sauf si la conversation est en cours ; une nouvelle réponse fait défiler. */
-  const opened = useRef<number | null>(null)
+  const count = messages?.length
+  /** Toujours ouvert en haut, sur Jarvis. Seul un message arrivé depuis fait descendre. */
+  const shown = useRef<number | undefined>(undefined)
   useEffect(() => {
-    if (last === undefined) return
-    const first = opened.current === null
-    if (first) opened.current = count
-    if (first ? Date.now() - Date.parse(last) < RECENT_MS : count !== opened.current) end.current?.scrollIntoView?.({ block: 'end' })
-  }, [count, last])
+    const before = shown.current
+    shown.current = count
+    return before !== undefined && count !== undefined && count > before ? stayAtEnd() : undefined
+  }, [count])
   useEffect(() => {
     if (unread) void markChatRead(JARVIS)
   }, [unread])
 
   if (link === undefined || !messages) return null
   return (
-    <Page title="Jarvis" eyebrow="Ton coach de prépa" action={<Link to="/personnalisation" aria-label="Personnaliser Jarvis" className="grid size-11 shrink-0 place-items-center rounded-full bg-sunken"><SlidersHorizontal size={20} aria-hidden /></Link>}>
+    <Page title="Jarvis">
       <div className={ROOM}>
         <JarvisHeader />
         {/* Ce qu'il veut savoir aujourd'hui : la forme, un arrêt à expliquer, puis ses questions. */}
         <QuestionCard />
-        {messages.length === 0 && link && (
-          <p className="mb-5 text-[15px] text-muted">Organisation, motivation, ce qui te bloque : écris-lui, ou parle-lui. Il répond ici, en quelques secondes. Il peut se tromper.</p>
-        )}
         <Messages messages={messages} />
         {link ? <QuickQuestions /> : <NotConnected />}
       </div>
       {link && <Composer thread={{ id: JARVIS, title: 'Jarvis', context: JARVIS_CONTEXT }} />}
-      <div ref={end} className={END} />
-      {link && <ComposerNote />}
-      <div className="mt-6">
-        <QuestionCard onDemand />
-        <PortraitSection />
-        <AboutList />
-        {link && <MemoryList />}
-      </div>
-      {messages.length > 0 && <ConfirmButton quiet className="mt-4" label="Effacer la conversation" confirmLabel="Effacer de cet appareil ?" onConfirm={() => void clearChat(JARVIS)} />}
-      <ChatSides side="jarvis" />
+      <ChatSides side="jarvis" more={<Link to="/personnalisation" state={{ from: '/jarvis' }} aria-label="Personnaliser Jarvis" className={moreClass}><Ellipsis size={22} aria-hidden /></Link>} />
     </Page>
   )
 }
 
 /** Retrouver un sujet précis : ses échanges seuls, sans les autres. */
-function ThreadList({ threads }: { threads: ChatThread[] }) {
+function ThreadList({ threads, onOpen }: { threads: ChatThread[]; onOpen: () => void }) {
   const unread = new Set(useUnreadThreads().map((t) => t.thread))
   threads = threads.filter((t) => t.id !== JARVIS)
   if (threads.length === 0) return null
   return (
-    <FoldedSection title={`Retrouver un sujet (${threads.length})`}>
+    <Section title="Retrouver un sujet">
       <List>
         {threads.map((t) => (
           <li key={t.id}>
-            <Link to={`${threadPath(t.id)}?seul`} className="flex min-h-14 items-center gap-3 px-4 py-3">
+            <Link to={`${threadPath(t.id)}?seul`} onClick={onOpen} className="flex min-h-14 items-center gap-3 px-4 py-3">
               <span className="min-w-0 flex-1">
                 <span className="block leading-snug break-words">{t.title}</span>
                 <Meta items={[unread.has(t.id) && 'Nouvelle réponse', formatShortDate(toISODate(new Date(t.updatedAt)))]} />
@@ -220,7 +222,7 @@ function ThreadList({ threads }: { threads: ChatThread[] }) {
           </li>
         ))}
       </List>
-    </FoldedSection>
+    </Section>
   )
 }
 

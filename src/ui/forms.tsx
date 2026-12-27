@@ -186,7 +186,7 @@ export function DeadlineForm({ deadline, defaults, onClose }: { deadline?: Deadl
       {questions.length > 0 && (
         <div>
           <CheckList legend={`Questions de cours à savoir par cœur (${chosen.length})`} options={questions.map((k) => ({ id: k.id, label: k.title }))} value={chosen} onChange={set('knowledgeIds')} />
-          <p className="mt-1.5 text-sm text-muted">Coche celles du programme donné par ton professeur. Sans choix, Majorant te fait réciter les définitions, théorèmes et démonstrations de ces chapitres.</p>
+          <p className="mt-1.5 text-sm text-muted">Sans choix : les définitions, théorèmes et démonstrations de ces chapitres.</p>
         </div>
       )}
       <TextArea label="Notes" value={draft.notes} onChange={set('notes')} />
@@ -244,7 +244,7 @@ export function SlotForm({ slot, weekday, onClose }: { slot?: Slot; weekday?: nu
         <SelectField label="Fréquence" value={draft.week} labels={slotWeekLabels} onChange={set('week')} />
       )}
       {draft.kind === 'etude' && (
-        <p className="text-sm text-muted">Les créneaux de travail personnel déterminent le temps disponible du plan de la journée.</p>
+        <p className="text-sm text-muted">Ce créneau compte comme temps disponible.</p>
       )}
     </FormSheet>
   )
@@ -385,12 +385,11 @@ export function SkillForm({ skill, chapterId, onClose }: { skill?: Skill; chapte
       <TextField label="Je sais…" value={draft.label} onChange={set('label')} required placeholder="Montrer qu’une famille est libre" />
       <div>
         <SelectField label="Rang dans le chapitre" value={draft.rank} labels={{ '': 'Pas trié', ...skillRankLabels }} onChange={set('rank')} />
-        <p className="mt-1 text-sm text-muted">Dès qu’une compétence a un rang, l’essentiel passe d’abord et le reste attend.</p>
+        <p className="mt-1 text-sm text-muted">L’essentiel passe d’abord, le reste attend.</p>
       </div>
       {course.length > 0 && (
         <div>
           <CheckList legend="Cours nécessaire (facultatif)" options={course} value={draft.knowledgeIds} onChange={set('knowledgeIds')} />
-          <p className="mt-1 text-sm text-muted">Vérifié en début de séance, et repris après une erreur de cours ou de méthode.</p>
         </div>
       )}
     </FormSheet>
@@ -558,10 +557,10 @@ export function ErrorForm({ entry, defaults, onClose }: { entry?: ErrorEntry; de
               onChange={(stage) => set('stage')(stage === '' ? null : stage)}
             />
           )}
-          <p className="text-sm text-muted">Avec une compétence, l’erreur n’est corrigée que par des exercices réussis. Sans elle, elle revient seulement en révision.</p>
+          <p className="text-sm text-muted">Avec une compétence, seuls des exercices réussis la corrigent.</p>
         </>
       ) : (
-        draft.chapterId && <p className="text-sm text-muted">Ce chapitre n’a pas encore de compétence : l’erreur reviendra en révision, sans exercice pour prouver qu’elle est corrigée.</p>
+        draft.chapterId && <p className="text-sm text-muted">Chapitre sans compétence : l’erreur reviendra seulement en révision.</p>
       )}
     </FormSheet>
   )

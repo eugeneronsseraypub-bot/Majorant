@@ -84,7 +84,7 @@ function Finished({ session: { mastery } }: { session: SkillSession }) {
   return (
     <Card className="mb-7">
       <p className="font-medium">{mastery.missing === null ? 'Compétence maîtrisée, preuves à l’appui.' : 'Rien de plus à faire aujourd’hui.'}</p>
-      <p className="text-sm text-muted">{mastery.missing === null ? 'Un échec ultérieur la rouvrirait.' : mastery.missing}</p>
+      {mastery.missing !== null && <p className="text-sm text-muted">{mastery.missing}</p>}
     </Card>
   )
 }

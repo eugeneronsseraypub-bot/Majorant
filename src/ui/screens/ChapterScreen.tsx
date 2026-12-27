@@ -155,7 +155,6 @@ function Overview({ chapter, progress, onOpen, onShow }: ViewProps & { chapter: 
       ) : (
         <Card className="mb-7">
           <p className="font-medium">Rien de plus à faire aujourd’hui sur ce chapitre.</p>
-          <p className="text-sm text-muted">Les révisions espacées prennent le relais.</p>
         </Card>
       )}
       {reviewDue && <ReviewCard chapter={chapter} onOpen={onOpen} />}
@@ -181,7 +180,7 @@ function Overview({ chapter, progress, onOpen, onShow }: ViewProps & { chapter: 
             ))}
           </List>
         ) : (
-          <p className="px-1 text-[15px] text-muted">Rien de prouvé pour l’instant. Il faut plusieurs réussites sans aide, à des jours différents.</p>
+          <p className="px-1 text-[15px] text-muted">Rien de prouvé pour l’instant.</p>
         )}
       </Part>
 
@@ -299,7 +298,7 @@ function CourseView({ chapter, progress, onOpen }: ViewProps & { chapter: Chapte
           </span>
         }
       >
-        {documents.length > 0 ? <DocumentList documents={documents} /> : <p className="px-1 text-[15px] text-muted">Aucun document. Un cours sur papier s’ajoute en photos.</p>}
+        {documents.length > 0 ? <DocumentList documents={documents} /> : <p className="px-1 text-[15px] text-muted">Aucun document.</p>}
       </Section>
       {chapter.notes && <Section title="Notes"><Card><p className="text-[15px] whitespace-pre-wrap break-words">{chapter.notes}</p></Card></Section>}
     </>

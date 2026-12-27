@@ -75,7 +75,7 @@ export function ExercisesScreen() {
   const others = groups.filter((g) => !g.current)
 
   return (
-    <Page back={{ to: '/', label: 'Aujourd’hui' }} title="Choisir un exercice" eyebrow="Le bouton + le met dans ta liste du jour.">
+    <Page back={{ to: '/', label: 'Aujourd’hui' }} title="Choisir un exercice">
       {ws.exercises.length === 0 ? (
         <Empty title="Aucun exercice enregistré" action={<ButtonLink to="/matieres" variant="primary">Voir mes matières</ButtonLink>}>
           Ouvre un chapitre pour y noter les exercices de ton TD, ou fais analyser le TD.

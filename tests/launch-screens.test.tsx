@@ -114,7 +114,6 @@ it('montre ce que Jarvis a compris, se laisse corriger, et pose des questions à
   open('/jarvis')
   await press('C’était trop dur')
   expect(await screen.findByText(/pile au moment où tu apprenais/)).toBeTruthy()
-  expect(screen.queryByRole('button', { name: 'Pose-moi une question' })).toBeNull()
   await press('Une question')
   await user.type(await screen.findByRole('textbox', { name: /^Tu vises quoi/ }), 'une école')
   await press('Répondre')
@@ -123,6 +122,12 @@ it('montre ce que Jarvis a compris, se laisse corriger, et pose des questions à
   await waitFor(async () => expect((await db.settings.get('app'))!.about!.facts).toMatchObject([{ id: 'but' }, { text: 'je ferme le cahier', question: 'Que fais-tu juste après une erreur ?' }]))
   // Deux questions par jour ; davantage seulement s'il en redemande.
   await press('Plus tard')
+  await waitFor(async () => expect((await db.settings.get('app'))!.about!.skipped).toHaveLength(1))
+  // Ce qu'il sait de l'étudiant n'encombre plus sa conversation : c'est derrière le bouton « … ».
+  expect(screen.queryByRole('button', { name: 'C’est faux' })).toBeNull()
+  fireEvent.click(screen.getByRole('link', { name: 'Personnaliser Jarvis' }))
+  await screen.findByRole('heading', { level: 1, name: 'Personnalisation' })
+  expect(within(screen.getByRole('main')).getByRole('link', { name: 'Jarvis' }).getAttribute('href')).toBe('#/jarvis')
   await press('Pose-moi une question')
   await press('C’est bon pour aujourd’hui')
   expect(await screen.findByText(/Je ne sais pas encore/)).toBeTruthy()

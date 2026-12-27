@@ -60,7 +60,7 @@ export function PhotoCourseSheet({ links, onSaved, onClose }: {
   const tool = 'grid size-11 place-items-center rounded-full bg-sunken disabled:opacity-30'
   return (
     <FormSheet title="Cours en photos" submitLabel="Enregistrer" onClose={onClose} onSubmit={save}>
-      <p className="text-[15px] text-muted">Une photo par page, de face, feuille à plat et bien éclairée. Elles restent consultables hors ligne, même sans IA.</p>
+      <p className="text-[15px] text-muted">Une photo par page, de face, bien éclairée.</p>
       {problem && <Notice tone="danger">{problem}</Notice>}
       {photos.length > 0 && (
         <ol className="space-y-2" aria-label="Pages">
@@ -89,7 +89,6 @@ export function PhotoCourseSheet({ links, onSaved, onClose }: {
       <TextField label="Nom" value={name} onChange={setName} required />
       <SelectField label="Type" value={kind} labels={documentKindLabels} onChange={setKind} />
       {!links && <DocumentLinkFields value={draft} onChange={patch} />}
-      <p className="text-sm text-muted">Encore plus net : le scanner de l’iPhone (application Fichiers, bouton ⋯, « Scanner des documents ») crée un PDF que tu importes ensuite ici comme les autres.</p>
     </FormSheet>
   )
 }

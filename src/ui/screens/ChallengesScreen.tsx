@@ -102,7 +102,6 @@ export function ChallengesScreen() {
             ))}
           </List>
         )}
-        {all && <p className="mt-2 px-1 text-sm text-muted">Trois d’entre elles changent l’allure de Jarvis : l’écharpe, les lunettes et l’étoile.</p>}
         <Button variant={all ? 'secondary' : 'primary'} aria-expanded={all} className={`mt-3 ${bigButton}`} onClick={() => setAll(!all)}>{all ? 'Réduire' : 'Voir mes récompenses'}</Button>
       </Section>
     </Page>
