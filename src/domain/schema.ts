@@ -260,6 +260,93 @@ export const signalSchema = entity.extend({
   reason: z.enum(stopReasons).nullable(),
 })
 
+/** La ville. Le barème est dans planning/city-rules.ts, les noms affichés dans domain/city-labels.ts. */
+export const decorIds = ['banc', 'fanion', 'parterre', 'horloge', 'haie', 'etal', 'fontaine', 'kiosque', 'automate', 'bassin', 'verger', 'oiseaux', 'dirigeable', 'feux', 'neige', 'aurore'] as const
+export const buildingIds = ['immeuble', 'etable', 'fonderie', 'gare', 'chaudiere', 'entrepot', 'parc', 'atelier', 'marche'] as const
+/** Travaux de toute la ville, sans terrain. */
+export const workIds = ['rues', 'lampes', 'arbres', 'train', 'monument'] as const
+export const steamModes = ['priorite', 'normal', 'arret'] as const
+export const goodIds = ['metal', 'vivres'] as const
+export const dayGrades = ['bonne', 'faible', 'vide', 'calme'] as const
+export const contractKinds = ['metal', 'vivres', 'habitants', 'quotas', 'chantiers'] as const
+export const modEffects = ['vapeur', 'metal', 'vivres', 'pieces', 'arrivees'] as const
+const count = z.number().int().min(0)
+const amount = z.number().nonnegative()
+export const cityPlotSchema = z.object({
+  /** Numéro du terrain. */
+  n: count,
+  kind: z.enum(buildingIds),
+  level: z.number().int().positive(),
+  /** Usure, de 0 à 100. À 100, la machine est en panne. */
+  wear: z.number().min(0).max(100),
+  mode: z.enum(steamModes),
+  /** Tout ce qu'il a coûté : la démolition en rend une partie. */
+  paid: z.object({ coins: count, metal: count }),
+})
+export const cityOfferSchema = z.object({ kind: z.enum(contractKinds), tier: z.number().int().min(0).max(2), target: z.number().int().positive(), coins: count, gears: count })
+export const cityReportSchema = z.object({
+  date: isoDate,
+  grade: z.enum(dayGrades),
+  minutes: amount,
+  metal: amount,
+  vivres: amount,
+  coins: amount,
+  /** Habitants arrivés moins habitants partis. */
+  people: z.number().int(),
+  trust: z.number(),
+  /** Habitants qui n'ont pas mangé. */
+  hungry: count,
+  quota: z.enum(['tenu', 'rate']).nullable(),
+  contract: z.enum(['tenu', 'rate']).nullable(),
+  /** Terrains tombés en panne dans la nuit. */
+  broken: z.array(count),
+})
+/** La ville à la fin d'une journée. Les engrenages gagnés par le travail se comptent à part : ce nombre peut être négatif. */
+export const cityStateSchema = z.object({
+  coins: amount,
+  metal: amount,
+  vivres: amount,
+  gears: z.number().int(),
+  people: count,
+  trust: z.number().min(0).max(100),
+  plots: z.array(cityPlotSchema),
+  works: z.record(z.enum(workIds), count),
+  decor: z.array(z.enum(decorIds)),
+  mods: z.array(z.object({ effect: z.enum(modEffects), factor: z.number().positive(), until: isoDate })),
+  contract: z.object({ week: isoDate, offers: z.array(cityOfferSchema), chosen: cityOfferSchema.nullable(), progress: amount, done: z.boolean() }).nullable(),
+  /** Quotas tenus de suite ; négatif s'ils sont ratés. */
+  quotaRun: z.number().int(),
+  /** Journées sans travail noté, de suite. */
+  emptyDays: count,
+  /** Dernières décisions proposées, pour ne pas les revoir trop vite. */
+  seen: z.array(z.string()),
+  chests: z.array(z.object({ date: isoDate, tier: z.enum(['simple', 'beau', 'grand']) })),
+  report: cityReportSchema.nullable(),
+})
+const cityMove = entity.extend({ date: isoDate })
+/**
+ * Journal de la ville : ce que l'étudiant décide, et la ville au soir de chaque journée arrêtée.
+ * Le reste se recalcule à partir du travail noté (planning/city.ts).
+ */
+export const cityMoveSchema = z.discriminatedUnion('kind', [
+  cityMove.extend({ kind: z.literal('fondation') }),
+  /** `minutes`, `goal` : ce qui a compté ce jour-là. Un réglage changé plus tard ne réécrit pas le passé. */
+  cityMove.extend({ kind: z.literal('jour'), minutes: amount, goal: amount, state: cityStateSchema }),
+  /** `date` : la journée qui a gagné le coffre, pas celle où il est ouvert. */
+  cityMove.extend({ kind: z.literal('coffre'), item: z.enum(decorIds) }),
+  cityMove.extend({ kind: z.literal('construire'), plot: count, building: z.enum(buildingIds) }),
+  cityMove.extend({ kind: z.literal('ameliorer'), plot: count }),
+  cityMove.extend({ kind: z.literal('demolir'), plot: count }),
+  cityMove.extend({ kind: z.literal('reparer'), plot: count }),
+  cityMove.extend({ kind: z.literal('regler'), plot: count, mode: z.enum(steamModes) }),
+  cityMove.extend({ kind: z.literal('travaux'), item: z.enum(workIds) }),
+  /** Positif : acheté. Négatif : vendu. */
+  cityMove.extend({ kind: z.literal('commerce'), good: z.enum(goodIds), quantity: z.number().int() }),
+  cityMove.extend({ kind: z.literal('decision'), card: z.string().min(1), option: count }),
+  /** Le contrat signé est gardé en entier : ses chiffres ne bougent plus. */
+  cityMove.extend({ kind: z.literal('contrat'), offer: cityOfferSchema }),
+])
+
 export const portraitThemes = ['declic', 'frein', 'rythme', 'methode', 'moral', 'matiere', 'ambition'] as const
 export const portraitTrusts = ['hypothese', 'probable', 'sur'] as const
 /** Ce que Claude conclut de ses données. Une interprétation, jamais un fait : l'étudiant tranche. */
@@ -329,6 +416,19 @@ export type Figure = z.infer<typeof figureSchema>
 export type Attempt = z.infer<typeof attemptSchema>
 export type AttemptStage = Attempt['stage']
 export type Signal = z.infer<typeof signalSchema>
+export type CityMove = z.infer<typeof cityMoveSchema>
+export type CityState = z.infer<typeof cityStateSchema>
+export type CityPlot = z.infer<typeof cityPlotSchema>
+export type CityOffer = z.infer<typeof cityOfferSchema>
+export type CityReport = z.infer<typeof cityReportSchema>
+export type DecorId = (typeof decorIds)[number]
+export type BuildingId = (typeof buildingIds)[number]
+export type WorkId = (typeof workIds)[number]
+export type SteamMode = (typeof steamModes)[number]
+export type GoodId = (typeof goodIds)[number]
+export type DayGrade = (typeof dayGrades)[number]
+export type ContractKind = (typeof contractKinds)[number]
+export type ModEffect = (typeof modEffects)[number]
 export type StopReason = (typeof stopReasons)[number]
 export type Portrait = z.infer<typeof portraitSchema>
 export type Settings = z.infer<typeof settingsSchema>
@@ -381,5 +481,7 @@ export interface Workspace {
   attempts: Attempt[]
   /** Gestes notés pour que Jarvis apprenne. Du plus ancien au plus récent. */
   signals: Signal[]
+  /** Journal de la ville, du plus ancien au plus récent. Vide tant qu'elle n'est pas fondée. */
+  city: CityMove[]
   settings: Settings
 }

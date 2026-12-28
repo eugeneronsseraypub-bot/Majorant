@@ -44,5 +44,5 @@ export const document = (v: Partial<DocumentMeta> = {}): DocumentMeta => ({
 })
 export const workspace = (v: Partial<Workspace> = {}): Workspace => ({
   subjects: [], chapters: [], tasks: [], deadlines: [], slots: [], skills: [], errors: [], documents: [], reviews: [],
-  knowledge: [], exercises: [], attempts: [], signals: [], settings: defaultSettings, ...v,
+  knowledge: [], exercises: [], attempts: [], signals: [], city: [], settings: defaultSettings, ...v,
 })

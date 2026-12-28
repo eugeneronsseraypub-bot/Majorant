@@ -34,9 +34,9 @@ const seed = async () => {
   await db.skills.bulkAdd([skill({ id: 'k', label: 'Encadrer une suite', knowledgeIds: ['d'] }), skill({ id: 'k2', label: 'Majorer' })])
   await db.exercises.bulkAdd([
     exercise({ id: 'q', title: 'Question 1', stage: 'comprehension' }),
-    exercise({ id: 'a', title: 'TD 1, exercice 1', skillIds: ['k', 'k2'] }),
-    exercise({ id: 'b', title: 'TD 1, exercice 2' }),
-    exercise({ id: 'm', title: 'TD 1, exercice 3', stage: 'intermediaire' }),
+    exercise({ id: 'a', title: 'Poly 1, exercice 1', skillIds: ['k', 'k2'] }),
+    exercise({ id: 'b', title: 'Poly 1, exercice 2' }),
+    exercise({ id: 'm', title: 'Poly 1, exercice 3', stage: 'intermediaire' }),
   ])
 }
 
@@ -55,7 +55,7 @@ it('mène du cours à l’exercice, puis transforme un échec en correction', as
   await report('Réussi', 'Seul')
   await press('Enregistrer')
 
-  expect(await within(await now()).findByRole('heading', { name: 'TD 1, exercice 1' })).toBeTruthy()
+  expect(await within(await now()).findByRole('heading', { name: 'Poly 1, exercice 1' })).toBeTruthy()
   await press('Noter le résultat')
   await report('Échoué', 'Seul')
   // Choisir la cause par son critère.
@@ -68,7 +68,7 @@ it('mène du cours à l’exercice, puis transforme un échec en correction', as
 
   // La séance enchaîne sur un autre exercice du même niveau, en rappelant l'erreur.
   const step = await now()
-  expect(await within(step).findByRole('heading', { name: 'TD 1, exercice 2' })).toBeTruthy()
+  expect(await within(step).findByRole('heading', { name: 'Poly 1, exercice 2' })).toBeTruthy()
   expect(within(step).getByText(/Pas pensé à encadrer/)).toBeTruthy()
   expect(screen.getByLabelText('Étape 3 sur 6, Application directe, à reprendre')).toBeTruthy()
   expect((await db.errors.toArray())[0]).toMatchObject({ category: 'methode', skillIds: ['k'], stage: 'application' })
@@ -79,7 +79,7 @@ it('mène du cours à l’exercice, puis transforme un échec en correction', as
   expect(await screen.findByLabelText('Étape 3 sur 6, Application directe, validée')).toBeTruthy()
   expect((await db.errors.toArray())[0]).toMatchObject({ nextReviewOn: addDays(today, 3) })
   expect(screen.getByText(/À vérifier :/)).toBeTruthy()
-  expect(within(await now()).getByRole('heading', { name: 'TD 1, exercice 3' })).toBeTruthy()
+  expect(within(await now()).getByRole('heading', { name: 'Poly 1, exercice 3' })).toBeTruthy()
   expect(screen.getByText('Fait aujourd’hui (4)')).toBeTruthy()
 }, 20_000)
 
@@ -89,7 +89,7 @@ it('annonce la pause après deux échecs', async () => {
   await db.skills.update('k', { knowledgeIds: [] })
   await db.exercises.delete('q')
   open('/seance/k')
-  for (const title of ['TD 1, exercice 1', 'TD 1, exercice 2']) {
+  for (const title of ['Poly 1, exercice 1', 'Poly 1, exercice 2']) {
     expect(await within(await now()).findByRole('heading', { name: title })).toBeTruthy()
     await press('Noter le résultat')
     await report('Échoué', 'Seul')
@@ -142,7 +142,7 @@ it('relie une erreur de DS à une compétence et propose l’exercice qui la cor
   await press('Voir la correction')
   expect(screen.queryByRole('button', { name: /^Acquis/ })).toBeNull()
   await press('S’exercer')
-  expect(await screen.findByRole('heading', { name: 'TD 1, exercice 3' })).toBeTruthy()
+  expect(await screen.findByRole('heading', { name: 'Poly 1, exercice 3' })).toBeTruthy()
 })
 
 it('ouvre une séance de démonstration depuis le chapitre et la liste des compétences', async () => {

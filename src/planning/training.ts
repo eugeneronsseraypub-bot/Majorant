@@ -14,6 +14,8 @@
  * Dans un chapitre trié, seul l'essentiel est au programme jusqu'à ce qu'il soit solide, puis l'épreuve
  * finale du chapitre (voir pedagogy/priority.ts).
  *
+ * Les exercices des TD, DM et DS passent devant ceux du cours, puis ceux de Claude (voir pedagogy/source.ts).
+ *
  * Tout savoir par cœur est impossible : seuls se récitent le programme de khôlle et les énoncés
  * qu'aucun exercice réussi n'a encore utilisés (voir pedagogy/course-role.ts).
  */
@@ -26,7 +28,7 @@ import { attemptsForSkill, attemptsOn, isProof, knowledgeState, skillMastery, SO
 import { EXPLAIN_METHOD, FINAL_METHOD, practiceMethod, RECALL_METHOD } from '../pedagogy/method'
 import { chapterFocus, heldBack, servesOf } from '../pedagogy/priority'
 import { chapterProgress } from '../pedagogy/progress'
-import { courseOf, missingCourse, nextExercise, skillSession, unknownCourse } from '../pedagogy/session'
+import { courseOf, missingCourse, nextExercise, sheetsLeft, skillSession, unknownCourse } from '../pedagogy/session'
 import { INTERVALS } from '../pedagogy/spaced-repetition'
 import { balanceOf, KHOLLE_SOON_DAYS, type Balance } from './balance'
 import type { WorkItem } from './engine'
@@ -128,7 +130,8 @@ function turn(skill: Skill, ws: Workspace, today: ISODate): number {
   const wait = daysBetween(last.date, today)
   // Chapitre trié : une méthode solide laissée une semaine passe devant les nouvelles, pour ne pas se perdre.
   if (level >= SOLID_LEVEL && skill.rank && wait >= INTERVALS[2]) return 1
-  if (level >= SOLID_LEVEL) return wait >= INTERVALS[1] ? 4 : Infinity
+  // Méthode solide : le reste du TD vient un jour sur deux, plus souvent qu'une simple confirmation.
+  if (level >= SOLID_LEVEL) return wait >= (sheetsLeft(ws, skill).length > 0 ? 2 : INTERVALS[1]) ? 4 : Infinity
   return wait >= 2 ? 1 : 3
 }
 

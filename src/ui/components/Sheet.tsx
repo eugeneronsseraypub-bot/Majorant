@@ -5,7 +5,15 @@ import { ConfirmButton, Notice } from './primitives'
  * Panneau modal : ancré en bas sur téléphone, centré sur ordinateur.
  * <dialog> natif : focus piégé, arrière-plan inerte et touche Échap inclus.
  */
-export function Sheet({ title, onClose, header, closeLabel = header ? 'Annuler' : 'Fermer', children }: { title: string; onClose: () => void; header?: ReactNode; closeLabel?: string; children: ReactNode }) {
+export function Sheet({ title, onClose, header, closeLabel = header ? 'Annuler' : 'Fermer', clear = false, children }: {
+  title: string
+  onClose: () => void
+  header?: ReactNode
+  closeLabel?: string
+  /** Plus bas et sans voile : ce qui est derrière reste visible. */
+  clear?: boolean
+  children: ReactNode
+}) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   useEffect(() => {
@@ -21,7 +29,7 @@ export function Sheet({ title, onClose, header, closeLabel = header ? 'Annuler' 
     <dialog
       ref={ref}
       aria-labelledby={titleId}
-      className="sheet"
+      className={clear ? 'sheet sheet-clear' : 'sheet'}
       onCancel={(event) => {
         // Un choix de fichier abandonné, ou un panneau ouvert par-dessus, envoie le même évènement.
         if (event.target !== event.currentTarget) return

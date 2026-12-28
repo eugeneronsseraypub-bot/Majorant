@@ -23,6 +23,7 @@ import { toISODate } from '../domain/dates'
 import {
   attemptSchema,
   chapterSchema,
+  cityMoveSchema,
   deadlineSchema,
   documentSchema,
   errorSchema,
@@ -68,6 +69,7 @@ const dataSchema = z.object({
   exercises: z.array(exerciseSchema),
   attempts: z.array(attemptSchema),
   signals: z.array(signalSchema),
+  city: z.array(cityMoveSchema),
   settings: settingsSchema.nullable(),
 })
 
@@ -85,6 +87,7 @@ function upgradeData(data: Record<string, unknown>, from: number): Record<string
     current = { ...current, knowledge: knowledge.map(upgradeSourcedToV5), exercises: exercises.map(upgradeSourcedToV5) }
   }
   if (from < 9) current = { ...current, signals: [] }
+  if (from < 14) current = { ...current, city: [] }
   return current
 }
 
@@ -200,7 +203,7 @@ export async function restoreBackup(backup: Backup, mode: RestoreMode): Promise<
   const names = entityTables.filter((name) => name !== 'documents' || includesDocuments)
   const alias =
     mode === 'fusionner'
-      ? sameContent(backup.data, { subjects: await db.subjects.toArray(), chapters: await db.chapters.toArray(), documents: await db.documents.toArray() })
+      ? sameContent(backup.data, { subjects: await db.subjects.toArray(), chapters: await db.chapters.toArray(), documents: await db.documents.toArray(), skills: await db.skills.toArray(), exercises: await db.exercises.toArray() })
       : new Map<string, string>()
 
   // Les nouveaux PDF sont déposés un par un avant le changement : tant qu'aucune fiche ne

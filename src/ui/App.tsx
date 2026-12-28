@@ -1,6 +1,6 @@
 import { BookOpen, CalendarDays, ChartNoAxesColumn, House, Settings, type LucideIcon } from 'lucide-react'
 import { MascotIcon } from './components/Mascot'
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { HashRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { clearDemo } from '../data/demo'
 import { useMascotPrefs } from '../data/jarvis-store'
@@ -35,6 +35,9 @@ import { useDossierSync, useVoiceSync } from './jarvis'
 import { usePortraitSync, useReceivedSync } from './jarvis-portrait'
 import { useReminderSync } from './reminder-panel'
 import { useWorkspace, WorkspaceProvider } from './workspace'
+
+// Le jeu ne pèse rien tant qu'il n'est pas ouvert.
+const CityScreen = lazy(() => import('./screens/CityScreen'))
 
 interface Tab {
   to: string
@@ -94,7 +97,7 @@ function Shell() {
     if (library) void processLibrary().catch(() => undefined)
   }, [library])
   // Rien autour de la mission en cours : ni onglets, ni menu.
-  const focused = pathname === '/focus' || pathname === '/depart'
+  const focused = pathname === '/focus' || pathname === '/depart' || pathname === '/ville'
   return (
     <div className={focused ? 'flex h-dvh flex-col' : 'min-h-dvh md:pl-56'}>
       <div className="status-bar" aria-hidden />
@@ -112,6 +115,7 @@ function Shell() {
         <Route path="/matieres" element={<SubjectsScreen />} />
         <Route path="/progression" element={<ProgressScreen />} />
         <Route path="/progression/competences" element={<SkillsScreen />} />
+        <Route path="/ville" element={<Suspense fallback={<div className="ville flex-1" />}><CityScreen /></Suspense>} />
         <Route path="/progression/erreurs" element={<ErrorsScreen />} />
         <Route path="/progression/defis" element={<ChallengesScreen />} />
         {/* Anciennes adresses. */}

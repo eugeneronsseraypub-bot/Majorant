@@ -224,7 +224,7 @@ it('lance l’exercice de la séance, ou fait écrire les énoncés de mémoire'
   await db.chapters.add(chapter({ id: 'c', subjectId: 's', status: 'en_cours' }))
   await db.knowledge.bulkAdd([knowledge({ id: 'd1', title: 'Borne supérieure' }), knowledge({ id: 'd2', title: 'Théorème de la borne', kind: 'theoreme' })])
   await db.skills.add(skill({ id: 'k', label: 'Encadrer', knowledgeIds: ['d1', 'd2'] }))
-  await db.exercises.add(exercise({ id: 'x', title: 'TD 1', skillIds: ['k'] }))
+  await db.exercises.add(exercise({ id: 'x', title: 'Exercice 1', skillIds: ['k'] }))
   open('/')
   await press(/^Je m’y mets/)
   await press('C’est bon, on y va')

@@ -104,6 +104,30 @@
   background-color: var(--bg);
   color: var(--ink);
 }
+/* La ville a ses propres couleurs : cuivre, laiton et vert-de-gris, quel que soit le thème. */
+.ville {
+  color-scheme: dark;
+  --bg: #14282a;
+  --surface: #1b3436;
+  --surface-2: #24413f;
+  --sunken: #2f4f4c;
+  --ink: #fdf1dd;
+  --muted: #b9cdc2;
+  --line: #365957;
+  --accent: #ffd27a;
+  --accent-soft: #3f4a33;
+  --fill-haut: #ffdf97;
+  --fill-bas: #e2a83f;
+  --on-fill: #2b1a12;
+  --gain: #b4e08a;
+  --gain-soft: #2c4a2c;
+  --gold: #ffd27a;
+  --gold-soft: #4a431f;
+  --danger: #ffa0ba;
+  --danger-soft: #571d33;
+  background-color: var(--bg);
+  color: var(--ink);
+}
 .scene-bivouac {
   --lueur: #ffb25c;
 }
@@ -141,6 +165,7 @@
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-sunken: var(--sunken);
+  --color-surface-2: var(--surface-2, var(--sunken));
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-line: var(--line);
@@ -275,9 +300,18 @@
   .sheet::backdrop {
     background: rgb(12 5 3 / 0.62);
   }
+  .sheet-clear {
+    max-height: 58dvh;
+  }
+  .sheet-clear::backdrop {
+    background: none;
+  }
   @media (min-width: 48rem) {
     .sheet {
       @apply m-auto max-w-lg rounded-2xl;
+    }
+    .sheet-clear {
+      @apply mr-4 mb-4 max-w-md;
     }
   }
 }

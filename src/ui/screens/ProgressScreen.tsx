@@ -12,6 +12,7 @@ import { doneMinutesBetween } from '../../planning/engine'
 import { ButtonLink, Dot, Empty, List, MasteryBar, Measures, Meta, Page, RowChevron, Section, Segmented, SubNav } from '../components/primitives'
 import { ProgressChart, Ring } from '../components/progress-charts'
 import { BalanceSection } from '../balance-card'
+import { CityLink } from '../city/CityLink'
 import { CoverageSection } from '../coverage'
 import { useWorkspace } from '../workspace'
 import { progressLinks } from './SubjectScreens'
@@ -32,6 +33,7 @@ export function ProgressScreen() {
   return (
     <Page title="Progression">
       <SubNav links={progressLinks} />
+      <CityLink />
       {subjects.length > 0 && <Overview />}
       {strong.length > 0 && (
         <Section title="Mes forces" aside={strong.length > SHOWN_STRENGTHS && <Link to="/progression/competences" className="-my-2 inline-flex min-h-11 items-center font-medium text-accent">Tout voir</Link>}>

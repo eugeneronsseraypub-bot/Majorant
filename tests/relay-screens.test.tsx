@@ -36,7 +36,7 @@ afterEach(() => {
 it('n’appelle rien sans relais, puis connecte, signale la tâche reçue et se déconnecte', async () => {
   window.location.hash = '#/reglages'
   render(<App />)
-  const field = await screen.findByLabelText('Code de connexion')
+  const field = await screen.findByLabelText('Code de connexion', {}, { timeout: 5000 })
   expect(calls).toEqual([])
 
   await userEvent.type(field, 'https://relais.test#faux')

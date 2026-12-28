@@ -66,6 +66,7 @@ But : que chaque compétence des chapitres commencés devienne solide, sans en o
 - **Erreurs** : une erreur due n'est comptée que dans la ligne « Revoir n erreurs ».
 - La préparation générale d'une échéance disparaît dès que ses chapitres ont des exercices précis à proposer.
 - **Chapitre trié** (`pedagogy/priority.ts`) : dès qu'une compétence a un rang, l'utile et le bonus attendent que l'essentiel soit solide et que l'épreuve finale soit faite ; le chapitre suivant ne les attend pas. Pas de récitation ni de question de compréhension avant l'exercice : on cherche d'abord. Un exercice raté ou aidé est suivi le même jour d'un exercice proche, un seul. Une méthode solide revient après une semaine, avant les nouvelles. La raison affichée dit où la méthode tombe (`serves`). Un chapitre sans rang garde les règles ci-dessus.
+- **Exercices du professeur d'abord** (`pedagogy/source.ts`, tous les chapitres) : `sourceRank` classe un exercice venu d'un TD, d'un DM ou d'un DS (0), puis du cours ou de l'étudiant (1), puis écrit par Claude (2). Tant qu'une compétence a un exercice de feuille non réussi seul (`sheetsLeft`), il passe avant la récitation, avant la question de compréhension et avant tout exercice de Claude. S'il bloque, une application directe suit. Une compétence solide dont la feuille n'est pas finie revient tous les deux jours. Le barème de maîtrise ne change pas.
 - **Épreuve finale** (`final`) : un vrai sujet, caché des listes, du chat et du dossier tant que l'essentiel n'est pas solide, puis proposé en premier dans son chapitre. L'étudiant peut l'ouvrir avant, en deux temps.
 - `chapterPaces` alimente « Avancement des chapitres » : compétences solides, rythme à tenir, compétences sans exercice adapté. Sans exercice enregistré, une compétence ne peut pas être couverte : l'écran le dit.
 
@@ -83,6 +84,31 @@ Rien de tout cela n'est obligatoire : le travail dû passe devant.
 
 
 `buildDayPlan` remplit la journée dans cet ordre jusqu'au temps disponible : créneaux « travail personnel » restants s'il y en a ce jour-là, sinon objectif des réglages moins le travail déjà fait. Le travail en retard, dû ou prévu aujourd'hui y figure toujours, quitte à annoncer une journée surchargée.
+
+### La ville (`planning/city*.ts`, `data/city-journal.ts`, `ui/city/`)
+
+Un jeu de gestion nourri par le travail noté. L'étudiant dirige la Cité des machines : il choisit quoi bâtir, quoi chauffer, quel contrat signer.
+
+- **Tout se recalcule** : `cityOf(ws, now, demand)` relit le travail noté et le journal `city`, puis rejoue les décisions (`city-sim.ts`). Ouvrir l'application ne rapporte rien.
+- **Barème** : tous les nombres sont dans `city-rules.ts`, et nulle part ailleurs. `tests/city-balance.test.ts` rejoue 114 jours avec un joueur automatique et vérifie qu'il reste toujours quelque chose à améliorer, et qu'une semaine sans travail se rattrape.
+- **Vapeur** : une par minute notée, réussie ou ratée. Elle chauffe les logements et fait tourner les machines, dans l'ordre choisi. Sans travail, il ne reste qu'une veilleuse.
+- **Place limitée** : huit terrains au départ, puis un par chapitre lancé et un par chapitre fini. Démolir rend une partie du prix. Une fonderie enfume les immeubles de son quartier, un entrepôt aide ses voisins.
+- **Devoirs** : un quota chaque jour, calculé sur ce que la ville peut produire si l'objectif est tenu, et un contrat par semaine à choisir parmi trois.
+- **Confiance** : logement, vivres, emplois, cadre de vie, quota. Trop basse, des habitants partent et les rues se vident ; les machines mal chauffées s'usent et tombent en panne. Jamais de perte pour un exercice raté, ni quand `goalOn` vaut zéro ; trois jours de perte au plus d'affilée.
+- **Coffre du soir** : un par jour travaillé, plus grand à l'objectif tenu, avec un objet à choisir parmi deux. La date fixe le tirage. Il n'expire pas.
+- **Journées arrêtées** : hier reste ouvert. Avant, la journée est écrite (`jour`) avec la ville entière : changer l'objectif ou effacer un chapitre ne réécrit plus le passé. « Noter un travail oublié » crée une tâche terminée, qui ne prouve aucune compétence.
+- **Écriture** : `city-journal.ts` relit le journal dans sa transaction et vérifie que la décision est permise. Deux appuis ne paient pas deux fois.
+- **Temps de jeu** : la ville est fermée pendant un chrono et propose de partir après dix minutes par jour (`data/city-visit-store.ts`). Entrées : Progression, et le bilan quand un coffre attend. Rien sur l'accueil.
+
+Dessin (`ui/city/`, un seul canevas 2D, aucune image à télécharger) :
+
+- `light.ts` calcule la hauteur du soleil selon l'heure et la saison ; tout en découle : ciel, couleur de chaque face, ombres, étalonnage.
+- `surfaces.ts` fabrique les matières par bruit procédural : relief, pente en chaque point, rugosité, puis éclairage selon la face.
+- `pen.ts` projette en biais. Avec un `kit`, il pose matières, occlusion, arêtes et reflets du ciel sur les vitres : lent, donc réservé aux vignettes, peintes une fois puis recopiées.
+- `shadow.ts` repasse les mêmes modèles pour en tirer l'ombre au sol et le reflet dans l'eau.
+- `atmosphere.ts` : ciel, houle, reflets, rayons, poussières, grain. Ciel et reflets sont imités, pas calculés comme dans un moteur 3D.
+- `traffic.ts` : voitures qui gardent leur droite, leurs distances et s'arrêtent au passage à niveau.
+- `engine.ts` assemble à 30 images par seconde, s'arrête quand l'écran est caché, reste fixe si l'appareil demande moins de mouvement, et retire des effets si le téléphone ne suit pas. Sans canevas, la liste des terrains suffit pour jouer.
 
 ## Système pédagogique
 
@@ -186,7 +212,7 @@ ZIP contenant `manifest.json`, `data.json` et `files/<id>.pdf`. Les PDF sont éc
 
 À la restauration, tout le fichier est contrôlé avant la première écriture, taille et empreinte des PDF comprises. Les nouveaux PDF sont ensuite déposés, puis une transaction unique change les données ; en cas d'échec, les PDF déposés sont retirés. Le texte des pages n'est pas sauvegardé, il se recalcule.
 
-La fusion compare `updatedAt` et garde le plus récent. `merge.ts` reconnaît d'abord une matière ou un chapitre de même nom et un PDF de même empreinte : la version de l'appareil est gardée, complétée, et tous les liens de la sauvegarde y sont ramenés. `mergeRecord` complète de même une compétence ou un exercice déjà présent : les champs facultatifs absents d'un côté viennent de l'autre, et l'auto-évaluation de l'appareil reste. Les suppressions ne sont pas propagées : il faudrait pour cela des marqueurs de suppression (voir ROADMAP.md).
+La fusion compare `updatedAt` et garde le plus récent. `merge.ts` reconnaît d'abord une matière ou un chapitre de même nom, une compétence de même nom dans le même chapitre, un exercice recopié de même titre dans le même chapitre et un PDF de même empreinte : la version de l'appareil est gardée, complétée, et tous les liens de la sauvegarde y sont ramenés. `mergeRecord` complète de même une compétence ou un exercice déjà présent : les champs facultatifs absents d'un côté viennent de l'autre, et l'auto-évaluation de l'appareil reste. Les suppressions ne sont pas propagées : il faudrait pour cela des marqueurs de suppression (voir ROADMAP.md).
 
 ## Intégration IA
 
@@ -267,6 +293,7 @@ Le service worker met en cache toute l'application, ressources PDF.js comprises.
 - `acquaintance.test.ts` questions, mot du jour, nouvelles en journée, confidences absentes des notifications, fusion
 - `habits.test.ts` habitudes et leurs seuils, phrases qui marchent, journal, service worker, mise à niveau de la base
 - `portrait.test.ts` moment de la demande, confirmation et refus, questions de Claude, aller-retour par le relais
+- `sheets.test.ts` exercices de TD, DM et DS avant les autres, compétences et exercices reconnus à la fusion
 - `priority.test.ts`, `sorted-chapter-screens.test.tsx` chapitre trié, épreuve finale cachée, fin des boucles simulée sur 25 jours, exemple corrigé après cinq minutes, fusion qui complète
 - `camera.test.tsx` petite fenêtre caméra : prise, plusieurs pages, refus, relance, extinction (caméra simulée)
 - `photo-course.test.ts` photos réunies en PDF, ce qui doit être comparé, schémas

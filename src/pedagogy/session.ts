@@ -12,6 +12,7 @@ import { correctionStep, openCycles, type ErrorCycle } from './error-cycle'
 import { attemptsForSkill, attemptsOn, isProof, isRecallable, knowledgeState, MAX_LEVEL, skillMastery, SOLID_LEVEL, STAGE_RANK, type SkillMastery } from './mastery'
 import { pickedExercises, pickedReason } from './picked'
 import { isSpent } from './priority'
+import { isFromSheet } from './source'
 
 export const SESSION_STEPS = 1 + exerciseStages.length
 /** Au-delà, insister fatigue sans apprendre. */
@@ -102,18 +103,42 @@ export function pauseReason(skillId: string, attempts: Attempt[], today: ISODate
   return 'Deux exercices non réussis aujourd’hui. Laisse celle-ci : reprends le cours et le corrigé, puis reviens demain. En attendant, passe à la suite.'
 }
 
-/** Exercice de la première étape non validée ; « a_ajouter » si aucun ne convient. */
+/** Exercices de TD, de DM ou de DS de cette compétence que l'étudiant n'a pas encore réussis seul. */
+export const sheetsLeft = (ws: Workspace, skill: Skill): Exercise[] =>
+  ws.exercises.filter((e) => e.skillIds.includes(skill.id) && !e.final && isFromSheet(e, ws.documents) && !attemptsOn(e.id, ws.attempts).some(isProof))
+
+/**
+ * Étapes à parcourir. Dans un chapitre trié, ou quand le professeur a donné des exercices, une question de
+ * compréhension ne prouve rien et ne tombe pas en DS : on commence par la méthode. Le TD vient tout de suite ;
+ * les étapes plus faciles ne servent que s'il a bloqué.
+ */
+function stagesFor(ws: Workspace, skill: Skill, related: Exercise[], own: Attempt[]): Exercise['stage'][] {
+  const sheets = related.filter((e) => isFromSheet(e, ws.documents)).map((e) => STAGE_RANK[e.stage])
+  const isStuck = own.some((a) => a.result !== 'reussi' || a.autonomy !== 'seul')
+  const first = sheets.length === 0 ? 0 : isStuck ? STAGE_RANK.application : Math.min(STAGE_RANK.intermediaire, ...sheets)
+  return exerciseStages.filter((stage) => STAGE_RANK[stage] >= first && (!skill.rank || stage !== 'comprehension'))
+}
+
+/** Exercice de la première étape non validée ; « a_ajouter » si aucun ne convient. Les étapes franchies, le reste du TD suit. */
 export function nextExercise(ws: Workspace, skill: Skill, today: ISODate, mastery = skillMastery(skill.id, ws.attempts)): Recommendation | null {
-  if (mastery.level === MAX_LEVEL) return null
   const related = ws.exercises.filter((e) => e.skillIds.includes(skill.id) && !e.final)
-  // Chapitre trié : une question de compréhension ne prouve rien et ne tombe pas en DS, on commence par la méthode.
-  const steps = exerciseStages.filter((stage) => !skill.rank || stage !== 'comprehension').map((stage) => exerciseStep(ws, skill, mastery.attempts, stage))
-  const step = steps.find((s) => s.state === 'a_reprendre') ?? steps.find((s) => s.state === 'a_faire')
+  const left = sheetsLeft(ws, skill)
+  const steps = stagesFor(ws, skill, related, mastery.attempts).map((stage) => exerciseStep(ws, skill, mastery.attempts, stage))
+  // Bloqué sur le TD avant toute application : une application directe d'abord, s'il y en a une neuve.
+  const easier = steps.find((s) => s.stage === 'application' && s.state === 'a_faire' && left.length > 0 && related.some((e) => e.stage === 'application' && attemptsOn(e.id, ws.attempts).length === 0))
+  const step = easier ?? steps.find((s) => s.state === 'a_reprendre') ?? steps.find((s) => s.state === 'a_faire')
+  if (!step || mastery.level === MAX_LEVEL) {
+    const exercise = pick(ws, left, 'difficile', today)
+    if (exercise) return { type: 'exercice', exercise, skill, reason: 'Méthode acquise : il reste des exercices de ton prof.' }
+    if (mastery.level === MAX_LEVEL) return null
+  }
   // Toutes les étapes sont franchies : il reste à confirmer au plus haut niveau.
   const stage = (step?.stage ?? 'transversal') as Exercise['stage']
-  const usable = related.filter((e) => fits(e, stage))
+  // Au dernier palier, un exercice du TD laissé de côté vaut mieux qu'un exercice de plus écrit par Claude.
+  const rest = STAGE_RANK[stage] >= STAGE_RANK.difficile && !related.some((e) => fits(e, stage) && left.includes(e)) ? pick(ws, left, stage, today) : null
+  const usable = rest ? [rest] : related.filter((e) => fits(e, stage))
   // Une méthode solide d'un chapitre trié revient de mémoire, quitte à refaire un exercice d'il y a plus d'une semaine.
-  const exercise = pick(ws, usable, stage, today) ?? (skill.rank && mastery.level >= SOLID_LEVEL ? pick(ws, related.filter((e) => e.stage !== 'comprehension'), stage, today, true) : null)
+  const exercise = pick(ws, usable, stage, today) ?? (skill.rank && mastery.level >= SOLID_LEVEL ? pick(ws, related.filter((e) => e.stage !== 'comprehension'), stage, today, true) : null) ?? pick(ws, left, stage, today)
   if (exercise) {
     const reason = step?.state === 'a_reprendre' || exercise.stage !== step?.stage ? mastery.missing! : `Étape ${STAGE_RANK[stage] + 1} sur ${SESSION_STEPS} : ${stageLabels[stage].toLowerCase()}.`
     return { type: 'exercice', exercise, skill, reason }
@@ -151,8 +176,8 @@ export function skillSession(ws: Workspace, skill: Skill, today: ISODate): Skill
   const course1st = theory.next && recall(theory.next, theory.step.state === 'a_reprendre' ? 'Le cours d’abord : un point reste mal su.' : `Étape 1 sur ${SESSION_STEPS} : vérifie le cours sans support.`)
   const candidates = [
     correctionStep(errors),
-    // Chapitre trié : chercher d'abord. Le cours ne revient que si une erreur en vient, ou faute d'exercice.
-    ...(skill.rank ? [...last.filter((r) => r?.type !== 'a_ajouter' || r.spent), course1st, ...last] : [course1st, ...last]),
+    // Chapitre trié, ou exercice du prof à faire : chercher d'abord. Le cours ne revient que si une erreur en vient, ou faute d'exercice.
+    ...(skill.rank || sheetsLeft(ws, skill).length > 0 ? [...last.filter((r) => r?.type !== 'a_ajouter' || r.spent), course1st, ...last] : [course1st, ...last]),
   ].filter((r) => r !== null && r !== undefined)
   const allowed = pause ? candidates.filter((r) => r.type === 'connaissance') : candidates
 

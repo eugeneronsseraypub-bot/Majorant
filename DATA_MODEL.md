@@ -1,6 +1,6 @@
 # Modèle de données
 
-Source de vérité : `src/domain/schema.ts`. Base IndexedDB `majorant`, schéma version 13.
+Source de vérité : `src/domain/schema.ts`. Base IndexedDB `majorant`, schéma version 14.
 
 ## Champs communs
 
@@ -28,6 +28,7 @@ Les dates civiles sont au format `AAAA-MM-JJ` et les heures au format `HH:MM`, e
 | `reviews` | `targetType`, `targetId`, `subjectId`, `outcome`, `minutes`, `date` |
 | `settings` | ligne unique `app` : `weekdayMinutes`, `weekendMinutes`, `weekAReference`, `lastBackupAt`, `aiProviderId`, `focus` (matière du jour, facultatif : `date`, `subjectId`), `about` (facultatif : `name`, `facts`, `skipped`, `days`, `holidayUntil`, `portrait`, `refused`, `path`) |
 | `signals` | `date`, `kind`, `slot`, `text`, `stayed`, `minutes`, `reason` |
+| `city` | `date`, `kind`, puis selon `kind` : `item`, `level`, `coins`, `materials`, `fragments`, `minutes`, `goal`, `work`, `idle`, `loss`, `malus` |
 
 `dueDate` est la date limite ; `plannedFor` est le jour choisi pour travailler.
 
@@ -42,6 +43,8 @@ Dans `knowledge` et `exercises`, `documentId` et `page` sont saisis par l'étudi
 `portrait` : ce que Claude déduit, donc une interprétation. Chaque trait garde sa preuve, sa confiance et `confirmed`. `refused` : traits refusés par l'étudiant, avec sa correction ; `path` : ce qui a changé, portrait après portrait.
 
 `signals` : gestes faits dans Majorant, dont Jarvis apprend. `depart` (minuteur lancé), `arret` et `report` (`text` : la phrase de Jarvis, `stayed` : vrai si l'étudiant est resté, `minutes` au minuteur), `evite` (`text` : la matière laissée par « Autre chose »), `message` (notification arrivée, son moment `slot` et sa phrase), `raison` (`reason`, vide s'il n'a pas voulu le dire). Un arrêt n'est noté que si l'objectif n'était pas tenu. Cent vingt jours au plus ; rien n'est écrit si « Apprendre de mes habitudes » est coupé.
+
+`city` : journal du jeu, une ligne par décision. `fondation` (la ville commence), `construire`, `ameliorer`, `demolir`, `reparer`, `regler` (vapeur d'un terrain), `travaux` (toute la ville), `commerce` (positif : acheté, négatif : vendu), `decision` (carte et choix), `contrat` (gardé en entier), `coffre` (`date` de la journée qui l'a gagné, `item` choisi). `jour` arrête une journée : `minutes`, `goal` et la ville entière à la fin de cette journée. Le reste se rejoue à partir du travail noté. Les identifiants de `fondation`, `coffre-AAAA-MM-JJ` et `jour-AAAA-MM-JJ` sont déduits de leur contenu : rien ne s'enregistre deux fois.
 
 `documentPages` se recalcule à partir des PDF : cette table n'est ni sauvegardée, ni modifiable à la main.
 
@@ -64,6 +67,9 @@ Pour une connaissance ou un exercice, `origin` vaut `personnel` par défaut ; po
 | Résultat de révision | `oublie`, `difficile`, `acquis` |
 | Geste (`signals`) | `depart`, `arret`, `report`, `evite`, `message`, `raison` |
 | Moment d'un message | `visite`, `seance`, `relance`, `retour` |
+| Écriture de la ville (`city`) | `fondation`, `jour`, `coffre`, `construire`, `ameliorer`, `demolir`, `reparer`, `regler`, `travaux`, `commerce`, `decision`, `contrat` |
+| Bilan d'une journée | `bonne`, `faible`, `vide`, `calme` |
+| Bâtiments, travaux et objets de la ville | `buildingIds`, `workIds` et `decorIds` dans `schema.ts` |
 | Raison d'un arrêt | `fatigue`, `difficulte`, `ennui`, `telephone`, `imprevu`, `fini` |
 | Thème d'un trait | `declic`, `frein`, `rythme`, `methode`, `moral`, `matiere`, `ambition` |
 | Confiance d'un trait | `hypothese`, `probable`, `sur` |
@@ -111,6 +117,7 @@ Après une restauration sans PDF, les renvois vers les documents absents sont co
 | 11 | Ajout facultatif de `picked` dans `exercises` et de `focus` dans `settings`. Rien n'est converti, aucune valeur existante n'est modifiée. |
 | 12 | Ajout facultatif de `origin` (`genere`) dans `attempts` et `errors` : essai noté et erreur rédigée par Claude. Rien n'est converti, aucune valeur existante n'est modifiée. |
 | 13 | Ajout facultatif de `rank`, `serves` et `example` dans `skills`, de `serves`, `example` et `final` dans `exercises`. Rien n'est converti, aucune valeur existante n'est modifiée. |
+| 14 | Ajout de la table `city`, vide. Rien n'est converti, aucune valeur existante n'est modifiée. |
 
 ## Faire évoluer le schéma
 

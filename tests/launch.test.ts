@@ -29,10 +29,12 @@ const targetOf = (ws: Workspace) => launchTarget(ws, buildDayPlan(ws, evening).t
 describe('départ en cinq minutes', () => {
   it('donne un premier geste précis pour chaque activité', () => {
     expect(targetOf(workspace({ tasks: [task({ id: 't', kind: 'td', title: 'TD 4', dueDate: today })] }))).toMatchObject({ key: 'task:t', back: '/', first: 'Recopie l’énoncé du premier exercice.' })
-    const skilled = { chapters: [active], skills: [skill({ id: 'k', knowledgeIds: ['def', 'th'] })], exercises: [exercise({ id: 'x', skillIds: ['k'], title: 'TD 1' })] }
+    const skilled = { chapters: [active], skills: [skill({ id: 'k', knowledgeIds: ['def', 'th'] })], exercises: [exercise({ id: 'x', skillIds: ['k'], title: 'Exercice 1' })] }
     // Le cours utile d'abord, puis l'exercice.
     expect(targetOf(workspace({ ...skilled, knowledge: course }))).toMatchObject({ key: 'depart:skill:k', back: '/seance/k', points: ['Borne supérieure', 'Théorème de la borne'] })
-    expect(targetOf(workspace(skilled))).toMatchObject({ key: 'exercise:x', title: 'TD 1', back: '/', points: [] })
+    expect(targetOf(workspace(skilled))).toMatchObject({ key: 'exercise:x', title: 'Exercice 1', back: '/', points: [] })
+    // Un exercice du prof passe avant la récitation.
+    expect(targetOf(workspace({ ...skilled, knowledge: course, exercises: [exercise({ id: 'x', skillIds: ['k'], title: 'TD 1' })] }))).toMatchObject({ key: 'exercise:x', points: [] })
     const reciting = targetOf(workspace({ chapters: [active], knowledge: course }))
     expect(reciting).toMatchObject({ back: '/recitation', points: ['Borne supérieure', 'Théorème de la borne'] })
   })

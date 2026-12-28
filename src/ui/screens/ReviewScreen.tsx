@@ -15,6 +15,7 @@ import { TaskList } from '../components/items'
 import { bigButton, Button, List, Meta, Page, RowChevron, Section } from '../components/primitives'
 import { Scene } from '../components/Scene'
 import { Speech } from '../components/Speech'
+import { CityLink } from '../city/CityLink'
 import { useMascot } from '../jarvis'
 import { useWorkspace } from '../workspace'
 
@@ -86,6 +87,7 @@ export function ReviewScreen() {
       )}
       {hasDetail && <Button variant="primary" aria-expanded={detail} className={`mb-7 ${bigButton}`} onClick={() => setDetail(!detail)}>{detail ? 'Masquer le détail' : 'Voir le détail'}</Button>}
       {!hasDetail && <div className="mb-7" />}
+      <CityLink onlyChest />
 
       {detail && review.improved.length > 0 && (
         <Section title="En progrès">

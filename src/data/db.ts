@@ -2,6 +2,7 @@ import Dexie, { type Table } from 'dexie'
 import type {
   Attempt,
   Chapter,
+  CityMove,
   Deadline,
   DocumentFile,
   DocumentMeta,
@@ -23,7 +24,7 @@ import { upgradeDocumentToV3, upgradeErrorToV4, upgradeSkillToV4, upgradeSourced
  * Version du schéma de données, enregistrée dans chaque sauvegarde.
  * Toute évolution ajoute un bloc `this.version(n)` : ne jamais modifier un bloc publié.
  */
-export const SCHEMA_VERSION = 13
+export const SCHEMA_VERSION = 14
 
 export class MajorantDatabase extends Dexie {
   subjects!: Table<Subject, string>
@@ -41,6 +42,7 @@ export class MajorantDatabase extends Dexie {
   exercises!: Table<Exercise, string>
   attempts!: Table<Attempt, string>
   signals!: Table<Signal, string>
+  city!: Table<CityMove, string>
   settings!: Table<Settings, string>
 
   constructor(name = 'majorant') {
@@ -117,6 +119,8 @@ export class MajorantDatabase extends Dexie {
     this.version(12).stores({})
     // Chapitres triés : `rank`, `serves`, `example` facultatifs sur les compétences, `serves`, `example`, `final` sur les exercices. Rien à convertir, aucune donnée touchée.
     this.version(13).stores({})
+    // Journal de la ville : fondation, achats, coffres ouverts, journées arrêtées. Table ajoutée, aucune donnée touchée.
+    this.version(14).stores({ city: 'id' })
   }
 }
 
@@ -137,6 +141,7 @@ export const entityTables = [
   'exercises',
   'attempts',
   'signals',
+  'city',
 ] as const
 
 export type EntityTableName = (typeof entityTables)[number]

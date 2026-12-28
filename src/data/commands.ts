@@ -25,6 +25,7 @@ const linkedTables = [
   db.exercises,
   db.attempts,
   db.signals,
+  db.city,
 ]
 
 /** `spentMinutes` : durée du minuteur, si la tâche a été faite avec lui. */
@@ -33,6 +34,16 @@ export async function setTaskDone(task: Task, done: boolean, spentMinutes: numbe
     spentMinutes: done ? spentMinutes : null,
     status: done ? 'termine' : 'a_faire',
     completedAt: done ? new Date().toISOString() : null,
+  })
+}
+
+/** Travail fait mais oublié : il compte pour le jour dit, sans rien prouver sur une compétence. */
+export async function noteForgottenWork({ date, minutes, subjectId }: { date: string; minutes: number; subjectId: string | null }, now = new Date()): Promise<void> {
+  // Une heure du soir, ou maintenant si la journée n'est pas finie.
+  const evening = new Date(`${date}T21:00:00`)
+  await tasks.create({
+    title: 'Travail noté après coup', kind: 'autre', status: 'termine', priority: 'normale', estimatedMinutes: minutes, spentMinutes: minutes, dueDate: null, plannedFor: date,
+    completedAt: (evening < now ? evening : now).toISOString(), subjectId, chapterId: null, deadlineId: null, notes: '',
   })
 }
 
