@@ -119,8 +119,9 @@ Tout savoir par cœur est impossible : chaque point de cours a un rôle, déduit
 Tant que rien n'est noté ni lancé dans la journée, le premier bouton de l'accueil lance un départ : dix secondes pour prendre une feuille (vingt avec l'Accès guidé), puis un compte à rebours de cinq minutes avec un seul geste à faire. `launchTarget` donne ce geste ; `launchLine` une réplique par minute, sans blague à l'approche d'une épreuve.
 
 - Quitter Majorant arrête le compte, y revenir le relance. Si l'appareil refuse de garder l'écran allumé, l'écran s'éteint seul : le temps continue alors de compter.
-- Au bout de cinq minutes, le même minuteur continue. S'arrêter reste permis, sans remarque.
-- Un départ est noté sur l'appareil seulement (`majorant-departs`) : il montre qu'on s'y est mis, il ne prouve rien et n'entre ni dans la maîtrise ni dans les sauvegardes.
+- Rien n'oblige à attendre la fin : « J'ai fini » note la tâche ou ouvre la fiche de l'exercice, « Je continue » passe au minuteur ordinaire ou à l'écran suivant. Les boutons ne bougent pas quand les cinq minutes sont faites.
+- Au bout de cinq minutes, le même minuteur continue. S'arrêter reste permis, après une phrase de Jarvis.
+- Un départ est noté au bout de cinq minutes, ou dès que l'étudiant continue ou termine, sur l'appareil seulement (`majorant-departs`) : il montre qu'on s'y est mis, il ne prouve rien et n'entre ni dans la maîtrise ni dans les sauvegardes.
 - Une notification touchée ouvre `/notification`, qui choisit : le départ dans les deux heures après le début de séance si rien n'est commencé, l'accueil sinon.
 - Une application web ne peut pas bloquer l'iPhone. `guard-panel.tsx` explique l'Accès guidé d'Apple et ce qu'il coupe (appel d'urgence par les boutons, détection des accidents).
 

@@ -1,6 +1,6 @@
 /** Focus : une mission, un minuteur, rien d'autre. Le temps se compte même si l'iPhone suspend l'application. */
 import { ChevronDown, Pause, Play } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { setTaskDone } from '../../data/commands'
 import { clearFocus, clockOf, elapsedMs, endLaunch, isForgotten, loadFocus, markLaunched, noteHint, pauseFocus, resumeFocus, useFocus, workedMinutes, type FocusTimer } from '../../data/focus-store'
@@ -9,6 +9,7 @@ import { launchesThisWeek, recordLaunch } from '../../data/launch-store'
 import { noteSignal } from '../../data/signals'
 import { useVoiceState } from '../../data/voice-store'
 import { bindPunctuation, formatMinutes, isLate } from '../../domain/dates'
+import type { Workspace } from '../../domain/schema'
 import { moodOf } from '../../planning/cheer'
 import { effortOn } from '../../planning/drive'
 import { buildDayPlan } from '../../planning/engine'
@@ -18,7 +19,7 @@ import { quitWord } from '../../planning/word'
 import { exerciseThread } from '../../relay/threads'
 import { AskClaude } from '../chat-link'
 import { Mascot } from '../components/Mascot'
-import { bigButton, Button, ButtonLink, ConfirmButton, Meta, Notice } from '../components/primitives'
+import { bigButton, Button, ButtonLink, Meta, Notice } from '../components/primitives'
 import { Ring } from '../components/progress-charts'
 import { Scene } from '../components/Scene'
 import { Speech } from '../components/Speech'
@@ -33,7 +34,10 @@ import { useWorkspace } from '../workspace'
 export function FocusScreen() {
   const timer = useFocus()
   const navigate = useNavigate()
+  const { ws } = useWorkspace()
   const [done, setDone] = useState<{ title: string; minutes: number | null } | null>(null)
+  /** La fiche de l'exercice terminé est ouverte. */
+  const [reporting, setReporting] = useState(false)
   /** Le minuteur s'efface avant que le changement d'écran soit affiché : ne pas renvoyer à l'accueil entre-temps. */
   const leaving = useRef(false)
   const leave = (to: string) => {
@@ -41,12 +45,27 @@ export function FocusScreen() {
     navigate(to, { replace: true })
     clearFocus()
   }
+  const finish = () => {
+    if (!timer) return
+    if (exerciseOf(ws, timer)) {
+      pauseFocus()
+      setReporting(true)
+      return
+    }
+    const minutes = workedMinutes(timer, Date.now())
+    const task = ws.tasks.find((t) => `task:${t.id}` === timer.key)
+    if (task) void setTaskDone(task, true, minutes)
+    setDone({ title: timer.title, minutes })
+    clearFocus()
+  }
   if (leaving.current) return null
-  if (timer?.launch) return <Launch key={timer.key} timer={timer} onLeave={leave} />
-  if (timer) return <Running key={timer.key} timer={timer} onDone={setDone} onLeave={leave} />
+  if (timer?.launch) return <Launch key={timer.key} timer={timer} onFinish={finish} onLeave={leave} />
+  if (timer) return <Running key={timer.key} timer={timer} reporting={reporting} onFinish={finish} onReportClose={() => setReporting(false)} onLeave={leave} />
   if (done) return <Finished {...done} />
   return <Navigate to="/" replace />
 }
+
+const exerciseOf = (ws: Workspace, { key }: FocusTimer) => ws.exercises.find((e) => `exercise:${e.id}` === key)
 
 /** Heure rafraîchie tant que le minuteur tourne. L'heure de départ fait foi, pas ce compteur. */
 function useClock(active: boolean): number {
@@ -91,11 +110,12 @@ function useQuit(elapsed: number, leave: () => void) {
 
 /**
  * Les cinq premières minutes : un compte à rebours, un seul geste à faire, pas de bouton pause.
+ * Rien n'oblige à attendre la fin : continuer ou terminer est possible à tout moment, au même endroit.
  * Quitter Majorant arrête le compte ; revenir le relance. Si l'iPhone n'a pas accepté de garder
  * l'écran allumé, il s'éteindra tout seul : le temps continue alors de compter.
  */
 const BACK_MS = 15_000
-function Launch({ timer, onLeave }: { timer: FocusTimer; onLeave: (to: string) => void }) {
+function Launch({ timer, onFinish, onLeave }: { timer: FocusTimer; onFinish: () => void; onLeave: (to: string) => void }) {
   const { ws, today } = useWorkspace()
   const prefs = useMascotPrefs()
   const running = timer.startedAt !== null
@@ -106,7 +126,7 @@ function Launch({ timer, onLeave }: { timer: FocusTimer; onLeave: (to: string) =
   const elapsed = elapsedMs(timer, now)
   const abandoned = isForgotten(timer, now)
   const reached = !abandoned && elapsed >= LAUNCH_MS
-  const exercise = timer.key.startsWith('exercise:') ? ws.exercises.find((e) => e.id === timer.key.slice('exercise:'.length)) : undefined
+  const exercise = exerciseOf(ws, timer)
   const continues = exercise !== undefined || timer.key.startsWith('task:')
 
   useEffect(() => {
@@ -126,9 +146,12 @@ function Launch({ timer, onLeave }: { timer: FocusTimer; onLeave: (to: string) =
     document.addEventListener('visibilitychange', change)
     return () => document.removeEventListener('visibilitychange', change)
   }, [reached, awake])
+  const count = useCallback(() => {
+    if (markLaunched()) recordLaunch(today)
+  }, [today])
   useEffect(() => {
-    if (reached && markLaunched()) recordLaunch(today)
-  }, [reached, today])
+    if (reached) count()
+  }, [reached, count])
   useEffect(() => {
     if (abandoned) onLeave('/')
   }, [abandoned]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -137,7 +160,29 @@ function Launch({ timer, onLeave }: { timer: FocusTimer; onLeave: (to: string) =
   const line = left !== null && !reached && elapsed - left < BACK_MS ? 'Te revoilà. Le compte t’a attendu, on reprend.' : launchLine(elapsed, today, prefs.humor, mood)
   const week = reached ? launchesThisWeek(today) : 0
   const quit = useQuit(elapsed, () => onLeave('/'))
-  const goOn = () => (continues ? endLaunch() : onLeave(timer.back))
+  /** Arrêter avant la fin : ce qu'il reste, dit une fois. */
+  const [short, setShort] = useState<string | null>(null)
+  const said = quit.said ?? short
+  const stop = () => {
+    if (reached && !short) return quit.ask()
+    if (!short) return setShort(`Plus que ${clockOf(LAUNCH_MS - elapsed)}. Tu arrêtes quand même ?`)
+    if (quit.demanding) noteSignal({ kind: 'arret', stayed: false, minutes: Math.floor(elapsed / 60_000) })
+    onLeave('/')
+  }
+  const stay = () => {
+    quit.stay()
+    setShort(null)
+  }
+  const goOn = () => {
+    count()
+    if (continues) endLaunch()
+    else onLeave(timer.back)
+  }
+  const finish = () => {
+    count()
+    endLaunch()
+    onFinish()
+  }
   const compact = exercise !== undefined && hasStatement(exercise)
   const share = Math.min(1, elapsed / LAUNCH_MS)
   const clock = (
@@ -174,51 +219,39 @@ function Launch({ timer, onLeave }: { timer: FocusTimer; onLeave: (to: string) =
         {exercise && <SourceNote item={exercise} className="mt-4" />}
       </div>
       )}
-      <Aside compact={compact} mascot={<Mascot mood={quit.said ? 'decu' : reached ? 'fete' : 'determine'} posture={reached ? 'debout' : 'lecture'} size={compact ? SMALL : 124} big={!compact && reached && !quit.said && prefs.intensity > 1} animate={prefs.animations} />}>
-        {prefs.frequency !== 'silencieux' && bindPunctuation(quit.said ?? line)}
+      <Aside compact={compact} mascot={<Mascot mood={said ? 'decu' : reached ? 'fete' : 'determine'} posture={reached ? 'debout' : 'lecture'} size={compact ? SMALL : 124} big={!compact && reached && !said && prefs.intensity > 1} animate={prefs.animations} />}>
+        {prefs.frequency !== 'silencieux' && bindPunctuation(said ?? line)}
       </Aside>
-      {reached ? (
-        <div className={compact ? 'flex flex-row-reverse gap-2' : 'space-y-2'}>
-          <Button variant="primary" className={compact ? 'min-h-12 flex-1 text-[17px]' : bigButton} onClick={() => { quit.stay(); goOn() }}>{quit.said ? 'Je reste' : timer.points && timer.points.length > 0 && !continues ? 'Comparer et continuer' : 'Je continue'}</Button>
-          <Button className={compact ? 'min-h-12 flex-1 px-3' : 'w-full'} onClick={quit.ask}>{quit.said ? 'Arrêter quand même' : 'Je m’arrête là'}</Button>
-        </div>
-      ) : (
-        <ConfirmButton quiet className="w-full" label="Arrêter" confirmLabel={`Plus que ${clockOf(LAUNCH_MS - elapsed)}. Arrêter quand même ?`} onConfirm={() => {
-          if (quit.demanding) noteSignal({ kind: 'arret', stayed: false, minutes: Math.floor(elapsed / 60_000) })
-          onLeave('/')
-        }} />
-      )}
+      <div className={`flex shrink-0 gap-2 ${compact ? '*:min-h-12' : '*:min-h-14'}`}>
+        <Button className={said ? 'flex-1 px-3 text-[15px]' : 'px-3'} onClick={stop}>{said ? 'Arrêter quand même' : 'Arrêter'}</Button>
+        {continues && !said && <Button className="flex-1 px-3" onClick={finish}>J’ai fini</Button>}
+        <Button variant="primary" className="flex-1 px-3 text-[17px] whitespace-nowrap" onClick={said ? stay : goOn}>{said ? 'Je reste' : timer.points && timer.points.length > 0 && !continues ? 'Comparer et continuer' : 'Je continue'}</Button>
+      </div>
     </Dusk>
   )
 }
 
-function Running({ timer, onDone, onLeave }: { timer: FocusTimer; onDone: (done: { title: string; minutes: number | null }) => void; onLeave: (to: string) => void }) {
+interface RunningProps {
+  timer: FocusTimer
+  reporting: boolean
+  onFinish: () => void
+  onReportClose: () => void
+  onLeave: (to: string) => void
+}
+function Running({ timer, reporting, onFinish, onReportClose, onLeave }: RunningProps) {
   const { ws, today } = useWorkspace()
   const prefs = useMascotPrefs()
   const running = timer.startedAt !== null
   const now = Math.max(useClock(running), timer.startedAt ?? 0)
   useScreenAwake(running)
-  const [reporting, setReporting] = useState(false)
 
-  const [kind, id = ''] = [timer.key.slice(0, timer.key.indexOf(':')), timer.key.slice(timer.key.indexOf(':') + 1)]
-  const exercise = kind === 'exercise' ? ws.exercises.find((e) => e.id === id) : undefined
+  const id = timer.key.slice(timer.key.indexOf(':') + 1)
+  const exercise = exerciseOf(ws, timer)
   const elapsed = elapsedMs(timer, now)
   const target = timer.minutes === null ? null : timer.minutes * 60_000
   const over = target !== null && elapsed > target
   const forgotten = isForgotten(timer, now)
 
-  const finish = () => {
-    if (exercise) {
-      pauseFocus()
-      setReporting(true)
-      return
-    }
-    const minutes = workedMinutes(timer, Date.now())
-    const task = ws.tasks.find((t) => t.id === id)
-    if (task) void setTaskDone(task, true, minutes)
-    onDone({ title: timer.title, minutes })
-    clearFocus()
-  }
   const stop = () => onLeave(timer.back)
   const quit = useQuit(elapsed, stop)
   const minute = Math.floor(elapsed / 60_000)
@@ -290,7 +323,7 @@ function Running({ timer, onDone, onLeave }: { timer: FocusTimer; onDone: (done:
         <Button className={`flex-1 ${quit.said ? 'text-[15px]' : 'text-[17px]'}`} onClick={quit.ask}>{quit.said ? 'Arrêter quand même' : 'Arrêter'}</Button>
         {quit.said
           ? <Button variant="primary" className="flex-1 text-[17px]" onClick={() => { resumeFocus(); quit.stay() }}>Je reste</Button>
-          : <Button variant="primary" className="flex-[2] text-[17px]" onClick={finish}>{exercise ? 'J’ai fini' : 'Terminer'}</Button>}
+          : <Button variant="primary" className="flex-[2] text-[17px]" onClick={onFinish}>{exercise ? 'J’ai fini' : 'Terminer'}</Button>}
       </div>
       {reporting && exercise && (
         <ExerciseSheet
@@ -299,7 +332,7 @@ function Running({ timer, onDone, onLeave }: { timer: FocusTimer; onDone: (done:
           helped={timer.hint}
           onSaved={stop}
           onSent={onLeave}
-          onClose={() => setReporting(false)}
+          onClose={onReportClose}
         />
       )}
     </Dusk>
