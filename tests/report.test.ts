@@ -5,10 +5,12 @@ import worker from '../relais/src/index'
 import { deleteAllData } from '../src/backup/backup-service'
 import { db } from '../src/data/db'
 import { relayDb } from '../src/data/relay-db'
+import { continuationNote, continueReport, nameParts } from '../src/pedagogy/answer-parts'
 import { discardExercise } from '../src/pedagogy/practice-service'
 import { clearChat, exerciseSubject, isFiling, receiveAnswers, sendQuestion } from '../src/relay/chat-service'
 import { connectRelay, disconnectRelay, syncRelay } from '../src/relay/relay-service'
-import { correctReport, saveReport } from '../src/relay/report-service'
+import type { RelayReport, ReportPart } from '../src/domain/relay'
+import { correctReport, openReport, saveReport } from '../src/relay/report-service'
 import { chapter, exercise, skill, subject } from './factories'
 import { claude, CODE, fakeEnv, RELAY, ROUTINE, signIn, SITE } from './fake-relay'
 
@@ -114,6 +116,70 @@ describe('fiche remplie par Claude', () => {
     expect((await relayDb.link.get('app'))!.unseen).toEqual(['rien, exercice introuvable : Exercice jamais enregistré'])
   })
 
+  const verdicts = (...states: ('juste' | 'a_reprendre' | 'absente')[]) => ({ questions: states.map((verdict, i) => ({ numero: String(i + 1), verdict })) })
+  /** Une réponse envoyée, corrigée, et sa fiche rangée. */
+  const corrected = async (c: Awaited<ReturnType<typeof agent>>, fiche: object, more: Partial<Parameters<typeof sendQuestion>[0]> = {}) => {
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    await send(more)
+    const { id } = await next(c)
+    await c.call('repondre', { id, texte: 'Corrigé.' })
+    expect((await c.call('remplir_fiche', { id, exercice: 'Suite récurrente, ex. 3', ...fiche })).isError).toBe(false)
+    await syncRelay()
+    return id
+  }
+
+  it('complète la fiche quand il ne renvoie que la question ratée', async () => {
+    const c = await agent()
+    const first = await corrected(c, { ...PARTIAL, ...verdicts('juste', 'juste', 'a_reprendre') })
+    expect((await openReport('x'))!.messageId).toBe(first)
+    // Claude n'a vu que la question 3, et la croit seule en cause.
+    const second = await corrected(c, { resultat: 'reussi', questions: [{ numero: 'Question 3', verdict: 'juste' }] }, { answer: { exerciseId: 'x', autonomy: 'seul', minutes: 8 } })
+    const report = (await relayDb.messages.get(second))!.report!
+    expect(report).toMatchObject({ result: 'reussi', cause: null, mistake: '', kept: ['1', '2'] })
+    expect(report.parts).toEqual([1, 2, 3].map((n) => ({ name: String(n), state: 'juste' })))
+    expect((await relayDb.messages.get(first))!.report!.next).toBe(report.attemptId)
+    // Terminé grâce à une correction : jamais une preuve « seul ». L'erreur reste à retravailler.
+    expect((await db.attempts.toArray()).map((a) => [a.result, a.autonomy, a.minutes]).sort()).toEqual([['partiel', 'seul', 22], ['reussi', 'indice', 8]])
+    expect(await db.errors.count()).toBe(1)
+    expect(await openReport('x')).toBeNull()
+  })
+
+  it('se complète aussi depuis la discussion, sans rien redemander', async () => {
+    const c = await agent()
+    await corrected(c, { ...PARTIAL, ...verdicts('juste', 'a_reprendre') })
+    const id = await corrected(c, { resultat: 'reussi', ...verdicts('absente', 'juste') }, { answer: undefined })
+    expect((await relayDb.messages.get(id))!.report).toMatchObject({ result: 'reussi', kept: ['1'] })
+    expect((await db.attempts.toArray()).map((a) => a.autonomy).sort()).toEqual(['indice', 'seul'])
+  })
+
+  it('ne note pas deux fois la même erreur quand la suite est juste mais incomplète', async () => {
+    const c = await agent()
+    await corrected(c, { ...PARTIAL, ...verdicts('juste', 'a_reprendre', 'a_reprendre') })
+    const id = await corrected(c, { ...PARTIAL, cause: 'temps', ce_qui_n_a_pas_marche: 'La 3 manque encore.', ...verdicts('absente', 'juste', 'absente') })
+    expect((await relayDb.messages.get(id))!.report).toMatchObject({ result: 'partiel', cause: 'methode', mistake: PARTIAL.ce_qui_n_a_pas_marche })
+    const [error, ...others] = await db.errors.toArray()
+    expect(others).toEqual([])
+    const attempts = await db.attempts.toArray()
+    expect(attempts.map((a) => a.errorId)).toEqual([error!.id, error!.id])
+    // Retirer un envoi garde l'erreur tant que l'autre s'y rapporte.
+    await discardExercise(attempts[1]!, attempts[1]!.date)
+    expect(await db.errors.count()).toBe(1)
+    await discardExercise(attempts[0]!, attempts[0]!.date)
+    expect(await db.errors.count()).toBe(0)
+  })
+
+  it('repart de zéro quand il refait tout, ou quand la fiche d’avant est retirée', async () => {
+    const c = await agent()
+    await corrected(c, { ...PARTIAL, ...verdicts('juste', 'a_reprendre') })
+    const whole = await corrected(c, { resultat: 'reussi', ...verdicts('juste', 'juste') })
+    expect((await relayDb.messages.get(whole))!.report!.kept).toBeUndefined()
+    expect((await db.attempts.toArray()).map((a) => a.autonomy)).toEqual(['seul', 'seul'])
+    await corrected(c, { ...PARTIAL, ...verdicts('juste', 'a_reprendre') })
+    const removed = (await openReport('x'))!.report.attemptId!
+    await discardExercise((await db.attempts.get(removed))!, (await db.attempts.get(removed))!.date)
+    expect((await openReport('x'))?.report.attemptId).not.toBe(removed)
+  })
+
   it('laisse l’étudiant corriger ou retirer la fiche', async () => {
     await send()
     const c = await agent()
@@ -127,5 +193,43 @@ describe('fiche remplie par Claude', () => {
     expect((await relayDb.messages.get(id))!.report).toMatchObject({ result: 'echec', cause: 'cours' })
     await discardExercise((await db.attempts.toArray())[0]!, first.date)
     expect([await db.attempts.count(), await db.errors.count()]).toEqual([0, 0])
+  })
+})
+
+describe('questions d’un exercice renvoyé par morceaux', () => {
+  const fiche = (parts: ReportPart[] | undefined, v: Partial<RelayReport> = {}): RelayReport => ({ title: 'Ex', question: 'q', result: 'partiel', writing: null, cause: 'calcul', mistake: 'Un signe perdu.', correction: 'Développe.', skills: [], ...(parts && { parts }), ...v })
+  const p = (name: string, state: ReportPart['state']): ReportPart => ({ name, state })
+  const names = (r: RelayReport) => r.parts!.map((x) => `${x.name}:${x.state}`)
+
+  it('reconnaît une question écrite autrement, et ses morceaux', () => {
+    const before = fiche([p('1', 'juste'), p('2a', 'juste'), p('2b', 'a_reprendre'), p('10', 'a_reprendre')])
+    expect(names(continueReport(fiche([p('Question 2) b.', 'juste'), p('Q10', 'juste')]), before).report)).toEqual(['1:juste', '2a:juste', '2b:juste', '10:juste'])
+    // « 2 » juste vaut pour 2a et 2b ; « 1 » ne dit rien de 10.
+    expect(names(continueReport(fiche([p('2', 'juste'), p('1', 'juste')]), before).report)).toEqual(['1:juste', '2a:juste', '2b:juste', '10:a_reprendre'])
+    expect(names(continueReport(fiche([p('10a', 'juste'), p('10b', 'a_reprendre')]), before).report)).toEqual(['1:juste', '2a:juste', '2b:a_reprendre', '10a:juste', '10b:a_reprendre'])
+  })
+
+  it('garde le dernier verdict, même moins bon', () => {
+    const { report } = continueReport(fiche([p('1', 'a_reprendre')]), fiche([p('1', 'juste'), p('2', 'juste'), p('3', 'a_reprendre')]))
+    expect([names(report), report.result]).toEqual([['1:a_reprendre', '2:juste', '3:a_reprendre'], 'partiel'])
+  })
+
+  it('n’appelle pas « aidé » une question qu’il n’avait pas encore envoyée', () => {
+    const later = continueReport(fiche([p('2', 'juste')], { result: 'reussi', cause: null, mistake: '', correction: '' }), fiche([p('1', 'juste'), p('2', 'absente')]))
+    expect(later).toMatchObject({ helped: false, kept: ['1'], report: { result: 'reussi' } })
+  })
+
+  it('fonctionne avec une fiche sans détail', () => {
+    const old = fiche(undefined)
+    expect(continueReport(fiche([p('3', 'juste')], { result: 'reussi' }), old)).toMatchObject({ kept: [], report: { result: 'reussi' } })
+    const done = continueReport(fiche(undefined, { result: 'reussi', cause: null, mistake: '', correction: '' }), fiche([p('1', 'juste'), p('2', 'a_reprendre')]))
+    expect([names(done.report), done.report.result]).toEqual([['1:juste', '2:juste'], 'reussi'])
+  })
+
+  it('dit à Claude ce qui est acquis et ce qui restait', () => {
+    expect(nameParts([p('Question 2', 'juste'), p('1', 'juste')])).toBe('les questions 1 et 2')
+    const note = continuationNote(fiche([p('1', 'juste'), p('2', 'juste'), p('3', 'a_reprendre')]))
+    expect(note).toContain('à compter comme acquis : les questions 1 et 2.')
+    expect(note).toContain('Restait à reprendre : la question 3. Erreur notée alors : Un signe perdu.')
   })
 })

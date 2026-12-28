@@ -1,12 +1,14 @@
 /**
  * Fiche d'un exercice remplie par Claude après correction. Elle devient un essai, et une entrée du carnet
  * si l'exercice n'est pas réussi. L'autonomie et la durée viennent toujours de l'étudiant.
+ * Un exercice renvoyé par morceaux garde une seule fiche, qui se complète (pedagogy/answer-parts.ts) ; chaque envoi reste un essai.
  */
 import { db } from '../data/db'
 import { relayDb, type ChatMessage } from '../data/relay-db'
 import { toISODate } from '../domain/dates'
 import type { RelayReport } from '../domain/relay'
 import type { Attempt, Exercise } from '../domain/schema'
+import { continueReport } from '../pedagogy/answer-parts'
 import { needsAnalysis, recordExercise, reviseExercise, type ExerciseReport } from '../pedagogy/practice-service'
 import { exerciseNamed, isSame } from './names'
 
@@ -21,22 +23,37 @@ async function correctedExercise({ answer, thread }: ChatMessage, title: string)
   return exerciseNamed(discussed, title, undefined, true) ?? exerciseNamed(all, title, undefined, true)
 }
 
+/** Dernière fiche notée de cet exercice, s'il n'est pas encore réussi : la suite s'y ajoute. Une fiche retirée ne compte plus. */
+export async function openReport(exerciseId: string, beforeMessage?: ChatMessage): Promise<{ messageId: string; report: FilledReport } | null> {
+  const filled = await relayDb.messages.filter((m) => m.report?.exerciseId === exerciseId && m.report.attemptId !== undefined && m.id !== beforeMessage?.id && (!beforeMessage || m.createdAt < beforeMessage.createdAt)).toArray()
+  for (const { id, report } of filled.sort((a, b) => b.createdAt.localeCompare(a.createdAt))) {
+    if (await db.attempts.get(report!.attemptId!)) return report!.result === 'reussi' ? null : { messageId: id, report: report! }
+  }
+  return null
+}
+
 /** Reçoit une fiche. Une fiche déjà rangée, ou celle d'une conversation effacée, ne change rien. Rend ce qu'il faut dire si elle est perdue. */
 export async function receiveReport(id: string, report: RelayReport): Promise<string | null> {
   const message = await relayDb.messages.get(report.question)
   if (!message || message.report) return null
   const exercise = await correctedExercise(message, report.title)
   if (!exercise) return `rien, exercice introuvable : ${report.title}`
-  if (needsAnalysis(report) && (!report.cause || !report.mistake)) return `rien, fiche incomplète : ${report.title}`
-  await relayDb.messages.update(message.id, { report: { ...report, id, exerciseId: exercise.id } })
-  if (message.answer) await saveReport(message.id, message.answer.autonomy, message.answer.minutes)
+  const before = await openReport(exercise.id, message)
+  const { report: whole, kept, helped, sameMistake } = continueReport(report, before?.report)
+  if (needsAnalysis(whole) && (!whole.cause || !whole.mistake)) return `rien, fiche incomplète : ${report.title}`
+  await relayDb.messages.update(message.id, { report: { ...whole, id, exerciseId: exercise.id, ...(kept.length > 0 && { kept }) } })
+  if (before) await relayDb.messages.update(before.messageId, { report: { ...before.report, next: id } })
+  // Terminé après une correction : au mieux « avec aide », même si la suite est venue par la discussion.
+  const autonomy = helped && message.answer?.autonomy !== 'corrige' ? 'indice' : message.answer?.autonomy
+  const known = sameMistake ? (await db.attempts.get(before!.report.attemptId!))?.errorId : null
+  if (autonomy) await saveReport(message.id, autonomy, message.answer?.minutes ?? null, known)
   // La fiche s'affiche une fois l'essai noté, pas entre les deux.
   await relayDb.messages.update(message.id, { filing: undefined })
   return null
 }
 
 /** Note l'essai. Répétable : l'essai porte l'identifiant de la fiche. */
-export async function saveReport(messageId: string, autonomy: Attempt['autonomy'], minutes: number | null = null): Promise<void> {
+export async function saveReport(messageId: string, autonomy: Attempt['autonomy'], minutes: number | null = null, errorId: string | null = null): Promise<void> {
   const message = await relayDb.messages.get(messageId)
   const report = message?.report
   if (!message || !report || report.attemptId) return
@@ -49,7 +66,7 @@ export async function saveReport(messageId: string, autonomy: Attempt['autonomy'
     { result, autonomy, writing, minutes, cause, mistake, correction, errorSkillIds: named.length > 0 ? named : exercise.skillIds },
     // Le jour où il a travaillé, même si la correction arrive le lendemain.
     toISODate(new Date(message.createdAt)),
-    { id: report.id },
+    { id: report.id, errorId },
   )
   await relayDb.messages.update(messageId, { report: { ...report, attemptId: attempt.id } })
 }
@@ -61,7 +78,7 @@ export async function correctReport(messageId: string, attempt: Attempt, draft: 
   const { exercise, chapter } = await exerciseOf(report)
   await reviseExercise(attempt, exercise, chapter, draft)
   const { result, writing, cause, mistake, correction } = draft
-  await relayDb.messages.update(messageId, { report: { ...report, result: result!, writing, ...(needsAnalysis(draft) ? { cause, mistake, correction } : { cause: null, mistake: '', correction: '' }) } })
+  await relayDb.messages.update(messageId, { report: { ...report, result: result!, writing, ...(needsAnalysis(draft) ? { cause, mistake, correction } : { cause: null, mistake: '', correction: '' }), ...(result === 'reussi' && report.parts && { parts: report.parts.map((p) => ({ ...p, state: 'juste' as const })) }) } })
 }
 
 async function exerciseOf(report: FilledReport) {

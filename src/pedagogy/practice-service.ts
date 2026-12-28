@@ -24,8 +24,8 @@ export interface ExerciseReport {
 export const needsAnalysis = (report: Pick<ExerciseReport, 'result' | 'writing'>) =>
   report.result === 'echec' || report.result === 'partiel' || report.writing === 'insuffisante'
 
-/** `filled` : fiche remplie par Claude. Son identifiant empêche de la noter deux fois. */
-export async function recordExercise(exercise: Exercise, chapter: Chapter, report: ExerciseReport, today: ISODate, filled?: { id: string }): Promise<Attempt> {
+/** `filled` : fiche remplie par Claude. Son identifiant empêche de la noter deux fois. `errorId` : erreur déjà au carnet, que cet essai n'a pas encore corrigée. */
+export async function recordExercise(exercise: Exercise, chapter: Chapter, report: ExerciseReport, today: ISODate, filled?: { id: string; errorId?: string | null }): Promise<Attempt> {
   const { result, autonomy, writing, minutes } = report
   if (!result) throw new Error('Indique le résultat obtenu.')
   if (!autonomy) throw new Error('Indique si tu as travaillé seul.')
@@ -43,6 +43,7 @@ export async function recordExercise(exercise: Exercise, chapter: Chapter, repor
     if (known) return known
     const error =
       cause &&
+      ((filled?.errorId && (await db.errors.get(filled.errorId))) ||
       (await errors.create({
         subjectId: chapter.subjectId,
         chapterId: chapter.id,
@@ -54,7 +55,7 @@ export async function recordExercise(exercise: Exercise, chapter: Chapter, repor
         correction: report.correction.trim(),
         ...startReviews(today),
         ...origin,
-      }))
+      })))
     const attempt = await attempts.create({
       ...origin,
       chapterId: chapter.id,
@@ -122,11 +123,11 @@ export async function removeAttempt(attempt: Attempt, today: ISODate): Promise<v
   })
 }
 
-/** Retire un essai et l'erreur qu'il avait mise dans le carnet. */
+/** Retire un essai et l'erreur qu'il avait mise dans le carnet, sauf si un autre envoi du même exercice s'y rapporte. */
 export async function discardExercise(attempt: Attempt, today: ISODate): Promise<void> {
   await db.transaction('rw', trackedTables, async () => {
     await removeAttempt(attempt, today)
-    if (attempt.errorId) await db.errors.delete(attempt.errorId)
+    if (attempt.errorId && (await db.attempts.filter((a) => a.errorId === attempt.errorId).count()) === 0) await db.errors.delete(attempt.errorId)
   })
 }
 

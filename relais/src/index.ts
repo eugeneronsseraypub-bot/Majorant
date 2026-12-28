@@ -269,7 +269,7 @@ const tools: Record<string, Tool> = {
     run: setFocus,
   },
   remplir_fiche: {
-    description: 'Remplit la fiche d’un exercice que l’étudiant vient de t’envoyer : résultat, cause de l’erreur, ce qui n’a pas marché, ce qu’il fallait faire. Majorant enregistre l’essai et range l’erreur dans son carnet ; il peut corriger la fiche. Une fiche par réponse. Seulement après avoir refait l’exercice toi-même. À appeler juste après « repondre » : il lit ta correction pendant que tu la remplis.',
+    description: 'Remplit la fiche d’un exercice que l’étudiant vient de t’envoyer : résultat, cause de l’erreur, ce qui n’a pas marché, ce qu’il fallait faire. Majorant enregistre l’essai et range l’erreur dans son carnet ; il peut corriger la fiche. Une fiche par réponse. L’exercice peut arriver en plusieurs envois : après ton indice, il ne renvoie souvent que la question ratée, depuis l’exercice ou par une simple photo dans la discussion. Ce qui était juste est acquis (« sujet » ou « echanges_precedents » le disent) : corrige seulement ce qu’il envoie, ne réclame jamais une question déjà juste, dis-lui en une phrase où il en est, puis remplis de nouveau la fiche avec le verdict de chaque question. Seulement après avoir refait l’exercice toi-même. À appeler juste après « repondre » : il lit ta correction pendant que tu la remplis.',
     input: reportInput,
     readOnly: false,
     run: fillReport,

@@ -75,8 +75,9 @@ export interface ChatMessage {
   /**
    * Fiche remplie par Claude. `attemptId` : essai enregistré, il porte l'identifiant de l'action reçue.
    * Absent tant que l'étudiant n'a pas dit s'il avait travaillé seul.
+   * `kept` : questions déjà justes, reprises de l'envoi précédent. `next` : fiche suivante, qui complète celle-ci.
    */
-  report?: RelayReport & { id: string; exerciseId: string; attemptId?: string }
+  report?: RelayReport & { id: string; exerciseId: string; attemptId?: string; kept?: string[]; next?: string }
 }
 
 export interface ChatThread {

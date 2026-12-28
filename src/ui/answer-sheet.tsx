@@ -1,10 +1,13 @@
 /** Envoyer sa réponse à un exercice : Claude la corrige et remplit la fiche. */
+import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { autonomyLabels, exerciseStageLabels } from '../domain/labels'
 import { autonomyLevels, type Attempt, type Exercise } from '../domain/schema'
+import { continuationNote, missingParts, nameParts, rightParts } from '../pedagogy/answer-parts'
 import { exerciseSubject, sendQuestion } from '../relay/chat-service'
 import { announce, attend } from '../relay/presence'
+import { openReport } from '../relay/report-service'
 import { describeThread, exerciseThread, threadPath } from '../relay/threads'
 import { entryFrom } from './chat-link'
 import { NumberField, TextArea } from './components/fields'
@@ -41,6 +44,8 @@ export function AnswerSheet({ exercise, minutes = null, retry = false, helped = 
   const [duration, setDuration] = useState(minutes)
   const dictation = useDictation((said) => setText((current) => joinText(current, said)))
   useEffect(() => attend(), [])
+  const before = useLiveQuery(() => openReport(exercise.id), [exercise.id])?.report
+  const [right, missing] = before ? [rightParts(before), missingParts(before)] : [[], []]
 
   const close = () => {
     drafts.set(exercise.id, { text, photos: pictures.photos })
@@ -53,7 +58,8 @@ export function AnswerSheet({ exercise, minutes = null, retry = false, helped = 
     const id = exerciseThread(exercise, chapter(exercise.chapterId)?.status === 'connu')
     const topic = describeThread(ws, id, today)
     const skills = ws.skills.filter((s) => exercise.skillIds.includes(s.id)).map((s) => s.label)
-    const subject = exerciseSubject(exercise, [`Niveau : ${exerciseStageLabels[exercise.stage]}`, ...(skills.length > 0 ? [`Compétences : ${skills.join(' ; ')}`] : []), `Il dit l’avoir fait : ${autonomyLabels[autonomy].toLowerCase()}`])
+    const before = await openReport(exercise.id)
+    const subject = exerciseSubject(exercise, [...(before ? [continuationNote(before.report)] : []), `Niveau : ${exerciseStageLabels[exercise.stage]}`, ...(skills.length > 0 ? [`Compétences : ${skills.join(' ; ')}`] : []), `Il dit l’avoir fait : ${autonomyLabels[autonomy].toLowerCase()}`])
     // L'envoi continue seul : son état s'affiche sous la réponse, dans la discussion.
     void sendQuestion({ text, photos: pictures.photos, subject, thread: { id, title: topic?.title ?? exercise.title, context: topic?.context ?? '' }, answer: { exerciseId: exercise.id, autonomy, minutes: duration } })
     drafts.delete(exercise.id)
@@ -64,6 +70,7 @@ export function AnswerSheet({ exercise, minutes = null, retry = false, helped = 
   return (
     <FormSheet title="Ma réponse" onClose={onClose} onSubmit={send} submitLabel="Envoyer" closeLabel="Fermer" onDismiss={close}>
       <h3 className="text-xl font-bold break-words">{exercise.title}</h3>
+      {right.length > 0 && missing.length > 0 && <Notice>Déjà juste : {nameParts(right)}. Envoie seulement {nameParts(missing)}, le reste est gardé.</Notice>}
       <FoldedStatement exercise={exercise} />
       <PhotoThumbs photos={pictures.photos} onRemove={pictures.remove} />
       {pictures.error && <Notice tone="danger">{pictures.error}</Notice>}

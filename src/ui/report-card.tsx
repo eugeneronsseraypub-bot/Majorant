@@ -1,9 +1,12 @@
 /** Fiche remplie par Claude, sous sa correction. L'étudiant garde le dernier mot : il la corrige ou la retire. */
+import { Check, RotateCcw } from 'lucide-react'
 import { useState } from 'react'
 import type { ChatMessage } from '../data/relay-db'
 import { attemptResultLabels, autonomyLabels, errorCategoryLabels, writingLabels } from '../domain/labels'
+import type { ReportPart } from '../domain/relay'
 import { autonomyLevels, type Attempt, type Exercise } from '../domain/schema'
 import { formatMinutes } from '../domain/dates'
+import { nameParts, partsOf, rightParts } from '../pedagogy/answer-parts'
 import { discardExercise, type ExerciseReport } from '../pedagogy/practice-service'
 import { isFiling } from '../relay/chat-service'
 import { correctReport, saveReport } from '../relay/report-service'
@@ -15,6 +18,25 @@ import { FormSheet } from './components/Sheet'
 import { ExerciseSheet } from './practice-sheets'
 import { ReportFields } from './report-fields'
 import { useWorkspace } from './workspace'
+
+/** Où en est chaque question. L'icône et le mot portent l'information, pas la couleur seule. */
+function Parts({ parts, kept }: { parts: ReportPart[]; kept: string[] }) {
+  if (parts.length === 0) return null
+  const states = { juste: 'juste', a_reprendre: 'à reprendre', absente: 'pas encore envoyée' }
+  return (
+    <>
+      <ul aria-label="Questions" className="mt-3 flex flex-wrap gap-2 text-sm font-medium">
+        {parts.map((p) => (
+          <li key={p.name} className={`flex min-h-8 items-center gap-1.5 rounded-full px-3 ${p.state === 'juste' ? 'bg-gain-soft text-gain' : 'bg-surface'}`}>
+            {p.state === 'juste' ? <Check size={15} aria-hidden /> : <RotateCcw size={14} aria-hidden className="text-muted" />}
+            {p.name} <span className={p.state === 'juste' ? 'sr-only' : 'font-normal text-muted'}>{states[p.state]}</span>
+          </li>
+        ))}
+      </ul>
+      {kept.length > 0 && <p className="mt-2 text-sm text-muted">Gardé de ton envoi d’avant : {nameParts(parts.filter((p) => kept.includes(p.name)))}.</p>}
+    </>
+  )
+}
 
 export function ReportCard({ question }: { question: ChatMessage }) {
   const { ws, now, today } = useWorkspace()
@@ -37,6 +59,9 @@ export function ReportCard({ question }: { question: ChatMessage }) {
   }
   const attempt = ws.attempts.find((a) => a.id === report.attemptId)
   const removed = report.attemptId !== undefined && !attempt
+  if (attempt && ws.attempts.some((a) => a.id === report.next)) {
+    return <p className="mt-3 rounded-2xl bg-sunken p-3.5 text-[15px] text-muted">Fiche complétée par ton envoi suivant, plus bas.</p>
+  }
   return (
     <section aria-label="Fiche de l’exercice" className="mt-3 rounded-2xl bg-sunken p-3.5">
       <p className="text-sm font-semibold text-accent">{removed ? 'Fiche retirée' : 'Fiche remplie par Claude'}</p>
@@ -44,6 +69,7 @@ export function ReportCard({ question }: { question: ChatMessage }) {
       {!removed && (
         <>
           <Meta items={[attemptResultLabels[report.result], attempt && autonomyLabels[attempt.autonomy], attempt?.minutes && formatMinutes(attempt.minutes), report.writing && `Rédaction ${writingLabels[report.writing].toLowerCase()}`]} />
+          <Parts parts={partsOf(report)} kept={report.kept ?? []} />
           {report.cause && (
             <dl className="mt-3 space-y-3 text-[15px] leading-snug">
               <div>
@@ -71,7 +97,7 @@ export function ReportCard({ question }: { question: ChatMessage }) {
         </div>
       ) : (
         <>
-          {(removed || report.result !== 'reussi') && <Button variant="primary" className="mt-3 w-full" onClick={() => setOpen('renvoyer')}>Envoyer une nouvelle version</Button>}
+          {(removed || report.result !== 'reussi') && <Button variant="primary" className="mt-3 w-full" onClick={() => setOpen('renvoyer')}>{!removed && rightParts(report).length > 0 ? 'Envoyer la suite' : 'Envoyer une nouvelle version'}</Button>}
           {attempt && (
             <div className="mt-1 flex gap-2">
               <Button variant="ghost" className="grow whitespace-nowrap px-1" onClick={() => setOpen('corriger')}>Corriger la fiche</Button>

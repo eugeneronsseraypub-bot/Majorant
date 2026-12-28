@@ -140,6 +140,40 @@ it('envoie la réponse depuis le chrono, puis montre la fiche remplie et propose
   expect(await db.attempts.count()).toBe(0)
 }, 20_000)
 
+it('garde les questions justes et n’attend que la suite', async () => {
+  await connectRelay('https://relais.test#bon', 'iPhone')
+  const fiche = (n: number, report: object) => actions.push({ id: `fiche-${n}`, seq: n, createdAt: new Date().toISOString(), type: 'remplir_fiche', report: { question: sent[n - 1]!.id, title: 'Suite récurrente, ex. 3', writing: null, cause: null, mistake: '', correction: '', skills: [], ...report } })
+  const answerWith = async (text: string) => {
+    await user.type(await screen.findByLabelText('Ta réponse, ou ce qui t’a bloqué'), text)
+    const how = within(screen.getByRole('group', { name: 'Tu l’as fait comment ?' })).getByRole('button', { name: 'Seul' })
+    if (sent.length === 0) await user.click(how)
+    // La saisie de la discussion, sous la feuille, a aussi son bouton.
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Envoyer' }))
+  }
+  localStorage.setItem('majorant-focus', JSON.stringify({ key: 'exercise:x', title: 'Suite récurrente, ex. 3', method: 'Cherche seul.', minutes: 25, back: '/', elapsed: 12 * 60_000, startedAt: Date.now() }))
+  open('/focus')
+  await press('J’ai fini')
+  await press('Envoyer ma réponse')
+  await answerWith('Mes trois questions.')
+  await waitFor(() => expect(sent).toHaveLength(1))
+  expect(sent[0]!.subject).not.toContain('Suite d’un envoi')
+  fiche(1, { result: 'partiel', cause: 'methode', mistake: 'Il fallait montrer que la suite converge.', correction: 'Croissante et majorée.', parts: [{ name: '1', state: 'juste' }, { name: '2', state: 'juste' }, { name: '3', state: 'a_reprendre' }] })
+  answers.push(reply(sent[0]!.id, 'La 3 est à reprendre.'))
+  const questions = within(await screen.findByRole('list', { name: 'Questions' }, { timeout: 8000 }))
+  expect(questions.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['1 juste', '2 juste', '3 à reprendre'])
+
+  await press('Envoyer la suite')
+  expect(await screen.findByText('Déjà juste : les questions 1 et 2. Envoie seulement la question 3, le reste est gardé.')).toBeTruthy()
+  await answerWith('Je refais la 3.')
+  await waitFor(() => expect(sent).toHaveLength(2))
+  expect(sent[1]!.subject).toContain('Déjà juste, à compter comme acquis : les questions 1 et 2.')
+  fiche(2, { result: 'reussi', parts: [{ name: '3', state: 'juste' }] })
+  answers.push(reply(sent[1]!.id, 'La 3 est juste.'))
+  expect(await screen.findByText('Gardé de ton envoi d’avant : les questions 1 et 2.', {}, { timeout: 8000 })).toBeTruthy()
+  expect(screen.getByText('Fiche complétée par ton envoi suivant, plus bas.')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /^Envoyer (la suite|une nouvelle)/ })).toBeNull()
+}, 30_000)
+
 it('demande seulement « seul ou aidé » quand la réponse a été écrite dans la discussion', async () => {
   await connectRelay('https://relais.test#bon', 'iPhone')
   open('/jarvis')

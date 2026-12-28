@@ -66,6 +66,11 @@ export const relayExerciseSchema = z.object({
 /** Matière que l'étudiant veut travailler ce jour-là. Vide : l'ordre habituel. */
 export const relayFocusSchema = z.object({ title: z.string().trim().min(1).max(200), subject: z.string().trim().max(100) })
 
+export const partStates = ['juste', 'a_reprendre', 'absente'] as const
+/** Verdict d'une question. « absente » : pas dans cet envoi, l'application garde alors le verdict d'avant. */
+const reportPartSchema = z.object({ name: z.string().trim().min(1).max(20), state: z.enum(partStates) })
+export type ReportPart = z.infer<typeof reportPartSchema>
+
 /**
  * Fiche remplie par Claude après avoir corrigé une réponse. La durée et l'autonomie n'y figurent pas :
  * seul l'étudiant les connaît, il les donne en envoyant sa réponse.
@@ -82,6 +87,8 @@ export const relayReportSchema = z.object({
   correction: z.string().trim().max(1500),
   /** Compétences en cause, par leur intitulé. Vide : toutes celles de l'exercice. */
   skills: z.array(z.string().trim().min(1).max(200)).max(6),
+  /** Questions de l'énoncé, une par une. Absent des fiches plus anciennes. */
+  parts: z.array(reportPartSchema).max(30).optional(),
 })
 
 const action = z.object({ id: z.string().min(1), seq: z.number().int().positive(), createdAt: z.string() })
