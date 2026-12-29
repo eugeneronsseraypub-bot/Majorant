@@ -46,6 +46,7 @@ Seul le code de l'application est mis en ligne. Tes données et tes PDF ne quitt
 | `npm run build` | Version de production dans `dist/` |
 | `npm run preview` | Sert `dist/` sur http://localhost:4173 |
 | `npm run icons` | Régénère les icônes |
+| `npm run ville` | Repeint les images de la ville (Chrome nécessaire) |
 
 ## Documentation
 

@@ -1,5 +1,5 @@
-/** Ombres portées et reflets : les mêmes modèles, repassés avec un crayon qui n'en garde que la trace. */
-import { COS, Pen, type Block, type Point, type Tone } from './pen'
+/** Ombres portées : les mêmes modèles, repassés avec un crayon qui ne garde que la trace de chaque volume sur le sol. */
+import { Pen, type Block, type Point } from './pen'
 
 const TAU = Math.PI * 2
 
@@ -21,20 +21,20 @@ export function hull(points: Point[]): Point[] {
   return [...half(sorted), ...half(sorted.reverse())]
 }
 
-let blank: CanvasRenderingContext2D | null = null
-const nowhere = () => (blank ??= Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d')!)
+/** Les modèles peignent parfois directement : ici, rien ne doit se dessiner. */
+const nothing: unknown = new Proxy(() => undefined, { get: () => nothing, apply: () => nothing, set: () => true })
 
 /** Couche chaque volume sur le sol, dans la direction opposée au soleil. */
 export class Caster extends Pen {
-  constructor(private readonly ink2d: CanvasRenderingContext2D, ox: number, oy: number, u: number, private readonly lean: { x: number; y: number }) {
-    super(nowhere(), ox, oy, u)
-    ink2d.fillStyle = '#000'
+  /** `lift` : hauteur à laquelle le modèle est posé. */
+  constructor(private readonly keep: (shape: Point[]) => void, ox: number, oy: number, u: number, private readonly lean: { x: number; y: number }, private readonly lift = 0) {
+    super(nothing as CanvasRenderingContext2D, ox, oy, u)
   }
   private cast(points: [number, number, number][]) {
-    const flat = hull(points.map(([x, y, z]) => this.at(x + this.lean.x * Math.max(0, z), y + this.lean.y * Math.max(0, z))))
-    this.ink2d.beginPath()
-    flat.forEach(([x, y]) => this.ink2d.lineTo(x, y))
-    this.ink2d.fill()
+    this.keep(hull(points.map(([x, y, z]) => {
+      const high = Math.max(0, z + this.lift)
+      return this.at(x + this.lean.x * high, y + this.lean.y * high)
+    })))
   }
   private ring(x: number, y: number, z: number, r: number): [number, number, number][] {
     return Array.from({ length: 10 }, (_, i) => [x + r * Math.cos((i / 10) * TAU), y + r * Math.sin((i / 10) * TAU), z])
@@ -75,31 +75,5 @@ export class Caster extends Pen {
   }
   override mass(x: number, y: number, z: number, r: number) {
     this.ball(x, y, z, r)
-  }
-}
-
-/** Retourne la ville sous le niveau de l'eau. Ce qui est à plat ne se voit pas d'en dessous. */
-export class Mirror extends Pen {
-  constructor(c: CanvasRenderingContext2D, ox: number, oy: number, u: number, tone: Tone, private readonly level: number) {
-    super(c, ox, oy, u, tone)
-  }
-  override at(x: number, y: number, z = 0): Point {
-    return [this.ox + (x - y) * COS * this.u, this.oy + (x + y) * 0.5 * this.u - (2 * this.level - z) * this.u]
-  }
-  override floor() {}
-  override pad() {}
-}
-
-/** Ombre douce sous un petit objet qui bouge : trois contours, du plus large au plus serré. */
-export function under(p: Pen, corners: [number, number][], h: number) {
-  const lean = p.kit?.light.shadow
-  if (!lean) return
-  const [cx, cy] = [0, 1].map((k) => corners.reduce((sum, q) => sum + q[k]!, 0) / corners.length) as [number, number]
-  p.c.fillStyle = `rgb(14 9 18 / ${lean.alpha * 0.4})`
-  for (const wide of [1.25, 1.08, 0.94]) {
-    const foot = corners.map(([x, y]) => [cx + (x - cx) * wide, cy + (y - cy) * wide] as const)
-    p.c.beginPath()
-    for (const [x, y] of hull(foot.flatMap(([x, y]) => [p.at(x, y), p.at(x + lean.x * h, y + lean.y * h)]))) p.c.lineTo(x, y)
-    p.c.fill()
   }
 }

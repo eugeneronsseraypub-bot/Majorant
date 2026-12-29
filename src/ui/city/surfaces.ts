@@ -181,34 +181,3 @@ export class Surfaces {
     return pattern
   }
 }
-
-/** Floute un petit dessin gris ou transparent, sans filtre du navigateur : iOS n'en a pas sur les canevas. */
-export function soften(canvas: HTMLCanvasElement, radius: number) {
-  const { width: w, height: h } = canvas
-  const c = canvas.getContext('2d')!
-  const image = c.getImageData(0, 0, w, h)
-  const { data } = image
-  let from = new Float32Array(w * h)
-  let to = new Float32Array(w * h)
-  for (let n = 0; n < w * h; n++) from[n] = data[n * 4 + 3]!
-  const pass = (long: number, count: number, step: number, stride: number) => {
-    const size = 2 * radius + 1
-    for (let line = 0; line < count; line++) {
-      let sum = 0
-      const base = line * stride
-      const at = (k: number) => (k < 0 || k >= long ? 0 : from[base + k * step]!)
-      for (let k = -radius; k <= radius; k++) sum += at(k)
-      for (let k = 0; k < long; k++) {
-        to[base + k * step] = sum / size
-        sum += at(k + radius + 1) - at(k - radius)
-      }
-    }
-    ;[from, to] = [to, from]
-  }
-  for (let turn = 0; turn < 2; turn++) {
-    pass(w, h, 1, w)
-    pass(h, w, w, 1)
-  }
-  for (let n = 0; n < w * h; n++) data[n * 4 + 3] = from[n]!
-  c.putImageData(image, 0, 0)
-}

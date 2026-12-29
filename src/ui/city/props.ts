@@ -1,8 +1,8 @@
-/** Petits éléments : arbres, lampes, caisses, passants, wagons, objets des coffres. */
+/** Petits éléments : arbres, lampes, caisses, passants, wagons, objets des coffres. Ceux qui prennent un `Brush` bougent. */
 import type { DecorId } from '../../domain/schema'
 import { brass, brick, copper, cream, iron, leaf, stone, verdigris, windowLit, wood } from './palette'
+import type { Brush } from './brush'
 import type { Block, Faces, Pen } from './pen'
-import { under } from './shadow'
 
 const TAU = Math.PI * 2
 
@@ -31,30 +31,6 @@ export function lamp(p: Pen, x: number, y: number, lit: boolean, fancy: boolean)
   p.pad(x, y, 0, 0.09, '#000000', 0.2)
   p.line([p.at(x, y), p.at(x, y, 0.92)], fancy ? '#b07f30' : '#4c3425', fancy ? 0.08 : 0.07)
   if (fancy) p.line([p.at(x - 0.14, y, 0.86), p.at(x + 0.14, y, 0.86)], '#e2b355', 0.05)
-  if (lit) {
-    // Cône de lumière dans l'air, puis flaque de lumière au sol.
-    const [top, foot] = [p.at(x, y, 1), p.at(x, y)]
-    const cone = p.c.createLinearGradient(0, top[1], 0, foot[1] + 0.3 * p.u)
-    cone.addColorStop(0, 'rgb(255 220 150 / 0.42)')
-    cone.addColorStop(1, 'rgb(255 210 122 / 0.03)')
-    p.c.fillStyle = cone
-    p.c.beginPath()
-    p.c.moveTo(top[0] - 0.05 * p.u, top[1])
-    p.c.lineTo(top[0] + 0.05 * p.u, top[1])
-    p.c.lineTo(top[0] + 0.7 * p.u, foot[1])
-    p.c.ellipse(foot[0], foot[1], 0.7 * p.u, 0.4 * p.u, 0, 0, Math.PI)
-    p.c.fill()
-    p.c.save()
-    p.c.translate(foot[0], foot[1])
-    p.c.scale(1, 0.577)
-    const pool = p.c.createRadialGradient(0, 0, 0, 0, 0, 0.95 * p.u)
-    pool.addColorStop(0, 'rgb(255 214 130 / 0.5)')
-    pool.addColorStop(1, 'rgb(255 210 122 / 0)')
-    p.c.fillStyle = pool
-    p.c.fillRect(-p.u, -p.u, 2 * p.u, 2 * p.u)
-    p.c.restore()
-    p.glow(x, y, 1, 0.6, '#ffd27a', 0.7)
-  }
   p.dot(x, y, 1, 0.12, lit ? '!#fff0c4' : '#d9c7a0')
 }
 /** Toit en berceau. `side` : la façade droite montre l'arc. */
@@ -65,25 +41,22 @@ export function vault(p: Pen, { x, y, z, w, d }: Omit<Block, 'h'>, h: number, li
   p.poly(Array.from({ length: n + 1 }, (_, k) => spot(x + w, k)), end)
   if (rib) for (let i = 0; i <= 4; i++) p.line(Array.from({ length: n + 1 }, (_, k) => spot(x + (w * i) / 4, k)), rib, 0.035)
 }
-export function flag(p: Pen, x: number, y: number, z: number, t: number, color = '#d9824f') {
+export function flag(p: Brush, x: number, y: number, z: number, t: number, color = '#d9824f') {
   p.line([p.at(x, y, z), p.at(x, y, z + 0.6)], '#e2b355', 0.04)
   const wave = (a: number) => 0.04 * Math.sin(t * 4 + a * 6)
   const [a, b] = p.at(x, y, z + 0.6)
   const q = (l: number, v: number): [number, number] => [a + l * p.u, b + (v + wave(l) * (l > 0 ? 1 : 0)) * p.u]
-  p.poly([q(0, 0), q(0.18, 0), q(0.36, 0.02), q(0.3, 0.11), q(0.36, 0.2), q(0.18, 0.2), q(0, 0.2)], color)
+  p.quad([q(0, 0), q(0.18, 0), q(0.18, 0.2), q(0, 0.2)], color)
+  p.quad([q(0.18, 0), q(0.36, 0.02), q(0.3, 0.11), q(0.18, 0.1)], color)
+  p.quad([q(0.18, 0.1), q(0.3, 0.11), q(0.36, 0.2), q(0.18, 0.2)], color)
 }
-/** Fumée : cinq bouffées qui montent, grossissent et s'effacent. */
-export function smoke(p: Pen, x: number, y: number, z: number, t: number, size = 1, color = '#f3e6cf', seed = 0) {
+/** Fumée : des bouffées qui montent, grossissent, tournent et s'effacent. */
+export function smoke(p: Brush, x: number, y: number, z: number, t: number, size = 1, color = '#f3e6cf', seed = 0) {
   const [a, b] = p.at(x, y, z)
-  p.c.fillStyle = p.ink(color)
-  for (let k = 0; k < 5; k++) {
-    const age = (t * 0.22 + k / 5 + seed * 0.37) % 1
-    p.c.globalAlpha = 0.62 * (1 - age) * Math.min(1, age * 6)
-    p.c.beginPath()
-    p.c.arc(a + (age * age * 1.1 + 0.06 * Math.sin(t * 1.4 + k * 2)) * size * p.u, b - age * 1.5 * size * p.u, (0.1 + 0.3 * age) * size * p.u, 0, TAU)
-    p.c.fill()
+  for (let k = 0; k < 7; k++) {
+    const age = (t * 0.2 + k / 7 + seed * 0.37) % 1
+    p.puff(a + (age * age * 1.2 + 0.07 * Math.sin(t * 1.4 + k * 2)) * size * p.u, b - age * 1.6 * size * p.u, (0.14 + 0.42 * age) * size * p.u, color, 0.8 * (1 - age) * Math.min(1, age * 6), k * 1.9 + age * 1.5)
   }
-  p.c.globalAlpha = 1
 }
 
 // Passants
@@ -138,7 +111,6 @@ export const CAR = 1.5
 export function engine(p: Pen, x: number, y: number) {
   const [w, d] = [0.42, 0.56]
   const cab = { x, y: y - d / 2, z: 0.16, w, d, h: 0.72 }
-  under(p, [[x, y - d / 2], [x + 1.4, y - d / 2], [x + 1.4, y + d / 2], [x, y + d / 2]], 0.75)
   p.box({ x: x - 0.02, y: y - d / 2, z: 0.08, w: 1.4, d, h: 0.1 }, iron)
   p.box(cab, brick)
   p.rect(cab, 'g', 0.2, 0.34, 0.8, 0.6, windowLit)
@@ -163,7 +135,6 @@ const liveries = [copper, verdigris, cream, brick]
 export function carriage(p: Pen, x: number, y: number, n: number, loaded: boolean) {
   const d = 0.56
   const f = liveries[n % liveries.length]!
-  under(p, [[x, y - d / 2], [x + 1.28, y - d / 2], [x + 1.28, y + d / 2], [x, y + d / 2]], 0.7)
   p.box({ x, y: y - d / 2, z: 0.08, w: 1.28, d, h: 0.1 }, iron)
   if (loaded && n % 3 === 2) {
     p.box({ x: x + 0.04, y: y - d / 2 + 0.03, z: 0.18, w: 1.2, d: d - 0.06, h: 0.22 }, wood)

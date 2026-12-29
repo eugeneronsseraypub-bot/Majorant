@@ -1,5 +1,6 @@
 /** Sol, rues, voie ferrée, terrains vides et tour de l'horloge. */
 import { brass, brick, stone, verdigris, windowDark, windowLit } from './palette'
+import type { Brush } from './brush'
 import type { Block, Pen, Side } from './pen'
 import { CELL, LANE, PLOT, RAIL, SIDE, STREET, type Tile } from './plan'
 import { crate } from './props'
@@ -116,7 +117,8 @@ export function lockedPlot(p: Pen, seed: number) {
 export const TOWER = 1.9
 /** `stage` : étages gagnés par les compétences prouvées. `gold` : niveau des travaux. */
 export const towerHeight = (stage: number) => 1.5 + stage * 0.85
-export function clockTower(p: Pen, stage: number, gold: number, lit: boolean) {
+/** Le haut se peint à part : il monte avec les étages. */
+export function clockTower(p: Pen, stage: number, lit: boolean) {
   const o = -TOWER / 2
   const h = towerHeight(stage)
   p.pad(0, 0, 0, 1.55, '#8d7a68')
@@ -131,7 +133,11 @@ export function clockTower(p: Pen, stage: number, gold: number, lit: boolean) {
     p.arches(b, 'd', 2, v, 0.3, light, 0.12)
     if (k > 0) p.box({ x: o - 0.05, y: o - 0.05, z: 0.22 + v - 0.13, w: TOWER + 0.1, d: TOWER + 0.1, h: 0.07 }, { ...brass, t: null })
   }
-  const head = { x: o - 0.12, y: o - 0.12, z: 0.22 + h, w: TOWER + 0.24, d: TOWER + 0.24, h: 1.35 }
+}
+/** Cadrans et flèche, posés à la hauteur `0.22 + towerHeight(stage)`. */
+export function clockHead(p: Pen, gold: number) {
+  const o = -TOWER / 2
+  const head = { x: o - 0.12, y: o - 0.12, z: 0, w: TOWER + 0.24, d: TOWER + 0.24, h: 1.35 }
   p.box({ ...head, z: head.z, h: 0.12 }, brass)
   const face = { x: o, y: o, z: head.z + 0.12, w: TOWER, d: TOWER, h: 1.2 }
   p.box(face, brick)
@@ -149,8 +155,12 @@ export function clockTower(p: Pen, stage: number, gold: number, lit: boolean) {
     p.cone(x, y, z + 0.43, 0.15, 0.4, '#f5d487', '#b07f30')
   }
 }
+/** Le haut change avec les travaux du monument : nu, perle allumée, clochetons, flèche dorée. */
+export const goldLook = (level: number) => (level >= 5 ? 3 : level >= 2 ? 2 : level >= 1 ? 1 : 0)
+export const golds = [0, 1, 2, 5] as const
+
 /** Aiguilles à l'heure vraie. */
-export function clockHands(p: Pen, stage: number, now: Date) {
+export function clockHands(p: Brush, stage: number, now: Date) {
   const o = -TOWER / 2
   const face = { x: o, y: o, z: 0.22 + towerHeight(stage) + 0.12, w: TOWER, d: TOWER, h: 1.2 }
   const minute = (now.getMinutes() / 60) * Math.PI * 2
@@ -163,8 +173,8 @@ export function clockHands(p: Pen, stage: number, now: Date) {
   }
 }
 /** Barrière d'un passage à niveau. `open` : 1 levée, 0 baissée. */
-export function barrier(p: Pen, way: 1 | -1, open: number, blink: boolean) {
-  p.box({ x: -0.06, y: -0.06, z: 0, w: 0.12, d: 0.12, h: 0.3 }, brass)
+export function barrier(p: Brush, way: 1 | -1, open: number, blink: boolean) {
+  p.stamp('borne', 0, 0)
   const turn = open * 1.35
   const tip = (k: number) => p.at(way * k * Math.cos(turn), 0, 0.26 + k * Math.sin(turn))
   for (let i = 0; i < 4; i++) p.line([tip((i / 4) * (LANE + 0.02)), tip(((i + 1) / 4) * (LANE + 0.02))], i % 2 ? '#a8352c' : '#f3e6cf', 0.05)

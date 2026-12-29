@@ -1,16 +1,18 @@
 /** Automobiles à vapeur de la Cité des machines, tournées dans n'importe quelle direction. */
 import { brass, brick, copper, cream, iron, verdigris, windowDark, windowLit, wood } from './palette'
 import type { Faces, Pen, Point } from './pen'
-import { under } from './shadow'
 
 export type CarKind = 'berline' | 'torpedo' | 'camion' | 'omnibus'
-export const HEADINGS = 16
+export const HEADINGS = 24
 export const headingOf = (angle: number) => ((Math.round((angle / (Math.PI * 2)) * HEADINGS) % HEADINGS) + HEADINGS) % HEADINGS
 const paints: Faces[] = [copper, verdigris, cream, { g: '#8b3f52', d: '#642b3b', t: '#a8566a' }, brick, { g: '#5a6b8c', d: '#414e69', t: '#7788a8' }]
 export const carLook = (n: number, heavy: boolean): { kind: CarKind; paint: number } => ({
   kind: n % 7 === 3 ? 'omnibus' : heavy && n % 4 === 1 ? 'camion' : n % 3 === 2 ? 'torpedo' : 'berline',
   paint: (n * 5 + 1) % paints.length,
 })
+
+/** Demi-longueur et demi-largeur au sol. */
+export const carSize = (kind: CarKind) => (kind === 'omnibus' ? [0.48, 0.18] : kind === 'camion' ? [0.43, 0.17] : [0.34, 0.15]) as [number, number]
 
 export function drawCar(p: Pen, kind: CarKind, paint: number, heading: number, night: boolean) {
   const angle = (heading / HEADINGS) * Math.PI * 2
@@ -45,26 +47,12 @@ export function drawCar(p: Pen, kind: CarKind, paint: number, heading: number, n
   const lamps = (a: number, b: number, z: number) => {
     if (cos + sin > -0.2) for (const k of [-b, b]) {
       const [x, y] = spot(a, k, z)
-      p.c.fillStyle = night ? '#fff3cf' : p.ink('#f3e2b8')
+      p.c.fillStyle = p.ink(night ? '!#fff3cf' : '#f3e2b8')
       p.c.beginPath()
       p.c.arc(x, y, 0.042 * p.u, 0, Math.PI * 2)
       p.c.fill()
     } else for (const k of [-b, b]) p.poly([spot(-a, k - 0.03, z), spot(-a, k + 0.03, z), spot(-a, k + 0.03, z + 0.05), spot(-a, k - 0.03, z + 0.05)], night ? '!#ff5a48' : '#a8352c')
   }
-  if (night) {
-    // Faisceau des phares sur la chaussée.
-    const nose = kind === 'omnibus' ? 0.45 : 0.32
-    const [from, to] = [spot(nose, 0, 0), spot(nose + 1.5, 0, 0)]
-    const g = p.c.createLinearGradient(from[0], from[1], to[0], to[1])
-    g.addColorStop(0, 'rgb(255 231 170 / 0.55)')
-    g.addColorStop(1, 'rgb(255 231 170 / 0)')
-    p.c.fillStyle = g
-    p.c.beginPath()
-    for (const [x, y] of [spot(nose, -0.1, 0), spot(nose + 1.5, -0.42, 0), spot(nose + 1.5, 0.42, 0), spot(nose, 0.1, 0)]) p.c.lineTo(x, y)
-    p.c.fill()
-  }
-  const [half, side, tall] = kind === 'omnibus' ? [0.48, 0.18, 0.5] : kind === 'camion' ? [0.43, 0.17, 0.38] : [0.34, 0.15, 0.34]
-  under(p, ([[-half, -side], [half, -side], [half, side], [-half, side]] as const).map(([a, b]) => [a * cos - b * sin, a * sin + b * cos]), tall)
   const f = paints[paint]!
   const pane = night ? windowLit : windowDark
   switch (kind) {

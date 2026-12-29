@@ -1,11 +1,13 @@
 /** La ville au doigt : glisser, pincer, toucher. Le dessin est dans `engine.ts`. */
-import { useEffect, useRef, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import type { CityScene } from '../../planning/city-view'
 import { CityEngine, type Hit } from './engine'
 
 const TAP = 9
+/** iOS reprend parfois la mémoire graphique d'une app restée en arrière-plan : on repart d'une toile neuve. */
+const FRESH_STARTS = 4
 
-export function CityCanvas({ scene, now, still, selected = null, covered = 0, insets, onHit }: {
+interface Props {
   scene: CityScene
   now: Date
   still: boolean
@@ -16,16 +18,40 @@ export function CityCanvas({ scene, now, still, selected = null, covered = 0, in
   /** Place prise par les boutons. */
   insets: { top: number; bottom: number }
   onHit?: (hit: Hit) => void
-}) {
-  const canvas = useRef<HTMLCanvasElement>(null)
+  /** Aucun dessin possible : la liste des terrains suffit alors pour jouer. */
+  onBlind?: () => void
+}
+export function CityCanvas(props: Props) {
+  const [turn, setTurn] = useState(0)
+  const again = () => (turn < FRESH_STARTS ? setTurn(turn + 1) : props.onBlind?.())
+  return <Stage key={turn} {...props} onLost={again} />
+}
+
+function Stage({ scene, now, still, selected = null, covered = 0, insets, onHit, onBlind, onLost }: Props & { onLost: () => void }) {
+  const place = useRef<HTMLDivElement>(null)
   const engine = useRef<CityEngine | null>(null)
+  const tell = useRef({ onBlind, onLost })
+  tell.current = { onBlind, onLost }
 
   useEffect(() => {
-    const element = canvas.current
-    // Certains navigateurs et les tests n'ont pas de dessin : la liste des terrains suffit alors pour jouer.
-    if (!element?.getContext('2d')) return
-    const city = new CityEngine(element, { still })
+    // Une toile neuve à chaque départ : celle d'avant a rendu sa mémoire graphique.
+    const element = document.createElement('canvas')
+    element.className = 'size-full'
+    let city: CityEngine
+    try {
+      city = new CityEngine(element, { still, onFail: () => tell.current.onBlind?.() })
+    } catch (cause) {
+      console.error(cause)
+      tell.current.onBlind?.()
+      return
+    }
+    place.current!.append(element)
     engine.current = city
+    const lost = (event: Event) => {
+      event.preventDefault()
+      if (engine.current === city) tell.current.onLost()
+    }
+    element.addEventListener('webglcontextlost', lost)
     const measure = () => city.resize(element.clientWidth, element.clientHeight, Math.min(3, window.devicePixelRatio || 1))
     const observer = new ResizeObserver(measure)
     observer.observe(element)
@@ -41,13 +67,21 @@ export function CityCanvas({ scene, now, still, selected = null, covered = 0, in
       observer.disconnect()
       document.removeEventListener('visibilitychange', show)
       element.removeEventListener('wheel', wheel)
-      city.stop()
+      element.removeEventListener('webglcontextlost', lost)
       engine.current = null
+      city.destroy()
+      element.remove()
     }
+    // Une seule fois : la suite passe par les effets ci-dessous.
+  }, [])
+  useEffect(() => {
+    if (!engine.current) return
+    engine.current.still = still
+    engine.current.wake()
   }, [still])
-  useEffect(() => engine.current?.setInsets(insets.top, insets.bottom), [insets.top, insets.bottom, still])
-  useEffect(() => engine.current?.setScene(scene, now), [scene, now, still])
-  useEffect(() => engine.current?.focus(selected, covered), [selected, covered, still])
+  useEffect(() => engine.current?.setInsets(insets.top, insets.bottom), [insets.top, insets.bottom])
+  useEffect(() => engine.current?.setScene(scene, now), [scene, now])
+  useEffect(() => engine.current?.focus(selected, covered), [selected, covered])
 
   const fingers = useRef(new Map<number, { x: number; y: number }>())
   const gesture = useRef({ moved: 0, at: 0, vx: 0, vy: 0 })
@@ -97,5 +131,5 @@ export function CityCanvas({ scene, now, still, selected = null, covered = 0, in
     // Doigt immobile avant de se lever : pas d'élan.
     else if (event.timeStamp - g.at < 60) city?.fling(g.vx, g.vy)
   }
-  return <canvas ref={canvas} aria-hidden className="absolute inset-0 size-full touch-none select-none" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
+  return <div ref={place} aria-hidden className="absolute inset-0 touch-none select-none" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
 }

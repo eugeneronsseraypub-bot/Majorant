@@ -100,15 +100,19 @@ Un jeu de gestion nourri par le travail noté. L'étudiant dirige la Cité des m
 - **Écriture** : `city-journal.ts` relit le journal dans sa transaction et vérifie que la décision est permise. Deux appuis ne paient pas deux fois.
 - **Temps de jeu** : la ville est fermée pendant un chrono et propose de partir après dix minutes par jour (`data/city-visit-store.ts`). Entrées : Progression, et le bilan quand un coffre attend. Rien sur l'accueil.
 
-Dessin (`ui/city/`, un seul canevas 2D, aucune image à télécharger) :
+Dessin (`ui/city/`) : les images sont peintes d'avance sur le PC, le téléphone ne fait que les poser avec sa puce graphique (WebGL 2). La première version peignait tout sur le téléphone : la ville se figeait une vingtaine de secondes. Rien ne doit donc être peint, flouté ou relu pixel par pixel à l'écran.
+
+Sur le PC, `npm run ville` (Chrome nécessaire) ouvre `scripts/ville/atelier.html` et écrit `ui/city/feuilles/` : une feuille de couleurs et une feuille d'orientation (`-sens`) par bâtiment et par tranche de quatre niveaux, plus `feuilles.json` qui dit où se trouve chaque image. À relancer après tout changement de `buildings.ts`, `props.ts`, `cars.ts`, `ground.ts`, `sky-items.ts`, `palette.ts` ou `surfaces.ts`. Les fichiers sont publiés avec l'application et gardés hors ligne (environ 4,6 Mo).
 
 - `light.ts` calcule la hauteur du soleil selon l'heure et la saison ; tout en découle : ciel, couleur de chaque face, ombres, étalonnage.
-- `surfaces.ts` fabrique les matières par bruit procédural : relief, pente en chaque point, rugosité, puis éclairage selon la face.
-- `pen.ts` projette en biais. Avec un `kit`, il pose matières, occlusion, arêtes et reflets du ciel sur les vitres : lent, donc réservé aux vignettes, peintes une fois puis recopiées.
-- `shadow.ts` repasse les mêmes modèles pour en tirer l'ombre au sol et le reflet dans l'eau.
-- `atmosphere.ts` : ciel, houle, reflets, rayons, poussières, grain. Ciel et reflets sont imités, pas calculés comme dans un moteur 3D.
+- `surfaces.ts` (atelier seulement) fabrique les matières par bruit procédural : relief, pente en chaque point, rugosité, puis éclairage selon la face.
+- `pen.ts` projette en biais. Avec un `kit`, il pose matières, occlusion, arêtes et reflets du ciel sur les vitres (atelier seulement).
+- `sheets.ts` trouve et charge les images ; `painter.ts` les pose, une feuille rangée par image affichée ; `shaders.ts` calcule la lumière de l'heure, les fenêtres, le ciel, la mer, les reflets, les rayons et le grain. Changer d'heure, zoomer ou construire ne repeint rien. Ciel et reflets sont imités, pas calculés comme dans un moteur 3D.
+- `brush.ts` pose ce qui bouge, avec quelques formes toutes prêtes.
+- `shadow.ts` repasse les mêmes modèles pour en tirer l'ombre au sol, refaite seulement si la ville ou l'heure change.
 - `traffic.ts` : voitures qui gardent leur droite, leurs distances et s'arrêtent au passage à niveau.
-- `engine.ts` assemble à 30 images par seconde, s'arrête quand l'écran est caché, reste fixe si l'appareil demande moins de mouvement, et retire des effets si le téléphone ne suit pas. Sans canevas, la liste des terrains suffit pour jouer.
+- `engine.ts` décide où va chaque chose : 60 images par seconde, 30 après 25 secondes sans geste, arrêt quand l'écran est caché. Il reste fixe si l'appareil demande moins de mouvement, et baisse la finesse de l'écran si le téléphone ne suit pas.
+- Pannes : si iOS reprend la mémoire graphique, `CityCanvas.tsx` repart d'une toile neuve ; sans dessin possible, la liste des terrains prend sa place et tout reste jouable. Une erreur dans n'importe quel écran affiche `Shield.tsx` au lieu d'une page vide.
 
 ## Système pédagogique
 

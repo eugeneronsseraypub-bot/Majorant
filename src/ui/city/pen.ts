@@ -1,7 +1,8 @@
 /**
  * Crayon en biais (projection isométrique) sur un canevas. Une unité du monde vaut `u` pixels.
  * Une couleur qui commence par « ! » éclaire : l'heure ne l'assombrit pas.
- * Avec un `kit`, il pose aussi matières, arêtes, occlusion et reflets : c'est lent, donc réservé aux vignettes.
+ * Avec un `kit`, il pose aussi matières, arêtes, occlusion et reflets. Il ne sert qu'à peindre les feuilles d'images,
+ * sur l'ordinateur : le téléphone ne fait que les poser.
  */
 import type { Face, Light } from './light'
 import { glazing, materials, windowDark, windowLit } from './palette'
@@ -365,9 +366,8 @@ export class Pen {
     c.fill()
   }
   /** Boule éclairée. Un feuillage a un contour irrégulier, et laisse passer un peu de lumière sur son bord. */
-  private globe(a: number, b: number, r: number, color: string, light: string) {
+  protected outline(a: number, b: number, r: number, color: string): boolean {
     const { c } = this
-    const { dir, sky, night } = this.kit!.light
     const leafy = materials.get(color) === 'feuille'
     c.beginPath()
     if (leafy) for (let i = 0; i < 9; i++) {
@@ -376,6 +376,12 @@ export class Pen {
       c.moveTo(x + size * r, y)
       c.arc(x, y, size * r, 0, TAU)
     } else c.arc(a, b, r, 0, TAU)
+    return leafy
+  }
+  private globe(a: number, b: number, r: number, color: string, light: string) {
+    const { c } = this
+    const { dir, sky, night } = this.kit!.light
+    const leafy = this.outline(a, b, r, color)
     c.fillStyle = this.ink(color)
     c.fill()
     const [sx, sy] = [(dir[0] - dir[1]) * 0.5, -0.45]

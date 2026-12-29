@@ -1,7 +1,7 @@
 /** Petites images des coffres et de leurs objets, dessinées comme la ville. */
 import type { DecorId } from '../../domain/schema'
 import type { ChestTier } from '../../planning/city-rules'
-import { airship } from './engine'
+import { airship } from './signs'
 import { brass, copper, iron, verdigris, wood } from './palette'
 import type { Faces, Pen } from './pen'
 import { decorItem, vault } from './props'

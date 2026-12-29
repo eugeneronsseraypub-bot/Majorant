@@ -1,5 +1,5 @@
 /** Les panneaux de la ville : un terrain, les devoirs, les échanges, la ville entière, le coffre, la nuit. */
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { build, demolish, improve, openChest, repair, setSteam, settleCard, signContract, startWork, trade, type Chief } from '../../data/city-journal'
 import { noteForgottenWork } from '../../data/commands'
@@ -16,10 +16,8 @@ import { Button, ConfirmButton, FoldedSection, Gauge, List, Measures, Notice, Se
 import { FormSheet, Sheet } from '../components/Sheet'
 import { NumberField } from '../components/fields'
 import { useWorkspace } from '../workspace'
-import { models } from './buildings'
-import type { Pen } from './pen'
+import { LAST_LOOK } from './buildings'
 import { Picture } from './Picture'
-import { chest, decorPicture } from './sky-items'
 
 export interface PanelProps {
   city: City
@@ -53,25 +51,15 @@ const Priced = ({ label, price }: { label: string; price: string }) => <span cla
 
 // Images
 
-const buildingBox = (kind: BuildingId, level: number) => ({ w: 5.4, h: 3.3 + models[kind].height(level), low: 3.1 })
 export function BuildingPicture({ kind, level = 1, size }: { kind: BuildingId; level?: number; size?: number }) {
-  const draw = useMemo(() => (p: Pen) => {
-    const at = { level, lit: true, broken: false, seed: 1 }
-    models[kind].draw(p, at)
-  }, [kind, level])
-  return <Picture draw={draw} box={buildingBox(kind, level)} size={size} />
+  const look = Math.min(LAST_LOOK, level)
+  return <Picture panel={look === 1 ? 'vues' : `vue-${kind}`} name={`${kind}:${look}`} size={size} />
 }
-const SKY_BOX = { w: 3.1, h: 3.1, low: 0.95 }
-const GROUND_BOX = { w: 2.2, h: 2.2, low: 0.6 }
-const inSky = new Set<DecorId>(['oiseaux', 'dirigeable', 'feux', 'neige', 'aurore', 'verger'])
 function DecorPicture({ id, size, className }: { id: DecorId; size?: number; className?: string }) {
-  const draw = useMemo(() => (p: Pen) => decorPicture(p, id), [id])
-  return <Picture draw={draw} box={inSky.has(id) ? SKY_BOX : GROUND_BOX} size={size} className={className} />
+  return <Picture panel="vues" name={id} size={size} className={className} />
 }
-const CHEST_BOX = { w: 3.2, h: 3.2, low: 1.15 }
 function ChestPicture({ tier, size }: { tier: ChestTier; size?: number }) {
-  const draw = useMemo(() => (p: Pen) => chest(p, tier), [tier])
-  return <Picture draw={draw} box={CHEST_BOX} size={size} />
+  return <Picture panel="coffres" name={tier} size={size} />
 }
 
 // Un terrain

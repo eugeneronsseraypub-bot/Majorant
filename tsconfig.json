@@ -16,5 +16,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "tests", "relais/src", "vite.config.ts"]
+  "include": ["src", "tests", "relais/src", "scripts/ville", "vite.config.ts"]
 }

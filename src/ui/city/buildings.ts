@@ -1,9 +1,11 @@
 /**
  * Les bâtiments de la Cité des machines, chacun sur un terrain de 3 × 3. Chaque niveau change quelque chose :
- * un étage, une cheminée, un silo, une verrière. `draw` peint une fois pour toutes, `live` ce qui bouge.
+ * un étage, une cheminée, un silo, une verrière. `draw` est peint d'avance sur l'ordinateur (voir `scripts/ville`),
+ * `live` pose à chaque image ce qui bouge.
  */
 import type { BuildingId } from '../../domain/schema'
 import { randomFrom } from '../../planning/city-random'
+import type { Brush } from './brush'
 import { brass, brick, copper, cream, glass, iron, roofs, stone, verdigris, windowDark, windowLit, wood } from './palette'
 import type { Block, Faces, Pen } from './pen'
 import { crates, flag, lamp, pine, smoke, stall, tree, vault } from './props'
@@ -18,8 +20,10 @@ export interface Look {
 export interface Model {
   height: (level: number) => number
   draw: (p: Pen, look: Look) => void
-  live?: (p: Pen, look: Look, t: number) => void
+  live?: (p: Brush, look: Look, t: number) => void
 }
+/** Au-delà, le dessin ne change plus. */
+export const LAST_LOOK = 12
 
 /** Croissance qui ralentit : les premiers niveaux se voient de loin, les suivants enrichissent. */
 const grow = (level: number, most: number, per: number) => most * (1 - Math.exp((-(level - 1) * per) / most))
@@ -168,11 +172,11 @@ const etable: Model = {
     for (let k = 0; k < n; k++) {
       const wide = level >= 5 ? 0.9 : 2
       const x = 2.55 - ((k * 0.61) % wide) - 0.12 * Math.sin(t * 0.25 + k * 2)
-      cow(p, x, 2.25 + ((k * 0.37) % 0.5), Math.sin(t * 0.8 + k * 1.7) > 0.3, k)
+      p.stamp(`vache:${k % 2}${Number(Math.sin(t * 0.8 + k * 1.7) > 0.3)}`, x, 2.25 + ((k * 0.37) % 0.5))
     }
   },
 }
-function cow(p: Pen, x: number, y: number, grazing: boolean, n: number) {
+export function cow(p: Pen, x: number, y: number, grazing: boolean, n: number) {
   const coat = n % 2 ? '#8a5a3c' : '#f3e6d3'
   p.pad(x, y, 0, 0.14, '#000000', 0.16)
   for (const [a, b] of [[-0.09, 0.05], [0.09, 0.05], [-0.09, -0.04], [0.09, -0.04]] as const) p.line([p.at(x + a, y + b), p.at(x + a, y + b, 0.14)], '#4c3425', 0.035)
@@ -232,8 +236,8 @@ const fonderie: Model = {
     const b = { x: 0.2, y: 0.25, z: 0.07, w: 2.55, d: 1.85, h: 0 }
     const turn = lit && !broken ? t * 0.7 : 0.4
     const v = hallHeight(level) - 0.4
-    p.cog(b, 'g', 0.68, v, 0.3, 10, turn, '#e2b355', '#87452a')
-    p.cog(b, 'g', 0.487, v + 0.06, 0.2, 7, -turn * (10 / 7) + 0.25, '#d9824f', '#87452a')
+    p.cog(b, 0.68, v, 0.3, turn, 'roue:0')
+    p.cog(b, 0.487, v + 0.06, 0.2, -turn * (10 / 7) + 0.25, 'roue:1')
     if (lit && !broken) for (let i = 0; i < stackCount(level); i++) smoke(p, 0.55 + i * 0.6, 0.5, hallHeight(level) + stackHeight(level) + 0.15, t, 0.75, '#cdbfae', i)
     // Étincelles à la porte du four.
     if (lit && !broken) for (let i = 0; i < 7; i++) {
@@ -341,7 +345,7 @@ const chaudiere: Model = {
       }
       p.tube(x, y, 0.33 + r * 2.05, 0.09, 0.28, brass)
       const [u, v] = p.at(x, y, 0.33 + r * 0.95)
-      c.fillStyle = lit ? '#ffd27a' : p.ink('#5a3424')
+      c.fillStyle = p.ink(lit ? windowLit : windowDark)
       c.beginPath()
       c.arc(u - R * 0.28, v + R * 0.12, 0.09 * p.u, 0, Math.PI * 2)
       c.fill()
@@ -405,7 +409,7 @@ const entrepot: Model = {
     const x = 1.95 + 0.4 * Math.sin(t * 0.35)
     const z = 1.05 + 0.35 * Math.sin(t * 0.5 + 1)
     p.line([p.at(x, 2.2, 1.93), p.at(x, 2.2, z + 0.24)], '#4c3425', 0.03)
-    p.box({ x: x - 0.12, y: 2.08, z, w: 0.24, d: 0.24, h: 0.2 }, wood)
+    p.stamp('caisse', x, 2.2, z)
   },
 }
 
@@ -444,19 +448,16 @@ const parc: Model = {
     if (level >= 3 && level < 6) jets(p, 1.5, 1.5, 0.5, t)
   },
 }
-export function jets(p: Pen, x: number, y: number, z: number, t: number) {
+export function jets(p: Brush, x: number, y: number, z: number, t: number) {
   const [a, b] = p.at(x, y, z)
-  p.c.fillStyle = '#d8f1f4'
-  for (let i = 0; i < 12; i++) {
-    const age = (t * 0.9 + i / 12) % 1
+  for (let i = 0; i < 24; i++) {
+    const age = (t * 0.9 + i / 24) % 1
     const way = (i % 6) * 1.047
-    p.c.globalAlpha = 0.85 * (1 - age * 0.5)
-    p.c.beginPath()
-    p.c.arc(a + Math.cos(way) * age * 0.36 * p.u, b - (age * 0.9 - age * age * 1.35) * 0.62 * p.u + Math.sin(way) * age * 0.18 * p.u, 0.035 * p.u, 0, Math.PI * 2)
-    p.c.fill()
+    p.blob(a + Math.cos(way) * age * 0.36 * p.u, b - (age * 0.9 - age * age * 1.35) * 0.62 * p.u + Math.sin(way) * age * 0.18 * p.u, 0.035 * p.u, '!#d8f1f4', 0.85 * (1 - age * 0.5))
   }
-  p.c.globalAlpha = 1
 }
+/** Roues dentées peintes à plat, puis posées sur leur façade : dents, couleur, creux. */
+export const cogs = [[10, '#e2b355', '#87452a'], [7, '#d9824f', '#87452a'], [9, '#f5d487', '#5a3020']] as const
 
 // Atelier
 
@@ -493,7 +494,7 @@ const atelier: Model = {
   },
   live(p, { level, lit, broken }, t) {
     const b = { x: 0.3, y: 0.3, z: 0.07, w: 1.8, d: 1.6, h: 0 }
-    p.cog(b, 'g', 0.5, shopHeight(level) + 0.02, 0.26, 9, lit && !broken ? t * 0.9 : 0, '#f5d487', '#5a3020')
+    p.cog(b, 0.5, shopHeight(level) + 0.02, 0.26, lit && !broken ? t * 0.9 : 0, 'roue:2')
     if (lit && !broken) smoke(p, 0.7, 0.6, shopHeight(level) + 1.2, t, 0.5, '#f3e6cf', 1)
   },
 }

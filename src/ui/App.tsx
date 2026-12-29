@@ -1,5 +1,6 @@
 import { BookOpen, CalendarDays, ChartNoAxesColumn, House, Settings, type LucideIcon } from 'lucide-react'
 import { MascotIcon } from './components/Mascot'
+import { Shield } from './components/Shield'
 import { lazy, Suspense, useEffect } from 'react'
 import { HashRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { clearDemo } from '../data/demo'
@@ -103,6 +104,7 @@ function Shell() {
       <div className="status-bar" aria-hidden />
       {!focused && <Navigation />}
       <DemoBanner />
+      <Shield path={pathname}>
       <Routes>
         <Route path="/" element={<TodayScreen />} />
         <Route path="/focus" element={<FocusScreen />} />
@@ -138,6 +140,7 @@ function Shell() {
         <Route path="/personnalisation" element={<PersonalizeScreen />} />
         <Route path="*" element={<TodayScreen />} />
       </Routes>
+      </Shield>
     </div>
   )
 }

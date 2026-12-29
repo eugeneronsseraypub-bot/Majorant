@@ -1,6 +1,6 @@
 /** La ville : le dessin en plein écran, les réserves en haut, ce qui attend une décision en bas. */
 import { Anvil, ChevronLeft, Cog, Coins, Gift, House, ScrollText, Smile, TrainFront, Users, Wheat, type LucideIcon } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { foundCity, settleCity, type Chief } from '../../data/city-journal'
 import { markReport, reportSeen, spendTime } from '../../data/city-visit-store'
@@ -19,7 +19,6 @@ import { useWorkspace } from '../workspace'
 
 type Panel = Place | 'nuit' | 'oubli' | 'pause'
 
-const INSETS = { top: 116, bottom: 150 }
 const WIDE = 768
 /** Le temps passé se compte par tranches, écran allumé seulement. */
 const TICK_SECONDS = 15
@@ -42,19 +41,36 @@ export default function CityScreen() {
     void settleCity({ ws, demand: prefs.demand }).catch(() => undefined)
   }, [due, ws, prefs.demand])
 
-  if (!city) return <Founding still={still} now={now} />
-  if (timer) return <Closed city={city} now={now} />
-  return <Open city={city} still={still} chief={{ ws, demand: prefs.demand }} />
-}
+  // Une seule toile pour les trois états : fonder la ville ou lancer un chrono ne recharge rien.
+  const [panel, setPanel] = useState<Panel | null>(() => (city?.game.state.report && !reportSeen(city.game.state.report.date) ? 'nuit' : null))
+  const [blind, setBlind] = useState(false)
+  const phase = !city ? 'fondation' : timer ? 'fermee' : 'ouverte'
+  const scene = useMemo(() => {
+    if (!city) return showcase()
+    return phase === 'fermee' ? { ...sceneOf(city), bubbles: [] } : sceneOf(city)
+  }, [city, phase])
+  const onHit = (hit: Hit) => {
+    if (phase !== 'ouverte') return
+    if (hit?.kind === 'plot') setPanel({ plot: hit.plot })
+    else if (hit?.kind === 'place') setPanel('ville')
+    else if (hit?.kind === 'bubble') setPanel(hit.plot !== null ? { plot: hit.plot } : hit.icon === 'coffre' ? 'coffre' : 'devoirs')
+  }
+  const plot = phase === 'ouverte' && panel !== null && typeof panel === 'object' ? panel.plot : null
+  const covered = plot !== null && window.innerWidth < WIDE ? Math.round(window.innerHeight * 0.58) : 0
 
-function Frame({ canvas, children }: { canvas: ReactNode; children: ReactNode }) {
   return (
     <main className="ville relative min-h-0 flex-1 overflow-hidden">
-      {canvas}
-      <div className="pointer-events-none absolute inset-0 flex flex-col justify-between">{children}</div>
+      {!blind && <CityCanvas scene={scene} now={now} still={still || phase === 'fermee'} selected={plot} covered={covered} insets={phases[phase]} onHit={onHit} onBlind={() => setBlind(true)} />}
+      <div className={`pointer-events-none absolute inset-0 flex flex-col justify-between ${blind ? 'overflow-y-auto' : ''}`}>
+        {phase === 'fondation' ? <Founding />
+          : phase === 'fermee' ? <Closed />
+          : <Open city={city!} chief={{ ws, demand: prefs.demand }} panel={panel} setPanel={setPanel} onRetry={blind ? () => setBlind(false) : undefined} />}
+      </div>
     </main>
   )
 }
+/** Place prise par les boutons, en haut et en bas. */
+const phases = { fondation: { top: 40, bottom: 260 }, fermee: { top: 40, bottom: 220 }, ouverte: { top: 116, bottom: 150 } }
 function Back() {
   return (
     <Link to="/progression" aria-label="Retour" className="pointer-events-auto grid size-11 shrink-0 place-items-center rounded-full bg-bg/80 text-accent">
@@ -66,42 +82,46 @@ const topPad = 'px-3 pt-[calc(var(--safe-top)+0.5rem)]'
 const bottomPad = 'px-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]'
 const curtain = 'bg-[linear-gradient(transparent,var(--bg)_38%)] pt-24 text-center'
 
-function Founding({ still, now }: { still: boolean; now: Date }) {
-  const scene = useMemo(showcase, [])
+function Founding() {
   const [busy, setBusy] = useState(false)
   return (
-    <Frame canvas={<CityCanvas scene={scene} now={now} still={still} insets={{ top: 40, bottom: 260 }} />}>
+    <>
       <div className={topPad}><Back /></div>
       <div className={`${bottomPad} ${curtain} pointer-events-auto`}>
         <h1 className="text-[28px] leading-tight font-semibold tracking-[-0.02em]">La Cité des machines</h1>
         <p className="mx-auto mt-2 mb-5 max-w-sm text-[17px]">Ton travail noté fait la vapeur. La vapeur fait tourner la ville. Le reste, c’est toi qui décides.</p>
         <Button variant="primary" className={`mx-auto max-w-sm ${bigButton}`} disabled={busy} onClick={() => { setBusy(true); void foundCity().finally(() => setBusy(false)) }}>Fonder ma ville</Button>
       </div>
-    </Frame>
+    </>
   )
 }
 
 /** Un chrono tourne : la ville se regarde, elle ne se dirige pas. */
-function Closed({ city, now }: { city: City; now: Date }) {
-  const scene = useMemo(() => ({ ...sceneOf(city), bubbles: [] }), [city])
+function Closed() {
   return (
-    <Frame canvas={<CityCanvas scene={scene} now={now} still insets={{ top: 40, bottom: 220 }} />}>
+    <>
       <div className={topPad}><Back /></div>
       <div className={`${bottomPad} ${curtain} pointer-events-auto`}>
         <h1 className="mb-4 text-[24px] leading-tight font-semibold">La ville rouvre quand ton chrono s’arrête.</h1>
         <ButtonLink to="/focus" variant="primary" className={`mx-auto max-w-sm ${bigButton}`}>Reprendre le travail</ButtonLink>
       </div>
-    </Frame>
+    </>
   )
 }
 
-function Open({ city, still, chief }: { city: City; still: boolean; chief: Chief }) {
-  const { now, today } = useWorkspace()
+function Open({ city, chief, panel, setPanel, onRetry }: {
+  city: City
+  chief: Chief
+  panel: Panel | null
+  setPanel: (panel: Panel | null) => void
+  /** Le dessin a échoué : on joue sur la liste des terrains, et on peut le relancer. */
+  onRetry?: () => void
+}) {
+  const blind = onRetry !== undefined
+  const { today } = useWorkspace()
   const navigate = useNavigate()
-  const scene = useMemo(() => sceneOf(city), [city])
   const alerts = useMemo(() => alertsOf(city), [city])
   const report = city.game.state.report
-  const [panel, setPanel] = useState<Panel | null>(() => (report && !reportSeen(report.date) ? 'nuit' : null))
   const close = () => setPanel(null)
   const { state, day } = city.game
 
@@ -111,20 +131,14 @@ function Open({ city, still, chief }: { city: City; still: boolean; chief: Chief
       if (document.visibilityState === 'visible' && spendTime(today, TICK_SECONDS)) setPanel('pause')
     }, TICK_SECONDS * 1000)
     return () => clearInterval(clock)
-  }, [today])
+  }, [today, setPanel])
 
-  const onHit = (hit: Hit) => {
-    if (hit?.kind === 'plot') setPanel({ plot: hit.plot })
-    else if (hit?.kind === 'place') setPanel('ville')
-    else if (hit?.kind === 'bubble') setPanel(hit.plot !== null ? { plot: hit.plot } : hit.icon === 'coffre' ? 'coffre' : 'devoirs')
-  }
   const plot = panel !== null && typeof panel === 'object' ? panel.plot : null
-  const covered = plot !== null && window.innerWidth < WIDE ? Math.round(window.innerHeight * 0.58) : 0
   const first = alerts[0]
   const closed = Math.ceil(city.plots / 4) * 4
 
   return (
-    <Frame canvas={<CityCanvas scene={scene} now={now} still={still} selected={plot} covered={covered} insets={INSETS} onHit={onHit} />}>
+    <>
       <header className={topPad}>
         <h1 className="sr-only">Ma ville</h1>
         <div className="flex items-start gap-2">
@@ -145,12 +159,18 @@ function Open({ city, still, chief }: { city: City; still: boolean; chief: Chief
         </div>
       </header>
 
-      {/* Les terrains, pour qui ne voit pas le dessin ou joue au clavier. */}
-      <ul className="absolute top-32 left-3">
+      {/* Les terrains, pour qui joue au clavier. Si le dessin est impossible, cette liste prend sa place. */}
+      <ul className={blind ? 'grid gap-2 p-4' : 'absolute top-32 left-3'}>
+        {blind && (
+          <li className="pointer-events-auto flex items-center justify-between gap-3">
+            <span>Le dessin de la ville ne s’affiche pas.</span>
+            <Button variant="ghost" onClick={onRetry}>Réessayer</Button>
+          </li>
+        )}
         {Array.from({ length: closed }, (_, n) => {
           const built = state.plots.find((p) => p.n === n)
           const words = built ? `${buildingLabels[built.kind].name}, niveau ${built.level}${built.wear >= 100 ? ', en panne' : ''}` : n < city.plots ? 'libre' : 'fermé'
-          return <li key={n}><button type="button" onClick={() => setPanel({ plot: n })} className="pointer-events-auto sr-only focus:not-sr-only focus:rounded-full focus:bg-bg focus:px-4 focus:py-2">Terrain {n + 1} : {words}</button></li>
+          return <li key={n}><button type="button" onClick={() => setPanel({ plot: n })} className={blind ? 'pointer-events-auto min-h-12 w-full rounded-2xl bg-surface px-4 text-left' : 'pointer-events-auto sr-only focus:not-sr-only focus:rounded-full focus:bg-bg focus:px-4 focus:py-2'}>Terrain {n + 1} : {words}</button></li>
         })}
       </ul>
 
@@ -187,7 +207,7 @@ function Open({ city, still, chief }: { city: City; still: boolean; chief: Chief
           </Sheet>
         )}
       </div>
-    </Frame>
+    </>
   )
 }
 
