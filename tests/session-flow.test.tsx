@@ -34,9 +34,9 @@ const seed = async () => {
   await db.skills.bulkAdd([skill({ id: 'k', label: 'Encadrer une suite', knowledgeIds: ['d'] }), skill({ id: 'k2', label: 'Majorer' })])
   await db.exercises.bulkAdd([
     exercise({ id: 'q', title: 'Question 1', stage: 'comprehension' }),
-    exercise({ id: 'a', title: 'Poly 1, exercice 1', skillIds: ['k', 'k2'] }),
-    exercise({ id: 'b', title: 'Poly 1, exercice 2' }),
-    exercise({ id: 'm', title: 'Poly 1, exercice 3', stage: 'intermediaire' }),
+    exercise({ id: 'a', title: 'Poly 1, exercice 1', skillIds: ['k', 'k2'], stage: 'intermediaire' }),
+    exercise({ id: 'b', title: 'Poly 1, exercice 2', stage: 'intermediaire' }),
+    exercise({ id: 'm', title: 'Poly 1, exercice 3', stage: 'difficile' }),
   ])
 }
 
@@ -49,13 +49,10 @@ it('mène du cours à l’exercice, puis transforme un échec en correction', as
   await press('Comparer')
   await press('Exact')
 
-  expect(await within(await now()).findByRole('heading', { name: 'Question 1' })).toBeTruthy()
-  expect(screen.getByLabelText('Étape 1 sur 6, Cours, validée')).toBeTruthy()
-  await press('Noter le résultat')
-  await report('Réussi', 'Seul')
-  await press('Enregistrer')
-
+  // La question facile est passée : on commence par un vrai exercice.
   expect(await within(await now()).findByRole('heading', { name: 'Poly 1, exercice 1' })).toBeTruthy()
+  expect(screen.getByLabelText('Étape 1 sur 6, Cours, validée')).toBeTruthy()
+  expect(screen.getByLabelText('Étape 3 sur 6, Application directe, passée')).toBeTruthy()
   await press('Noter le résultat')
   await report('Échoué', 'Seul')
   // Choisir la cause par son critère.
@@ -70,17 +67,17 @@ it('mène du cours à l’exercice, puis transforme un échec en correction', as
   const step = await now()
   expect(await within(step).findByRole('heading', { name: 'Poly 1, exercice 2' })).toBeTruthy()
   expect(within(step).getByText(/Pas pensé à encadrer/)).toBeTruthy()
-  expect(screen.getByLabelText('Étape 3 sur 6, Application directe, à reprendre')).toBeTruthy()
-  expect((await db.errors.toArray())[0]).toMatchObject({ category: 'methode', skillIds: ['k'], stage: 'application' })
+  expect(screen.getByLabelText('Étape 4 sur 6, Intermédiaire, à reprendre')).toBeTruthy()
+  expect((await db.errors.toArray())[0]).toMatchObject({ category: 'methode', skillIds: ['k'], stage: 'intermediaire' })
 
   await user.click(within(step).getByRole('button', { name: 'Noter le résultat' }))
   await report('Réussi', 'Seul')
   await press('Enregistrer')
-  expect(await screen.findByLabelText('Étape 3 sur 6, Application directe, validée')).toBeTruthy()
+  expect(await screen.findByLabelText('Étape 4 sur 6, Intermédiaire, validée')).toBeTruthy()
   expect((await db.errors.toArray())[0]).toMatchObject({ nextReviewOn: addDays(today, 3) })
   expect(screen.getByText(/À vérifier :/)).toBeTruthy()
   expect(within(await now()).getByRole('heading', { name: 'Poly 1, exercice 3' })).toBeTruthy()
-  expect(screen.getByText('Fait aujourd’hui (4)')).toBeTruthy()
+  expect(screen.getByText('Fait aujourd’hui (3)')).toBeTruthy()
 }, 20_000)
 
 it('annonce la pause après deux échecs', async () => {
@@ -119,11 +116,11 @@ it('annonce à l’accueil l’exercice exact, et le lance sans passer par la s�
   await db.knowledge.clear()
   open('/')
   const hero = await screen.findByRole('region', { name: 'En priorité' })
-  expect(within(hero).getByRole('heading', { name: 'Question 1' })).toBeTruthy()
+  expect(within(hero).getByRole('heading', { name: 'Poly 1, exercice 1' })).toBeTruthy()
   expect(within(hero).getByText('Encadrer une suite')).toBeTruthy()
   await user.click(within(hero).getByRole('button', { name: 'Commencer l’exercice' }))
-  expect(await screen.findByRole('heading', { level: 1, name: 'Question 1' })).toBeTruthy()
-  expect(loadFocus()).toMatchObject({ key: 'exercise:q', back: '/' })
+  expect(await screen.findByRole('heading', { level: 1, name: 'Poly 1, exercice 1' })).toBeTruthy()
+  expect(loadFocus()).toMatchObject({ key: 'exercise:a', back: '/' })
 })
 
 it('relie une erreur de DS à une compétence et propose l’exercice qui la corrige', async () => {
@@ -135,7 +132,7 @@ it('relie une erreur de DS à une compétence et propose l’exercice qui la cor
   await user.selectOptions(screen.getByLabelText('Chapitre'), 'Suites')
   await user.selectOptions(screen.getByLabelText('Cause'), 'Calcul')
   await user.click(screen.getByRole('checkbox', { name: 'Encadrer une suite' }))
-  await user.selectOptions(screen.getByLabelText('Niveau de l’exercice raté'), 'Intermédiaire')
+  await user.selectOptions(screen.getByLabelText('Niveau de l’exercice raté'), 'difficile')
   await press('Enregistrer')
   expect(await screen.findByText('À refaire sur un exercice.')).toBeTruthy()
   // Aucun bouton « Acquis » : un exercice peut trancher.

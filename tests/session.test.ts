@@ -20,7 +20,7 @@ const states = (v: Partial<Workspace>, s = k) => session(v, s).steps.map((step) 
 describe('séance guidée', () => {
   const all = (['comprehension', 'application', 'intermediaire', 'difficile', 'transversal'] as const).map((stage) => exercise({ id: stage, stage }))
 
-  it('avance étape par étape, du cours au transversal', () => {
+  it('avance étape par étape, du cours au transversal, sans repasser par le facile', () => {
     const course = [knowledge({ id: 'd' })]
     const attempts: Attempt[] = []
     const seen: string[] = []
@@ -31,21 +31,21 @@ describe('séance guidée', () => {
       const date = `2026-01-0${day}`
       attempts.push(next.type === 'exercice' ? attempt({ targetId: next.exercise.id, stage: next.exercise.stage, date, writing: 'correcte' }) : recall('d', { date }))
     }
-    expect(seen).toEqual(['theorie', 'comprehension', 'application', 'intermediaire', 'difficile', 'transversal', 'theorie'])
+    expect(seen).toEqual(['theorie', 'intermediaire', 'difficile', 'transversal', 'theorie'])
     expect(states({ knowledge: course, exercises: all, attempts })).toEqual(Array(6).fill('validee'))
   })
   it('ne valide rien avec de l’aide, un résultat partiel ou une question facile', () => {
     expect(states({ exercises: all, attempts: [attempt({ autonomy: 'indice' }), attempt({ stage: 'intermediaire', result: 'partiel' })] }).slice(2, 4)).toEqual(['a_faire', 'a_faire'])
-    expect(states({ exercises: all, attempts: [attempt({ stage: 'comprehension' })] })).toEqual(['absente', 'validee', 'a_faire', 'a_faire', 'a_faire', 'a_faire'])
+    expect(states({ exercises: all, attempts: [attempt({ stage: 'comprehension' })] })).toEqual(['absente', 'validee', 'passee', 'a_faire', 'a_faire', 'a_faire'])
   })
   it('ne bloque pas sur une étape sans support, mais dit quel exercice manque', () => {
-    expect(session({}).steps.slice(0, 3).map((s) => s.state)).toEqual(['absente', 'absente', 'a_faire'])
-    expect(session({}).next).toMatchObject({ type: 'a_ajouter', stage: 'application' })
+    expect(session({}).steps.slice(0, 4).map((s) => s.state)).toEqual(['absente', 'absente', 'passee', 'a_faire'])
+    expect(session({}).next).toMatchObject({ type: 'a_ajouter', stage: 'intermediaire' })
   })
   it('demande la moitié du cours utile, choisi pour la compétence ou pris dans le chapitre', () => {
     const items = [knowledge({ id: 'd1' }), knowledge({ id: 'd2' }), knowledge({ id: 'd3', kind: 'erreur_classique' })]
     const v = { knowledge: items, exercises: all, attempts: [recall('d1')] }
-    expect(session(v).next).toMatchObject({ type: 'exercice', exercise: { id: 'comprehension' } })
+    expect(session(v).next).toMatchObject({ type: 'exercice', exercise: { id: 'intermediaire' } })
     const linked = skill({ id: 'k', knowledgeIds: ['d1', 'd2'] })
     expect(session({ ...v, attempts: [] }, linked).next).toMatchObject({ type: 'connaissance', item: { id: 'd1' } })
     expect(session(v, linked).next).toMatchObject({ type: 'exercice' })

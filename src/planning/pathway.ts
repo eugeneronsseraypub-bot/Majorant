@@ -7,19 +7,23 @@
  *   temps en temps, et seule une compétence ratée rouvre du travail ;
  * - en cours : les chapitres s'ouvrent dans l'ordre, deux à la fois par matière. Le suivant s'ouvre quand
  *   chaque compétence a été essayée une fois : une compétence qui résiste revient, mais ne bloque pas la suite.
+ *   Une annale ou un hors programme s'y glisse tous les deux jours.
  *
  * Dire « je connais » ne change aucun niveau : seuls les essais prouvent.
  */
 import { daysBetween, type ISODate } from '../domain/dates'
 import type { Chapter, Deadline, Exercise, Subject, Workspace } from '../domain/schema'
 import { pick } from '../pedagogy/choice'
-import { STAGE_RANK } from '../pedagogy/mastery'
+import { isProof, STAGE_RANK } from '../pedagogy/mastery'
+import { isPastPaper } from '../pedagogy/source'
 import { heldBack } from '../pedagogy/priority'
 
 /** Chapitres neufs menés de front dans une matière. Plus, ce serait s'éparpiller. */
 const OPEN_AT_ONCE = 2
 /** Un exercice d'un chapitre connu tous les trois jours : assez pour ne pas l'oublier, trop peu pour freiner la suite. */
 const REMINDER_EVERY_DAYS = 3
+/** Une annale ou un hors programme tous les deux jours : plus dur que le TD, sans prendre toute la place. */
+const CHALLENGE_EVERY_DAYS = 2
 const EXAM_HORIZON_DAYS = 7
 export const PACE_HORIZON_DAYS = 21
 
@@ -83,6 +87,46 @@ export function reminderOf(ws: Workspace, today: ISODate): Reminder | null {
     const hard = ws.exercises.filter((e) => e.chapterId === chapter.id && STAGE_RANK[e.stage] >= STAGE_RANK.intermediaire)
     const exercise = pick(ws, hard, 'difficile', today, true)
     if (exercise) return { chapter, exercise, exam: examOf(ws, chapter.id, today) }
+  }
+  return null
+}
+
+export interface Challenge {
+  chapter: Chapter
+  exercise: Exercise
+  /** Épreuve proche qui porte sur ce chapitre : les annales deviennent quotidiennes. */
+  exam: Deadline | undefined
+}
+
+/**
+ * Une annale de DS, ou un hors programme, dans un chapitre en cours : ce que le TD ne donne pas. Seulement quand
+ * chaque compétence qu'elle demande a déjà été réussie seul sur un vrai exercice, sinon elle ne ferait que décourager.
+ * Les annales passent devant (voir choice.ts). Les matières alternent. Rien de prêt : une annale d'un chapitre connu,
+ * parce qu'un DS reprend aussi l'ancien. Null : pas aujourd'hui.
+ */
+export function challengeOf(ws: Workspace, today: ISODate): Challenge | null {
+  const open = openChapters(ws, today)
+  const held = heldBack(ws)
+  const practice = ws.attempts.filter((a) => a.targetType === 'exercice')
+  const ready = new Set(practice.filter((a) => isProof(a) && STAGE_RANK[a.stage] >= STAGE_RANK.intermediaire).flatMap((a) => a.skillIds))
+  const known = new Set(ws.chapters.filter((c) => c.status === 'connu').map((c) => c.id))
+  const isReady = (e: Exercise) => (known.has(e.chapterId) ? isPastPaper(e, ws.documents) : open.has(e.chapterId) && e.skillIds.length > 0 && e.skillIds.every((id) => ready.has(id) && !held.has(id)))
+  const waiting = ws.exercises.filter((e) => e.stage === 'transversal' && isReady(e))
+  if (waiting.length === 0) return null
+
+  const owner = new Map(ws.chapters.map((c) => [c.id, c.subjectId]))
+  const last = new Map<string, ISODate>()
+  for (const a of practice) if (a.stage === 'transversal' && a.date > (last.get(owner.get(a.chapterId) ?? '') ?? '')) last.set(owner.get(a.chapterId) ?? '', a.date)
+  const latest = [...last.values()].reduce((a, b) => (b > a ? b : a), '')
+
+  const weight = new Map(ws.subjects.map((s) => [s.id, s.weight]))
+  const queue = inOrder(ws.chapters.filter((c) => waiting.some((e) => e.chapterId === c.id)))
+    .map((chapter) => ({ chapter, exam: examOf(ws, chapter.id, today) }))
+    .sort((a, b) => Number(Boolean(b.exam)) - Number(Boolean(a.exam)) || Number(known.has(a.chapter.id)) - Number(known.has(b.chapter.id)) || (last.get(a.chapter.subjectId) ?? '').localeCompare(last.get(b.chapter.subjectId) ?? '') || (weight.get(b.chapter.subjectId) ?? 3) - (weight.get(a.chapter.subjectId) ?? 3))
+  if (latest && daysBetween(latest, today) < (queue[0]?.exam ? 1 : CHALLENGE_EVERY_DAYS)) return null
+  for (const { chapter, exam } of queue) {
+    const exercise = pick(ws, waiting.filter((e) => e.chapterId === chapter.id), 'transversal', today)
+    if (exercise) return { chapter, exercise, exam }
   }
   return null
 }

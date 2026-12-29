@@ -55,14 +55,14 @@ describe('chapitre trié', () => {
   })
   it('commence par l’exercice, sans récitation ni question de compréhension, et dit à quoi il sert', () => {
     const ws = sorted()
-    expect(items(ws)[0]).toMatchObject({ exerciseId: 'x0-application-0', title: 'Exercice 0 application 0', detail: 'Méthode 0', reason: 'Tombé au devoir 0' })
-    expect(skillSession(ws, ws.skills[0]!, today).next).toMatchObject({ type: 'exercice', exercise: { stage: 'application' } })
-    expect(chapterProgress(ws, 'c', today).next).toMatchObject({ type: 'exercice', exercise: { id: 'x0-application-0' } })
+    expect(items(ws)[0]).toMatchObject({ exerciseId: 'x0-intermediaire-0', title: 'Exercice 0 intermediaire 0', detail: 'Méthode 0', reason: 'Tombé au devoir 0' })
+    expect(skillSession(ws, ws.skills[0]!, today).next).toMatchObject({ type: 'exercice', exercise: { stage: 'intermediaire' } })
+    expect(chapterProgress(ws, 'c', today).next).toMatchObject({ type: 'exercice', exercise: { id: 'x0-intermediaire-0' } })
   })
   it('fait passer un exercice tombé à un devoir devant les autres', () => {
     const ws = sorted()
-    ws.exercises.find((e) => e.id === 'x0-application-2')!.serves = 'TD, exercice 8'
-    expect(items(ws)[0]).toMatchObject({ exerciseId: 'x0-application-2', reason: 'TD, exercice 8' })
+    ws.exercises.find((e) => e.id === 'x0-intermediaire-2')!.serves = 'TD, exercice 8'
+    expect(items(ws)[0]).toMatchObject({ exerciseId: 'x0-intermediaire-2', reason: 'TD, exercice 8' })
   })
   it('ouvre l’épreuve finale quand l’essentiel est solide, puis l’utile, puis le bonus', () => {
     const ready = sorted({ attempts: [...solid('k0'), ...solid('k1')] })
@@ -176,7 +176,7 @@ describe('fin des boucles', () => {
   it('montre toujours une chose à faire dans la matière', () => {
     const cards = homeCards(sorted(), noon(today))
     expect(cards).toHaveLength(1)
-    expect(cards[0]!.items[0]).toMatchObject({ exerciseId: 'x0-application-0', reason: 'Tombé au devoir 0' })
+    expect(cards[0]!.items[0]).toMatchObject({ exerciseId: 'x0-intermediaire-0', reason: 'Tombé au devoir 0' })
   })
 })
 

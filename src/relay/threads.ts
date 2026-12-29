@@ -7,6 +7,7 @@ import { formatLongDate, toISODate, type ISODate } from '../domain/dates'
 import { deadlineKindLabels, errorCategoryLabels, exerciseStageLabels, knowledgeKindLabels, skillLevelLabels, skillRankLabels, taskKindLabels } from '../domain/labels'
 import type { Exercise, Knowledge, Skill, Workspace } from '../domain/schema'
 import { skillMastery } from '../pedagogy/mastery'
+import { WANTED_LEVEL } from '../pedagogy/method'
 import { exerciseState } from '../pedagogy/picked'
 import { isHidden, servesOf } from '../pedagogy/priority'
 import { courseOf, skillSession } from '../pedagogy/session'
@@ -100,6 +101,7 @@ export function describeThread(ws: Workspace, thread: string, today: ISODate): {
         ...place(skill.chapterId),
         `Niveau prouvé : ${skillLevelLabels[level] ?? ''}. ${missing ?? ''}`,
         rankLine(skill),
+        WANTED_LEVEL,
         next?.type === 'a_ajouter' && next.spent && 'Il a raté deux fois chaque exercice qui restait : il lui faut une autre explication, puis un autre énoncé.',
         next?.type === 'exercice' && `Exercice proposé maintenant : ${next.exercise.title}\n${next.exercise.statement}`,
         exerciseList(ws, ws.exercises.filter((e) => e.skillIds.includes(id) && !isHidden(e, ws))),
@@ -119,6 +121,7 @@ export function describeThread(ws: Workspace, thread: string, today: ISODate): {
       return result(chapter.title, [
         ...place(id),
         skills.length > 0 && `Compétences :\n${skills.map((s) => `- ${s.label} (${(skillLevelLabels[skillMastery(s.id, ws.attempts).level] ?? '').toLowerCase()}${s.rank ? `, ${skillRankLabels[s.rank].toLowerCase()}` : ''})`).join('\n')}`,
+        WANTED_LEVEL,
         exerciseList(ws, ws.exercises.filter((e) => e.chapterId === id && !isHidden(e, ws))),
         points.length > 0 && `Points de cours enregistrés : ${points.map((k) => k.title).join(' ; ')}`,
       ])

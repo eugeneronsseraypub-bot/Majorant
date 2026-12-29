@@ -7,6 +7,8 @@ import type { AttemptStage, ErrorEntry, Task } from '../domain/schema'
 export const RECALL_METHOD = 'Cours fermé, écris chaque point de mémoire, puis compare mot à mot.'
 export const CHAPTER_METHOD = 'Feuille blanche : écris le plan et les énoncés du chapitre, puis complète avec le cours.'
 export const ERROR_METHOD = 'Refais sans regarder ta correction, puis nomme ce que tu changes.'
+/** Transmis à Claude quand il choisit ou écrit un exercice. */
+export const WANTED_LEVEL = 'Niveau voulu : fins de TD, annales de DS, puis hors programme. Ni question de cours ni application directe, sauf s’il vient de bloquer. Un exercice que tu écris vaut au moins une fin de TD ; s’il sort du programme, son titre commence par « Hors programme ».'
 export const FINAL_METHOD = 'Comme en devoir : seul, sans cours, au chrono. Rédige tout, même incomplet.'
 export const EXPLAIN_METHOD = 'Dis d’abord la ligne où tu bloques, avec tes mots.'
 

@@ -8,7 +8,7 @@ import { chapterMastery, skillGaps, skillMastery, subjectMastery } from '../src/
 import { setChapterStatus, setPathway } from '../src/pedagogy/review-service'
 import { buildDayPlan, buildWorkItems } from '../src/planning/engine'
 import { launchTarget } from '../src/planning/launch'
-import { isUnplaced, openChapters, pathwayChanges, pathwayOf, reminderOf } from '../src/planning/pathway'
+import { challengeOf, isUnplaced, openChapters, pathwayChanges, pathwayOf, reminderOf } from '../src/planning/pathway'
 import { chapterPaces, trainingOf } from '../src/planning/training'
 import { threadOf } from '../src/relay/threads'
 import { attempt, chapter, deadline, exercise, knowledge, skill, subject, workspace } from './factories'
@@ -142,6 +142,52 @@ describe('chapitres connus', () => {
     const [item] = reminders(ws)
     expect(launchTarget(ws, item!, today)).toMatchObject({ key: `exercise:${item!.exerciseId}`, minutes: 15, back: '/' })
     expect(threadOf(item!)).toBe(`exercice:${item!.exerciseId}`)
+  })
+})
+
+describe('annales et hors programme', () => {
+  const base = course('m', ['en_cours', 'a_venir'], 2)
+  const annale = exercise({ id: 'annale', title: 'DS 5, exercice 2', chapterId: 'm1', skillIds: ['k-m1-0'], stage: 'transversal', origin: 'genere', transcribed: true, serves: 'Tombé au DS 5' })
+  const beyond = exercise({ id: 'hors', title: 'Hors programme : un théorème', chapterId: 'm1', skillIds: ['k-m1-0', 'k-m1-1'], stage: 'transversal', origin: 'genere' })
+  const won = (skillId: string, ago: number, v: Partial<Attempt> = {}) => attempt({ chapterId: 'm1', targetId: `gagne-${skillId}-${ago}`, skillIds: [skillId], stage: 'intermediaire', date: addDays(today, -ago), ...v })
+  const ws = { ...base, exercises: [...base.exercises, beyond, annale] }
+  const challenged = (attempts: Attempt[], date = today) => challengeOf({ ...ws, attempts }, date)?.exercise.id ?? null
+  const played = (id: string, date: string) => attempt({ chapterId: 'm1', targetId: id, skillIds: ['k-m1-0'], stage: 'transversal', date })
+
+  it('attend que chaque compétence demandée ait été réussie seul, au niveau intermédiaire', () => {
+    expect(challenged([])).toBeNull()
+    expect(challenged([won('k-m1-0', 1, { stage: 'application' })])).toBeNull()
+    expect(challenged([won('k-m1-0', 1, { autonomy: 'indice' })])).toBeNull()
+    expect(challenged([won('k-m1-0', 1)])).toBe('annale')
+    // Il manque encore une compétence au hors programme.
+    expect(challenged([won('k-m1-0', 5), played('annale', addDays(today, -4))])).toBeNull()
+    expect(challenged([won('k-m1-0', 5), won('k-m1-1', 5), played('annale', addDays(today, -4))])).toBe('hors')
+  })
+  it('revient tous les deux jours, et chaque jour avant une épreuve', () => {
+    const attempts = [won('k-m1-0', 5), won('k-m1-1', 5), played('annale', addDays(today, -1))]
+    expect([challenged(attempts), challenged(attempts, addDays(today, 1))]).toEqual([null, 'hors'])
+    const exam = { ...ws, attempts, deadlines: [deadline({ date: addDays(today, 5), chapterIds: ['m1'] })] }
+    expect(challengeOf(exam, today)?.exercise.id).toBe('hors')
+  })
+  it('se place dans la liste du jour, une seule fois, avec ce à quoi elle sert', () => {
+    const list = items({ ...ws, attempts: [won('k-m1-0', 1), won('k-m1-1', 1)] })
+    expect(list.filter((i) => i.exerciseId === 'annale')).toMatchObject([{ key: 'challenge:annale', title: 'DS 5, exercice 2', reason: 'Tombé au DS 5', mandatory: false }])
+  })
+  it('laisse tranquille un chapitre à venir, et reprend une annale d’un chapitre connu quand rien d’autre n’est prêt', () => {
+    const as = (status: Chapter['status'], attempts: Attempt[] = []) => ({ ...ws, attempts, chapters: ws.chapters.map((c) => ({ ...c, status })) })
+    expect(challengeOf(as('a_venir', [won('k-m1-0', 1)]), today)).toBeNull()
+    expect(challengeOf(as('connu'), today)?.exercise.id).toBe('annale')
+    // Le hors programme d'un chapitre connu attend qu'on le demande.
+    expect(challengeOf(as('connu', [played('annale', addDays(today, -4))]), today)).toBeNull()
+    // Un exercice de TD n'est pas une annale.
+    const td = { ...annale, title: 'TD 5, exercice 2' }
+    expect(challengeOf({ ...as('connu'), exercises: [...base.exercises, td] }, today)).toBeNull()
+    // Elle tient lieu de rappel ce jour-là.
+    expect(items(as('connu')).map((i) => i.key)).toEqual(['challenge:annale'])
+    const mixed = both(as('connu'), course('p', ['en_cours'], 5))
+    const own = exercise({ id: 'actuel', title: 'DS 6, exercice 1', chapterId: 'p1', skillIds: ['k-p1-0'], stage: 'transversal', origin: 'genere' })
+    const now = { ...mixed, exercises: [...mixed.exercises, own], attempts: [attempt({ chapterId: 'p1', targetId: 'x', skillIds: ['k-p1-0'], stage: 'intermediaire', date: addDays(today, -1) })] }
+    expect(challengeOf(now, today)?.exercise.id).toBe('actuel')
   })
 })
 

@@ -87,8 +87,8 @@ describe('prochain exercice recommandé', () => {
   })
   it('suit la progression et ne repropose pas un exercice réussi', () => {
     const exercises = [exercise({ id: 'e3', stage: 'difficile' }), exercise({ id: 'e2', stage: 'intermediaire' }), exercise({ id: 'e1' })]
-    expect(next({ skills: [k], exercises })).toMatchObject({ exercise: { id: 'e1' } })
-    expect(next({ skills: [k], exercises, attempts: [attempt({ targetId: 'e1' })] })).toMatchObject({ exercise: { id: 'e2' } })
+    expect(next({ skills: [k], exercises })).toMatchObject({ exercise: { id: 'e2' } })
+    expect(next({ skills: [k], exercises, attempts: [attempt({ targetId: 'e2', stage: 'intermediaire' })] })).toMatchObject({ exercise: { id: 'e3' } })
   })
   it('revient au niveau raté, d’abord avec un exercice différent', () => {
     const failed = attempt({ targetId: 'e1', result: 'echec' })
@@ -98,7 +98,9 @@ describe('prochain exercice recommandé', () => {
     expect(next({ skills: [k], exercises: [e1], attempts: [{ ...failed, date: today }] })).toMatchObject({ type: 'a_ajouter', stage: 'application' })
   })
   it('dit quel exercice manque au lieu d’en proposer un inadapté', () => {
-    expect(next({ skills: [k], exercises: [exercise({ stage: 'transversal' })] })).toMatchObject({ type: 'a_ajouter', stage: 'application', skill: { id: 'k' } })
+    expect(next({ skills: [k], knowledge: [], exercises: [exercise({ id: 'autre', skillIds: ['x'] })] })).toMatchObject({ type: 'a_ajouter', stage: 'intermediaire', skill: { id: 'k' } })
+    // Rien d'intermédiaire : plus dur vaut mieux que rien.
+    expect(next({ skills: [k], exercises: [exercise({ id: 'dur', stage: 'transversal' })] })).toMatchObject({ type: 'exercice', exercise: { id: 'dur' } })
   })
   it('traite d’abord la compétence ratée', () => {
     const other = skill({ id: 'k2' })

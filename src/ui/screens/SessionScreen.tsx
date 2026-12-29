@@ -89,12 +89,12 @@ function Finished({ session: { mastery } }: { session: SkillSession }) {
   )
 }
 
-const stateLabels: Record<SessionStep['state'], string> = { validee: 'validée', a_reprendre: 'à reprendre', a_faire: 'à faire', absente: 'non vérifiable' }
+const stateLabels: Record<SessionStep['state'], string> = { validee: 'validée', a_reprendre: 'à reprendre', a_faire: 'à faire', absente: 'non vérifiable', passee: 'passée' }
 
 /** Le chemin d'un coup d'œil : six étapes, celle du moment en toutes lettres. */
 function Stepper({ steps, current }: { steps: SessionStep[]; current: SessionStep['stage'] | null }) {
   const index = steps.findIndex((s) => s.stage === current)
-  const colors: Record<SessionStep['state'], string> = { validee: 'bg-gain', a_reprendre: 'bg-danger', a_faire: 'bg-sunken', absente: 'border border-line' }
+  const colors: Record<SessionStep['state'], string> = { validee: 'bg-gain', a_reprendre: 'bg-danger', a_faire: 'bg-sunken', absente: 'border border-line', passee: 'border border-line' }
   return (
     <div className="mb-4">
       {current && index >= 0 && (

@@ -23,6 +23,8 @@ const RECENT = 5
 
 interface AttemptIndex {
   length: number
+  /** Exercices seulement. */
+  byChapter: Map<string, Attempt[]>
   byTarget: Map<string, Attempt[]>
   bySkill: Map<string, Attempt[]>
 }
@@ -32,7 +34,7 @@ const indexes = new WeakMap<Attempt[], AttemptIndex>()
 function indexOf(attempts: Attempt[]): AttemptIndex {
   const known = indexes.get(attempts)
   if (known?.length === attempts.length) return known
-  const index: AttemptIndex = { length: attempts.length, byTarget: new Map(), bySkill: new Map() }
+  const index: AttemptIndex = { length: attempts.length, byTarget: new Map(), bySkill: new Map(), byChapter: new Map() }
   const add = (map: Map<string, Attempt[]>, key: string, a: Attempt) => {
     const list = map.get(key)
     if (list) list.push(a)
@@ -40,7 +42,9 @@ function indexOf(attempts: Attempt[]): AttemptIndex {
   }
   for (const a of attempts) {
     add(index.byTarget, a.targetId, a)
-    if (a.targetType === 'exercice') for (const id of new Set(a.skillIds)) add(index.bySkill, id, a)
+    if (a.targetType !== 'exercice') continue
+    add(index.byChapter, a.chapterId, a)
+    for (const id of new Set(a.skillIds)) add(index.bySkill, id, a)
   }
   indexes.set(attempts, index)
   return index
@@ -53,6 +57,13 @@ export const attemptsOn = (targetId: string, attempts: Attempt[]) => indexOf(att
 export const attemptsForSkill = (skillId: string, attempts: Attempt[]) => indexOf(attempts).bySkill.get(skillId) ?? NONE
 
 export const isProof = (a: Attempt) => a.result === 'reussi' && a.autonomy === 'seul' && a.writing !== 'insuffisante'
+
+/** Exercices différents réussis seul d'affilée dans un chapitre, au niveau intermédiaire ou plus, depuis le dernier qui a coincé. */
+export function streakIn(chapterId: string, attempts: Attempt[]): number {
+  const own = indexOf(attempts).byChapter.get(chapterId) ?? NONE
+  const since = own.slice(own.findLastIndex((a) => !isProof(a)) + 1)
+  return new Set(since.filter((a) => STAGE_RANK[a.stage] >= STAGE_RANK.intermediaire).map((a) => a.targetId)).size
+}
 
 export interface SkillMastery {
   /** 0 = non évaluée, 1 = fragile, 2 = partielle, 3 = solide, 4 = maîtrisée. */
@@ -91,7 +102,7 @@ export function skillMastery(skillId: string, attempts: Attempt[]): SkillMastery
     pace,
     writing,
   }
-  if (own.length === 0) return { ...base, level: 0, failedStage: null, missing: 'Jamais testée : commence par une application directe.' }
+  if (own.length === 0) return { ...base, level: 0, failedStage: null, missing: 'Jamais testée : commence par un exercice.' }
 
   const proofs = own.filter((a) => isProof(a) && STAGE_RANK[a.stage] >= STAGE_RANK.application)
   // Refaire le même exercice ne compte qu'une fois.
@@ -102,7 +113,7 @@ export function skillMastery(skillId: string, attempts: Attempt[]): SkillMastery
   const written = writing === 'correcte' || writing === 'rigoureuse'
 
   let level = 1
-  let missing: string | null = 'Réussis seul une application directe.'
+  let missing: string | null = 'Réussis seul un exercice.'
   if (distinct >= 1) {
     level = 2
     missing =

@@ -9,7 +9,8 @@
  * 4. alternance : les chapitres se mélangent au lieu de se suivre.
  *
  * Les chapitres s'ouvrent dans l'ordre du cours, et ceux que l'étudiant connaît ne se réapprennent
- * pas : un exercice difficile y revient de temps en temps (voir pathway.ts).
+ * pas : un exercice difficile y revient de temps en temps (voir pathway.ts). Une annale de DS ou un hors
+ * programme s'ajoute tous les deux jours aux chapitres en cours.
  *
  * Dans un chapitre trié, seul l'essentiel est au programme jusqu'à ce qu'il soit solide, puis l'épreuve
  * finale du chapitre (voir pedagogy/priority.ts).
@@ -32,7 +33,7 @@ import { courseOf, missingCourse, nextExercise, sheetsLeft, skillSession, unknow
 import { INTERVALS } from '../pedagogy/spaced-repetition'
 import { balanceOf, KHOLLE_SOON_DAYS, type Balance } from './balance'
 import type { WorkItem } from './engine'
-import { examOf, openChapters, PACE_HORIZON_DAYS, reminderOf } from './pathway'
+import { challengeOf, type Challenge, examOf, openChapters, PACE_HORIZON_DAYS, reminderOf } from './pathway'
 
 /** Au-delà, réciter fatigue plus qu'il n'apprend. */
 const RECALL_BLOCK_MINUTES = 20
@@ -53,6 +54,8 @@ const INTERLEAVING = 5
 const FINAL_BONUS = 12
 /** Un rappel passe après le premier exercice du chapitre en tête, avant le deuxième. */
 const REMINDER_SCORE = 27
+/** Une annale aussi, juste avant le rappel : elle porte sur le chapitre du moment. */
+const CHALLENGE_SCORE = 27.5
 
 export const activityMinutes = (next: Recommendation): number =>
   next.type === 'exercice' ? (next.exercise.targetMinutes ?? STAGE_MINUTES[next.exercise.stage]) : next.type === 'connaissance' ? RECALL_MINUTES[next.item.kind] : 0
@@ -174,7 +177,9 @@ export function trainingOf(ws: Workspace, today: ISODate, importance: (subjectId
   }
   const recall = recallBlock()
   const chosen = items.sort(byScore).slice(0, MAX_ITEMS)
-  chosen.push(...reminderItem())
+  const challenge = challengeOf(ws, today)
+  // Une annale d'un chapitre connu tient lieu de rappel : pas deux retours en arrière le même jour.
+  chosen.push(...(challenge ? challengeItem(challenge) : []), ...(challenge?.chapter.status === 'connu' ? [] : reminderItem()))
   if (recall.length > 0) chosen.push(recallItem(recall))
   return { items: chosen, recall, ahead }
 
@@ -310,6 +315,16 @@ export function trainingOf(ws: Workspace, today: ISODate, importance: (subjectId
     return [{
       key: `practice:${chapter.id}`, source: 'practice', refId: chapter.id, exerciseId: next.exercise.id, method: practiceMethod(next.exercise.stage), title: next.exercise.title, subjectId: chapter.subjectId,
       minutes: activityMinutes(next), score, reason, dueDate: null, inProgress: false, mandatory: false,
+    }]
+  }
+
+  /** Une annale ou un hors programme, plus dur que le TD, quand le chapitre s'y prête. */
+  function challengeItem({ chapter, exercise, exam }: Challenge): WorkItem[] {
+    if (chosen.some((i) => i.exerciseId === exercise.id)) return []
+    return [{
+      key: `challenge:${exercise.id}`, source: 'practice', refId: chapter.id, exerciseId: exercise.id, method: practiceMethod(exercise.stage), title: exercise.title, subjectId: chapter.subjectId,
+      minutes: exercise.targetMinutes ?? STAGE_MINUTES[exercise.stage], score: CHALLENGE_SCORE + (exam ? EXAM_BONUS : 0) + importance(chapter.subjectId),
+      reason: servesOf(exercise, ws.skills) ?? `Plus dur, maintenant : ${chapter.title}`, dueDate: null, inProgress: false, mandatory: false,
     }]
   }
 

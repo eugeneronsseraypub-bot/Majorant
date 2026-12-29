@@ -71,7 +71,7 @@ describe('couverture des compétences', () => {
   })
   it('reprend une compétence échouée dès le lendemain, avant les nouvelles', () => {
     let ws = merge(course('c', 6))
-    ws = work(ws, today, (id) => (id === 'x-c0-0' ? 'echec' : 'reussi'))
+    ws = work(ws, today, (id) => (id === 'x-c0-1' ? 'echec' : 'reussi'))
     const [first] = trainingOf(ws, addDays(today, 1), () => 0).items
     expect(first).toMatchObject({ skillId: 'k-c0', reason: 'Échec à rattraper' })
   })

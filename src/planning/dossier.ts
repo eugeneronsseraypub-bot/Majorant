@@ -8,6 +8,7 @@ import type { Workspace } from '../domain/schema'
 import { errorState } from '../pedagogy/error-cycle'
 import { earnedBadges, longestRun, notedDays, streak, weeklyChallenge, weekRecap, type ChallengeId, type MascotMemory, type MascotPrefs } from '../pedagogy/mascot'
 import { chapterMastery, MAX_LEVEL, skillMastery } from '../pedagogy/mastery'
+import { WANTED_LEVEL } from '../pedagogy/method'
 import { chapterFocus } from '../pedagogy/priority'
 import { balanceAdvice, balanceOf } from './balance'
 import { homeCards, subjectChoices } from './day-list'
@@ -65,6 +66,7 @@ export function buildDossier(ws: Workspace, now: Date, today: ISODate, tone?: Re
     ce_que_montrent_ses_actes: learn ? learned(ws, now, today) : null,
     portrait: portraitOf(ws),
     ton_voulu: tone ?? null,
+    niveau_voulu: WANTED_LEVEL,
     semaine: { ...weekRecap(ws, today), jours_d_affilee: streak(ws, today), defi: weeklyChallenge(ws, today, challenge) },
     recompenses: earnedBadges(ws).map((b) => b.title),
     regularite: {

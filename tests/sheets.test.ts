@@ -3,8 +3,9 @@ import { redirect, sameContent } from '../src/backup/merge'
 import { addDays } from '../src/domain/dates'
 import type { Attempt, Exercise, Workspace } from '../src/domain/schema'
 import { pick } from '../src/pedagogy/choice'
+import { streakIn } from '../src/pedagogy/mastery'
 import { nextExercise, sheetsLeft, skillSession } from '../src/pedagogy/session'
-import { sourceRank } from '../src/pedagogy/source'
+import { placeInSheet, sourceRank } from '../src/pedagogy/source'
 import { trainingOf } from '../src/planning/training'
 import { attempt, chapter, document, exercise, knowledge, skill, subject, workspace } from './factories'
 
@@ -71,20 +72,73 @@ it('redescend à une application directe quand le TD a bloqué, puis revient au 
   expect(next(ws)).toBe('td-2')
 })
 
-it('continue le TD une fois les étapes franchies, jusqu’au dernier exercice', () => {
+it('fait le plus dur d’abord, puis le reste du TD jusqu’au dernier exercice', () => {
   const ws = base()
   ws.attempts = [done(find(ws, 'td-1'), 9), done(find(ws, 'td-3'), 5)]
   expect(sheetsLeft(ws, ws.skills[0]!).map((e) => e.id)).toEqual(['td-2'])
+  expect(next(ws)).toBe('claude-difficile')
+  ws.attempts.push(done(find(ws, 'claude-difficile'), 4))
   expect(next(ws)).toBe('td-2')
   expect(trainingOf(ws, today, () => 0).items.map((i) => i.exerciseId)).toEqual(['td-2'])
   ws.attempts.push(done(find(ws, 'td-2'), 3))
   expect(sheetsLeft(ws, ws.skills[0]!)).toEqual([])
 })
 
-it('ne change rien à une compétence sans TD', () => {
+it('commence au niveau intermédiaire même sans TD, puis redescend d’un seul cran', () => {
   const ws = base()
-  ws.exercises = ws.exercises.filter((e) => !e.id.startsWith('td'))
-  expect(next(ws)).toBe('claude-comprehension')
+  ws.exercises = ws.exercises.filter((e) => !e.id.startsWith('td') && e.id !== 'cours')
+  expect(next(ws)).toBe('claude-intermediaire')
+  ws.exercises.push(exercise({ id: 'claude-autre', chapterId: 'c', skillIds: ['k'], stage: 'intermediaire', origin: 'genere' }))
+  ws.attempts = [done(find(ws, 'claude-difficile'), 3, { result: 'echec' })]
+  expect(next(ws)).toBe('claude-intermediaire')
+  // Rien de neuf juste en dessous : le cran suivant.
+  ws.exercises = ws.exercises.filter((e) => e.stage !== 'intermediaire')
+  expect(next(ws)).toBe('claude-application')
+})
+
+it('passe au difficile quand le chapitre se passe bien, et y renonce dès qu’il bloque', () => {
+  const ws = base({ skills: [skill({ id: 'k', chapterId: 'c' }), skill({ id: 'autre', chapterId: 'c' })] })
+  const won = [1, 2].map((n) => attempt({ targetId: `gagne-${n}`, skillIds: ['autre'], chapterId: 'c', stage: 'intermediaire', date: addDays(today, -4 + n) }))
+  ws.attempts = won.slice(0, 1)
+  expect([streakIn('c', ws.attempts), next(ws)]).toEqual([1, 'td-1'])
+  ws.attempts = won
+  expect([streakIn('c', ws.attempts), next(ws)]).toEqual([2, 'td-3'])
+  expect(streakIn('ailleurs', ws.attempts)).toBe(0)
+  ws.attempts = [...won, attempt({ targetId: 'rate', skillIds: ['autre'], chapterId: 'c', stage: 'difficile', result: 'partiel', date: today })]
+  expect([streakIn('c', ws.attempts), next(ws)]).toEqual([0, 'td-1'])
+})
+
+it('garde l’annale pour après un premier exercice, même quand le chapitre se passe bien', () => {
+  const ws = base({ skills: [skill({ id: 'k', chapterId: 'c' }), skill({ id: 'autre', chapterId: 'c' })] })
+  const annale = exercise({ id: 'ds', title: 'DS 5, exercice 2', chapterId: 'c', skillIds: ['k'], stage: 'transversal', ...td })
+  ws.exercises = [annale, ...ws.exercises.filter((e) => e.id === 'td-1')]
+  ws.attempts = [1, 2].map((n) => attempt({ targetId: `gagne-${n}`, skillIds: ['autre'], chapterId: 'c', stage: 'intermediaire', date: addDays(today, -6 + n) }))
+  expect(next(ws)).toBe('td-1')
+  ws.attempts.push(done(find(ws, 'td-1'), 2))
+  expect(next(ws)).toBe('ds')
+  // Rien d'autre d'un niveau suffisant : elle ouvre la compétence.
+  ws.exercises = [annale]
+  ws.attempts = []
+  expect(next(ws)).toBe('ds')
+})
+
+it('prend la fin de la feuille avant son début, puis les annales, puis le hors programme', () => {
+  const sheet = (n: number, stage: Exercise['stage'] = 'difficile') => exercise({ id: `t${n}`, title: `TD 8, exercice ${n}`, chapterId: 'c', skillIds: ['k'], stage, ...td })
+  const ws = base({ exercises: [sheet(1, 'application'), sheet(2, 'intermediaire'), sheet(9, 'intermediaire'), sheet(12), sheet(20),
+    exercise({ id: 'ds-a', title: 'DS 5, exercice 2, questions 1 à 5', chapterId: 'c', skillIds: ['k'], stage: 'transversal', ...td, documentId: null, page: null }),
+    exercise({ id: 'ds-b', title: 'DS 5, exercice 2, questions 6 à 9', chapterId: 'c', skillIds: ['k'], stage: 'transversal', ...td, documentId: null, page: null }),
+    exercise({ id: 'hors', title: 'Hors programme : un théorème', chapterId: 'c', skillIds: ['k'], stage: 'transversal', origin: 'genere' })] })
+  expect(placeInSheet({ title: 'TD 8, exercice 12' })).toBe(12)
+  const seen: string[] = []
+  for (let day = 12; day > 0; day--) {
+    const id = next(ws, addDays(today, -day))
+    const chosen = ws.exercises.find((e) => e.id === id)
+    if (!chosen) break
+    seen.push(chosen.id)
+    ws.attempts.push(done(chosen, day))
+  }
+  // L'application directe n'est jamais demandée.
+  expect(seen).toEqual(['t9', 't20', 'ds-a', 'ds-b', 't12', 'hors', 't2'])
 })
 
 it('relie un TD ajouté ailleurs aux compétences de l’appareil, par leur nom', () => {

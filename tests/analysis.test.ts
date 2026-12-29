@@ -111,7 +111,8 @@ describe('analyse d’un cours', () => {
     // Le chapitre entre dans le programme, sans qu'aucune compétence ne soit déclarée acquise.
     expect(ws.chapters[0]!.status).toBe('en_cours')
     expect(chapterPaces(ws, today)).toMatchObject([{ skills: 1, solid: 0, remaining: 2, blocked: [] }])
-    expect(trainingOf(ws, today, () => 0).items).toMatchObject([{ title: 'TD 8, exercice 1' }])
+    // L'application directe attend : elle ne sert que si l'exercice intermédiaire bloque.
+    expect(trainingOf(ws, today, () => 0).items).toMatchObject([{ title: 'Suite récurrente' }])
 
     // Ajouter de nouveau ne double rien et ne change pas ce que l'étudiant a corrigé.
     await db.knowledge.update(ws.knowledge[0]!.id, { content: 'Mon énoncé corrigé.' })
