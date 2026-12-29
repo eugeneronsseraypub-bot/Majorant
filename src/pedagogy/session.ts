@@ -145,6 +145,12 @@ function relatedTo(ws: Workspace, skill: Skill): Exercise[] {
   return first.some((e) => STAGE_RANK[e.stage] >= STAGE_RANK.intermediaire) ? first : all
 }
 
+/** Pour entretenir une méthode solide : jamais une application directe s'il existe autre chose. */
+function hardEnough(related: Exercise[]): Exercise[] {
+  const hard = related.filter((e) => STAGE_RANK[e.stage] >= STAGE_RANK.intermediaire)
+  return hard.length > 0 ? hard : related.filter((e) => e.stage !== 'comprehension')
+}
+
 /** Exercice de la première étape non validée ; « a_ajouter » si aucun ne convient. Les étapes franchies, le reste du TD suit. */
 export function nextExercise(ws: Workspace, skill: Skill, today: ISODate, mastery = skillMastery(skill.id, ws.attempts)): Recommendation | null {
   const related = relatedTo(ws, skill)
@@ -167,10 +173,16 @@ export function nextExercise(ws: Workspace, skill: Skill, today: ISODate, master
   const usable = related.filter((e) => fits(e, stage))
   // Rien à ce niveau : plus dur vaut mieux que plus facile.
   const harder = () => pick(ws, related.filter((e) => STAGE_RANK[e.stage] > STAGE_RANK[stage]), stage, today)
-  // Une méthode pas encore solide se confirme avec un deuxième exercice, même un cran plus bas.
-  const toConfirm = () => (mastery.level < SOLID_LEVEL ? pick(ws, related.filter((e) => STAGE_RANK[e.stage] >= STAGE_RANK.intermediaire), stage, today) : null)
+  // Une méthode pas encore solide se confirme avec un deuxième exercice, même un cran plus bas. Tous réussis le même jour,
+  // un seul refait plus tard suffit : sans cela elle resterait bloquée.
+  const serious = related.filter((e) => STAGE_RANK[e.stage] >= STAGE_RANK.intermediaire)
+  const toConfirm = () => {
+    if (mastery.level >= SOLID_LEVEL) return null
+    const needsAnotherDay = Boolean(skill.rank) && serious.filter((e) => attemptsOn(e.id, ws.attempts).some(isProof)).length >= 2
+    return pick(ws, serious, stage, today, needsAnotherDay)
+  }
   // Une méthode solide d'un chapitre trié revient de mémoire, quitte à refaire un exercice d'il y a plus d'une semaine.
-  const exercise = pick(ws, usable, stage, today) ?? harder() ?? (skill.rank && mastery.level >= SOLID_LEVEL ? pick(ws, related.filter((e) => e.stage !== 'comprehension'), stage, today, true) : null) ?? pick(ws, left, stage, today) ?? toConfirm()
+  const exercise = pick(ws, usable, stage, today) ?? harder() ?? (skill.rank && mastery.level >= SOLID_LEVEL ? pick(ws, hardEnough(related), stage, today, true) : null) ?? pick(ws, left, stage, today) ?? toConfirm()
   if (exercise) {
     const reason = step?.state === 'a_reprendre' || exercise.stage !== step?.stage ? mastery.missing! : `Étape ${STAGE_RANK[stage] + 1} sur ${SESSION_STEPS} : ${stageLabels[stage].toLowerCase()}.`
     return { type: 'exercice', exercise, skill, reason }

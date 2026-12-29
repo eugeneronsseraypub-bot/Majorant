@@ -122,6 +122,8 @@ export const skillSchema = entity.extend({
   rank: z.enum(skillRanks).optional(),
   /** Où la méthode sert, d'après un sujet ou un TD précis : « Tombé au DS 5 de l'an dernier ». */
   serves: z.string().optional(),
+  /** Réflexe : ce qu'il faut reconnaître dans un énoncé, et le premier geste. Une ou deux phrases, à se redire de tête. */
+  cue: z.string().optional(),
   example: exampleSchema.optional(),
 })
 

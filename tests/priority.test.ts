@@ -1,13 +1,18 @@
+import Dexie from 'dexie'
 import { describe, expect, it } from 'vitest'
+import { strToU8, zipSync } from 'fflate'
+import { readBackup } from '../src/backup/backup-service'
 import { mergeRecord } from '../src/backup/merge'
+import { MajorantDatabase } from '../src/data/db'
 import { addDays } from '../src/domain/dates'
 import type { Attempt, Exercise, Workspace } from '../src/domain/schema'
 import { pick } from '../src/pedagogy/choice'
 import { errorCycle } from '../src/pedagogy/error-cycle'
 import { skillMastery, SOLID_LEVEL } from '../src/pedagogy/mastery'
 import { exerciseState } from '../src/pedagogy/picked'
-import { chapterFocus, exampleOf, isHidden, isSpent, servesOf } from '../src/pedagogy/priority'
+import { chapterFocus, cueOf, cuesOf, exampleOf, isHidden, isSpent, servesOf } from '../src/pedagogy/priority'
 import { chapterProgress } from '../src/pedagogy/progress'
+import { realPace, roadToFinal } from '../src/pedagogy/road'
 import { nextExercise, skillSession } from '../src/pedagogy/session'
 import { exerciseGroups, homeCards } from '../src/planning/day-list'
 import { buildDossier } from '../src/planning/dossier'
@@ -15,11 +20,13 @@ import { buildDayPlan } from '../src/planning/engine'
 import { openChapters } from '../src/planning/pathway'
 import { chapterPaces, trainingOf } from '../src/planning/training'
 import { describeThread } from '../src/relay/threads'
-import { attempt, chapter, errorEntry, exercise, knowledge, skill, subject, workspace } from './factories'
+import { attempt, chapter, deadline, errorEntry, exercise, knowledge, skill, subject, workspace } from './factories'
 
 const today = '2026-01-20'
 const noon = (date: string) => new Date(`${date}T12:00:00`)
 const items = (ws: Workspace, date = today) => trainingOf(ws, date, () => 0).items.filter((i) => i.source === 'practice')
+/** La suite, quand il reste du temps après les activités du jour. */
+const rest = (ws: Workspace, date = today) => trainingOf(ws, date, () => 0).ahead(600, new Set())
 
 /** Deux méthodes essentielles, une utile, une bonus, et l'épreuve finale. `n` énoncés par étape. */
 function sorted(v: Partial<Workspace> = {}, n = 3): Workspace {
@@ -64,15 +71,17 @@ describe('chapitre trié', () => {
     ws.exercises.find((e) => e.id === 'x0-intermediaire-2')!.serves = 'TD, exercice 8'
     expect(items(ws)[0]).toMatchObject({ exerciseId: 'x0-intermediaire-2', reason: 'TD, exercice 8' })
   })
-  it('ouvre l’épreuve finale quand l’essentiel est solide, puis l’utile, puis le bonus', () => {
+  it('ouvre l’épreuve finale quand l’essentiel est solide, puis l’utile avec le temps qui reste, puis le bonus', () => {
     const ready = sorted({ attempts: [...solid('k0'), ...solid('k1')] })
     expect(items(ready)[0]).toMatchObject({ key: 'final:fin', exerciseId: 'fin', minutes: 40 })
     expect(items(ready).some((i) => i.skillId === 'k2')).toBe(false)
     expect(chapterProgress(ready, 'c', today).next).toMatchObject({ type: 'exercice', exercise: { id: 'fin' } })
     const final = ready.exercises.find((e) => e.id === 'fin')!
     const after = { ...ready, attempts: [...ready.attempts, tried(final, addDays(today, -1), 'reussi')] }
-    expect(chapterFocus(after, 'c')).toMatchObject({ final: { state: 'faite' }, waiting: [{ id: 'k3' }] })
-    expect(items(after)[0]).toMatchObject({ skillId: 'k2' })
+    expect(chapterFocus(ready, 'c')).toMatchObject({ secured: false })
+    expect(chapterFocus(after, 'c')).toMatchObject({ final: { state: 'faite' }, waiting: [{ id: 'k3' }], secured: true })
+    expect(items(after)).toEqual([])
+    expect(rest(after)[0]).toMatchObject({ skillId: 'k2' })
     expect(chapterFocus({ ...after, attempts: [...after.attempts, ...solid('k2')] }, 'c')!.waiting).toEqual([])
   })
   it('n’attend pas l’utile pour ouvrir le chapitre suivant', () => {
@@ -160,12 +169,14 @@ describe('fin des boucles', () => {
     expect(finalDay!).toBeLessThanOrEqual(6)
     expect(ws.skills.slice(0, 2).every((s) => skillMastery(s.id, ws.attempts).level >= SOLID_LEVEL)).toBe(true)
   })
-  it('fait revenir une méthode solide après une semaine, quitte à refaire un ancien exercice', () => {
+  it('fait revenir une méthode solide après une semaine, puis deux, sans jamais redescendre à l’application directe', () => {
     const base = sorted({}, 1)
     const own = base.exercises.filter((e) => e.skillIds[0] === 'k0' && !e.final && e.stage !== 'comprehension')
-    const ws = { ...base, attempts: own.map((e, i) => tried(e, addDays(today, i - 12), 'reussi')) }
-    expect(items(ws)[0]).toMatchObject({ skillId: 'k0', exerciseId: expect.stringMatching(/^x0-/) })
-    expect(items(ws, addDays(today, -8))[0]).toMatchObject({ skillId: 'k1' })
+    const after = (n: number) => ({ ...base, attempts: own.slice(-n).map((e, i) => tried(e, addDays(today, i - n + 1), 'reussi')) })
+    const first = (ws: Workspace, days: number) => items(ws, addDays(today, days))[0]
+    // L'application directe jamais faite ne sert plus à rien une fois la méthode solide.
+    expect([first(after(2), 6), first(after(2), 7)]).toMatchObject([{ skillId: 'k1' }, { skillId: 'k0', exerciseId: expect.stringMatching(/^x0-(intermediaire|difficile)/) }])
+    expect([first(after(3), 13), first(after(3), 14)]).toMatchObject([{ skillId: 'k1' }, { skillId: 'k0', exerciseId: expect.stringMatching(/^x0-(intermediaire|difficile)/) }])
   })
   it('ne renvoie réciter le cours que si l’erreur vient du cours', () => {
     const ws = sorted()
@@ -207,5 +218,174 @@ describe('fusion d’un tri', () => {
     const { picked, ...rest } = x
     expect(mergeRecord('exercises', x, { ...rest, title: 'Corrigé', updatedAt: at('05') })).toMatchObject({ title: 'Corrigé', picked })
     expect(mergeRecord('exercises', x, { ...rest, updatedAt: at('01') })).toBeNull()
+  })
+})
+
+describe('avancer vite dans un chapitre', () => {
+  /** Un exercice intermédiaire de plus, qui travaille plusieurs méthodes à la fois. */
+  const wide = (skillIds: string[]) => exercise({ id: 'large', title: 'Exercice large', stage: 'intermediaire', skillIds })
+  const withWide = (skillIds: string[]) => { const ws = sorted(); return { ...ws, exercises: [...ws.exercises, wide(skillIds)] } }
+
+  it('préfère l’exercice qui travaille le plus de méthodes pas encore solides', () => {
+    const ws = withWide(['k0', 'k1'])
+    expect(items(ws)[0]).toMatchObject({ exerciseId: 'large' })
+    expect(skillSession(ws, ws.skills[0]!, today).next).toMatchObject({ exercise: { id: 'large' } })
+    // Un bonus en plus n'avance à rien tant que l'essentiel n'est pas fait.
+    expect(items(withWide(['k0', 'k3']))[0]).toMatchObject({ exerciseId: 'x0-intermediaire-0' })
+    // Une méthode déjà solide non plus.
+    expect(items({ ...withWide(['k1', 'k0']), attempts: solid('k1') })[0]).toMatchObject({ exerciseId: 'x0-intermediaire-0' })
+  })
+  it('ne redonne pas le même jour une méthode qu’un exercice de la liste travaille déjà', () => {
+    const ws = withWide(['k0', 'k1'])
+    expect([...items(ws), ...rest(ws)].map((i) => i.exerciseId)).toEqual(['large'])
+    expect([...items(sorted()), ...rest(sorted())].map((i) => i.skillId)).toEqual(['k0', 'k1'])
+    // Devoir dans deux jours : deux exercices sont au programme du jour, sauf si un seul suffit.
+    const deadlines = [deadline({ chapterIds: ['c'], date: addDays(today, 2) })]
+    expect([items(sorted({ deadlines })).length, items({ ...ws, deadlines }).length]).toEqual([2, 1])
+  })
+  it('annonce les exercices et le temps jusqu’à l’épreuve finale, au rythme réel', () => {
+    const base = sorted()
+    const ws = { ...base, exercises: base.exercises.map((e) => ({ ...e, targetMinutes: 20 })) }
+    expect(roadToFinal(ws, 'c', today)).toEqual({ exercises: 4, minutes: 80 })
+    expect(roadToFinal({ ...ws, attempts: solid('k0') }, 'c', today)).toEqual({ exercises: 2, minutes: 40 })
+    expect(roadToFinal({ ...ws, exercises: [...ws.exercises, { ...wide(['k0', 'k1']), targetMinutes: 20 }] }, 'c', today)).toEqual({ exercises: 3, minutes: 60 })
+    expect(roadToFinal({ ...ws, attempts: [...solid('k0'), ...solid('k1')] }, 'c', today)).toBeNull()
+    const slow = [1, 2, 3].map((n) => attempt({ chapterId: 'd', skillIds: [], minutes: 30, targetMinutes: 20, date: addDays(today, -n) }))
+    expect([realPace(slow), realPace(slow.slice(1))]).toEqual([1.5, 1])
+    expect(roadToFinal({ ...ws, attempts: slow }, 'c', today)).toEqual({ exercises: 4, minutes: 120 })
+  })
+  it('n’annonce rien dans un chapitre connu ou non trié', () => {
+    const ws = sorted()
+    expect(roadToFinal({ ...ws, chapters: ws.chapters.map((c) => ({ ...c, status: 'connu' as const })) }, 'c', today)).toBeNull()
+    expect(roadToFinal({ ...ws, skills: ws.skills.map(({ rank: _rank, ...s }) => s) }, 'c', today)).toBeNull()
+  })
+  it('ouvre le chapitre suivant sans attendre l’utile d’un chapitre tenu, qui n’a plus qu’une place par matière', () => {
+    const base = sorted()
+    const names = ['c', 'c2', 'd1', 'd2']
+    const own = (id: string) => ({
+      skills: base.skills.map((s) => ({ ...s, id: `${id}-${s.id}`, chapterId: id })),
+      exercises: base.exercises.filter((e) => !e.final).map((e) => ({ ...e, id: `${id}-${e.id}`, chapterId: id, skillIds: e.skillIds.map((k) => `${id}-${k}`) })),
+    })
+    const ws = workspace({
+      subjects: base.subjects, chapters: names.map((id, i) => chapter({ id, order: i + 1, status: 'en_cours' })), skills: names.flatMap((id) => own(id).skills), exercises: names.flatMap((id) => own(id).exercises),
+      attempts: ['c', 'c2'].flatMap((id) => ['k0', 'k1'].flatMap((k) => solid(`${id}-${k}`))),
+    })
+    expect(openChapters(ws, today)).toEqual(new Set(names))
+    expect([...items(ws)].map((i) => i.refId)).toEqual(['d1', 'd2'])
+    expect(rest(ws).slice(0, 3).map((i) => i.refId)).toEqual(['d1', 'd2', 'c'])
+  })
+  it('alterne les matières, en comptant ce qui est déjà fait aujourd’hui', () => {
+    const base = sorted()
+    const copy = (id: string, subjectId: string) => ({ chapter: chapter({ id, subjectId, status: 'en_cours', order: id === 'b' ? 2 : 1 }), skill: skill({ id: `k-${id}`, chapterId: id, rank: 'essentiel' }), exercise: exercise({ id: `e-${id}`, chapterId: id, skillIds: [`k-${id}`], stage: 'intermediaire' }) })
+    const parts = [copy('a', 's'), copy('b', 's'), copy('p', 'autre')]
+    const ws = workspace({ subjects: [...base.subjects, subject({ id: 'autre', name: 'Physique' })], chapters: parts.map((p) => p.chapter), skills: parts.map((p) => p.skill), exercises: parts.map((p) => p.exercise) })
+    const order = (w: Workspace) => trainingOf(w, today, (id) => (id === 's' ? 3 : 0)).items.map((i) => i.refId)
+    expect(order(ws)).toEqual(['a', 'p', 'b'])
+    expect(order({ ...ws, attempts: [tried(ws.exercises[0]!, today, 'reussi')] })).toEqual(['p', 'b'])
+  })
+  it('laisse passer les autres méthodes quand l’une n’a plus d’exercice utile', () => {
+    const base = sorted({}, 1)
+    const spent = base.exercises.filter((e) => e.skillIds[0] === 'k0' && !e.final).flatMap((e) => [-6, -4].map((d) => tried(e, addDays(today, d), 'echec')))
+    const list = items({ ...base, attempts: spent })
+    expect(list.map((i) => i.skillId)).toEqual(['k1', 'k0'])
+    expect(list[1]!.title).toBe('Comprendre autrement : Méthode 0')
+  })
+  it('ne laisse pas une méthode sans exercice sérieux fermer l’épreuve finale', () => {
+    const base = sorted()
+    const ws = { ...base, exercises: base.exercises.filter((e) => e.final || e.skillIds[0] !== 'k1' || e.stage === 'application') }
+    const state = (attempts: Attempt[]) => chapterFocus({ ...ws, attempts }, 'c')!.final!.state
+    expect(state(solid('k0'))).toBe('cachee')
+    expect(state([...solid('k0'), attempt({ skillIds: ['k1'], date: addDays(today, -1) })])).toBe('ouverte')
+  })
+  it('ne reste pas bloqué sur une méthode qui n’a qu’un exercice sérieux', () => {
+    const base = sorted()
+    const only = 'x1-intermediaire-0'
+    const ws = { ...base, exercises: base.exercises.filter((e) => e.final || e.skillIds[0] !== 'k1' || e.stage === 'application' || e.id === only) }
+    const state = (attempts: Attempt[]) => chapterFocus({ ...ws, attempts }, 'c')!.final!.state
+    const one = ws.exercises.find((e) => e.id === only)!
+    // L'application seule ne suffit pas : l'exercice sérieux existe, il faut le faire.
+    expect(state([...solid('k0'), attempt({ skillIds: ['k1'], date: addDays(today, -1) })])).toBe('cachee')
+    expect(state([...solid('k0'), tried(one, addDays(today, -1), 'echec')])).toBe('cachee')
+    expect(state([...solid('k0'), tried(one, addDays(today, -1), 'reussi')])).toBe('ouverte')
+  })
+  it('refait un exercice une semaine plus tard quand tout a été réussi le même jour', () => {
+    const base = sorted()
+    const own = base.exercises.filter((e) => e.skillIds[0] === 'k0' && !e.final && ['intermediaire', 'difficile'].includes(e.stage))
+    const ws = { ...base, attempts: own.map((e) => tried(e, addDays(today, -8), 'reussi')) }
+    expect(skillMastery('k0', ws.attempts).level).toBe(2)
+    expect(items(ws)[0]).toMatchObject({ skillId: 'k0', exerciseId: expect.stringMatching(/^x0-/) })
+  })
+  it('ne remet pas en cause une méthode prouvée parce qu’une annale ou l’épreuve finale est ratée', () => {
+    const base = sorted()
+    const paper = exercise({ id: 'annale', title: 'DS 1, exercice 2', stage: 'transversal', skillIds: ['k0'] })
+    const ws = { ...base, exercises: [...base.exercises, paper] }
+    const missed = { ...ws, attempts: [...solid('k0'), ...solid('k1'), tried(paper, today, 'echec')] }
+    expect(chapterFocus(missed, 'c')).toMatchObject({ solid: 2, final: { state: 'ouverte' } })
+    // Le lendemain, la méthode à travailler passe avant celle de l'annale ratée.
+    expect(items({ ...ws, attempts: [...solid('k0'), tried(paper, addDays(today, -1), 'echec')] })[0]).toMatchObject({ skillId: 'k1' })
+    const final = ws.exercises.find((e) => e.id === 'fin')!
+    const lost = { ...ws, attempts: [...solid('k0'), ...solid('k1'), tried(final, addDays(today, -1), 'echec')] }
+    expect(chapterFocus(lost, 'c')).toMatchObject({ solid: 2, secured: true })
+    expect(items(lost).filter((i) => i.key.startsWith('skill:'))).toEqual([])
+    // Le niveau affiché garde la trace de l'échec : le barème ne change pas.
+    expect(skillMastery('k0', missed.attempts)).toMatchObject({ failedStage: 'transversal' })
+  })
+  it('espace une méthode ratée dès qu’un exercice plus facile est réussi', () => {
+    const base = sorted()
+    const x = (id: string) => base.exercises.find((e) => e.id === id)!
+    const failed = [tried(x('x0-difficile-0'), addDays(today, -1), 'echec')]
+    expect(items({ ...base, attempts: failed })[0]).toMatchObject({ skillId: 'k0' })
+    expect(items({ ...base, attempts: [...failed, tried(x('x0-intermediaire-0'), addDays(today, -1), 'reussi')] })[0]).toMatchObject({ skillId: 'k1' })
+  })
+})
+
+describe('chapitre trié que l’étudiant connaît', () => {
+  const known = (attempts: Attempt[] = []): Workspace => { const ws = sorted({ attempts }); return { ...ws, chapters: ws.chapters.map((c) => ({ ...c, status: 'connu' as const })) } }
+  const wrong = (k: string, date: string) => attempt({ skillIds: [k], stage: 'difficile', result: 'echec', date })
+  it('ne retient rien : une méthode utile ou bonus ratée revient, et elle seule', () => {
+    expect(chapterFocus(known(), 'c')!.waiting).toEqual([])
+    expect(items(known([wrong('k3', addDays(today, -1))])).filter((i) => i.key.startsWith('skill:')).map((i) => i.key)).toEqual(['skill:k3'])
+  })
+  it('attend le lendemain d’un échec sans passer devant le chapitre du moment', () => {
+    const now = chapter({ id: 'n', order: 9, status: 'en_cours' })
+    const base = known([wrong('k0', addDays(today, -1))])
+    const ws = { ...base, chapters: [...base.chapters, now], skills: [...base.skills, skill({ id: 'kn', chapterId: 'n', rank: 'essentiel' })], exercises: [...base.exercises, exercise({ id: 'en', chapterId: 'n', skillIds: ['kn'], stage: 'intermediaire' })] }
+    expect(items(ws).filter((i) => i.key.startsWith('skill:')).map((i) => i.key)).toEqual(['skill:kn', 'skill:k0'])
+  })
+})
+
+describe('réflexes', () => {
+  const withCues = (attempts: Attempt[] = [], status: 'en_cours' | 'connu' = 'en_cours'): Workspace => {
+    const ws = sorted({ attempts })
+    return { ...ws, chapters: ws.chapters.map((c) => ({ ...c, status })), skills: ws.skills.map((s) => ({ ...s, cue: `Réflexe ${s.id}` })) }
+  }
+  it('ne montre un réflexe qu’après un premier essai, sauf dans un chapitre connu', () => {
+    expect(cuesOf(withCues(), 'c')).toEqual({ shown: [], total: 4 })
+    expect(cuesOf(withCues([attempt({ skillIds: ['k1'], result: 'echec' })]), 'c')).toMatchObject({ shown: [{ id: 'k1' }], total: 4 })
+    expect(cuesOf(withCues([], 'connu'), 'c').shown).toHaveLength(4)
+    expect(cuesOf(sorted(), 'c')).toEqual({ shown: [], total: 0 })
+  })
+  it('accompagne l’exemple corrigé, jamais l’épreuve finale, et guide Claude sans tout dévoiler', () => {
+    const ws = withCues()
+    const x = (id: string) => ws.exercises.find((e) => e.id === id)!
+    expect([cueOf(x('x1-difficile-0'), ws.skills), cueOf(x('fin'), ws.skills)]).toEqual(['Réflexe k1', undefined])
+    for (const thread of ['competence:k0', 'exercice:x0-difficile-0']) expect(describeThread(ws, thread, today)!.context).toContain('Réflexe à lui faire trouver, sans le lui donner d’emblée : Réflexe k0')
+  })
+  it('s’ajoute par une fusion sans rien remplacer', () => {
+    const local = skill({ id: 'k', rank: 'utile', updatedAt: '2026-01-09T00:00:00.000Z' })
+    expect(mergeRecord('skills', local, { ...local, rank: 'essentiel', cue: 'Réflexe', updatedAt: '2026-01-01T00:00:00.000Z' })).toEqual({ ...local, cue: 'Réflexe' })
+  })
+  it('ouvre une base et une sauvegarde de la version 14 sans rien changer', async () => {
+    const old = new Dexie('avant-reflexes'), before = skill({ id: 'k', rank: 'utile' })
+    old.version(14).stores({ subjects: 'id', chapters: 'id', skills: 'id, chapterId' })
+    await old.table('skills').add(before)
+    old.close()
+    const opened = new MajorantDatabase('avant-reflexes')
+    expect(await opened.skills.toArray()).toEqual([before])
+    opened.close()
+    await Dexie.delete('avant-reflexes')
+    const manifest = { app: 'majorant', formatVersion: 1, schemaVersion: 14, exportedAt: '2026-12-29T00:00:00.000Z', includesDocuments: false }
+    const zip = zipSync({ 'manifest.json': strToU8(JSON.stringify(manifest)), 'data.json': strToU8(JSON.stringify(sorted())) })
+    expect((await readBackup(new Blob([zip as BlobPart]))).data.skills).toEqual(sorted().skills.map((s) => expect.objectContaining({ id: s.id, rank: s.rank })))
   })
 })

@@ -285,6 +285,7 @@ export function SkillSheet({ skill, onEdit, onClose }: { skill: Skill; onEdit: (
             <span className="font-semibold">{skillLevelLabels[mastery.level]}</span>
             {mastery.missing && <span className="text-muted"> {mastery.missing}</span>}
           </p>
+          {skill.cue && mastery.attempts.length > 0 && <MathText text={skill.cue} className="mt-3 border-l-2 border-accent pl-3 text-[15px] leading-snug" />}
         </div>
         {!inSession && <ButtonLink to={`/seance/${skill.id}`} variant="primary" className="w-full">Séance guidée</ButtonLink>}
         <dl className="divide-y divide-line rounded-xl bg-bg px-3">

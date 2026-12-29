@@ -2,23 +2,26 @@
  * Page d'un chapitre. Le bilan répond d'emblée à quatre questions : que dois-je savoir,
  * qu'est-ce que je maîtrise, que dois-je travailler, quel est le prochain exercice ?
  */
+import { ChevronDown } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useRelayLink } from '../../data/relay-db'
 import { chapterThread } from '../../relay/threads'
 import { AskClaude } from '../chat-link'
 import type { PendingPdf } from '../../documents/document-service'
-import { formatDueDate } from '../../domain/dates'
+import { formatDueDate, formatMinutes } from '../../domain/dates'
 import { chapterStatusLabels, contentOrigin, exerciseStageLabels, knowledgeGroupLabels, skillLevelLabels, skillRankLabels } from '../../domain/labels'
 import { chapterStatuses, exerciseStages, knowledgeKinds, type Chapter } from '../../domain/schema'
 import { errorCycle } from '../../pedagogy/error-cycle'
 import { courseRoleLabels } from '../../pedagogy/course-role'
 import { chapterMastery, isRecallable, knowledgeStateLabels } from '../../pedagogy/mastery'
 import { exerciseState, isPicked } from '../../pedagogy/picked'
-import { chapterFocus, isHidden, type ChapterFocus } from '../../pedagogy/priority'
+import { chapterFocus, cuesOf, isHidden, type ChapterFocus } from '../../pedagogy/priority'
 import { chapterProgress, type ChapterProgress, type SkillProgress } from '../../pedagogy/progress'
 import { setChapterStatus } from '../../pedagogy/review-service'
+import { roadToFinal } from '../../pedagogy/road'
 import { chapterNext } from '../../planning/day-list'
+import { MathText } from '../components/MathText'
 import { ChapterReviewSheet, TaskList } from '../components/items'
 import { PdfPicker } from '../components/pdf'
 import { Button, Card, Empty, FoldedSection, List, MasteryBar, Meta, Page, RowChevron, Section, Segmented } from '../components/primitives'
@@ -104,6 +107,7 @@ function Overview({ chapter, progress, onOpen, onShow }: ViewProps & { chapter: 
   const done = mastered.skills.length + mastered.knowledge.length
   const todo = toWork.skills.length + toWork.knowledge.length
   const focus = useMemo(() => chapterFocus(ws, chapter.id), [ws, chapter.id])
+  const road = useMemo(() => roadToFinal(ws, chapter.id, today), [ws, chapter.id, today])
   const reviewDue = chapter.nextReviewOn !== null && chapter.nextReviewOn <= today
   /** Chapitre trié : tout ce qui n'est pas l'essentiel se déplie à la demande. */
   const Part = focus ? FoldedSection : Section
@@ -140,7 +144,9 @@ function Overview({ chapter, progress, onOpen, onShow }: ViewProps & { chapter: 
   return (
     <>
       <dl className="mb-3 grid grid-cols-3 divide-x divide-line rounded-2xl bg-surface py-3 text-center">
-        {(focus
+        {(focus && road
+          ? ([['Essentiel solide', `${focus.solid}/${focus.essentials.length}`], [road.exercises > 1 ? 'Exercices encore' : 'Exercice encore', road.exercises], ['Temps estimé', formatMinutes(road.minutes)]] as const)
+          : focus
           ? ([['Essentiels', focus.essentials.length], ['Solides', focus.solid], ['Restants', focus.essentials.length - focus.solid]] as const)
           : ([['À savoir', done + todo], ['Maîtrisé', done], ['À travailler', todo]] as const)
         ).map(([label, value]) => (
@@ -160,6 +166,7 @@ function Overview({ chapter, progress, onOpen, onShow }: ViewProps & { chapter: 
       {reviewDue && <ReviewCard chapter={chapter} onOpen={onOpen} />}
 
       {focus && <SortedWork focus={focus} skills={progress.skills} onOpen={onOpen} />}
+      <Cues chapterId={chapter.id} />
       {!focus && todo > 0 && (
         <Section title="Ce que je dois travailler">
           <List>{expanded ? work : work.slice(0, PREVIEW)}</List>
@@ -198,6 +205,30 @@ function Overview({ chapter, progress, onOpen, onShow }: ViewProps & { chapter: 
         </List>
       </Part>
     </>
+  )
+}
+
+/** Réflexes à se redire de tête : la méthode d'abord, le premier geste d'un appui. */
+function Cues({ chapterId }: { chapterId: string }) {
+  const { ws } = useWorkspace()
+  const { shown, total } = cuesOf(ws, chapterId)
+  if (shown.length === 0) return null
+  return (
+    <FoldedSection title={`Les réflexes (${shown.length < total ? `${shown.length} sur ${total}` : total})`}>
+      <List>
+        {shown.map((skill) => (
+          <li key={skill.id}>
+            <details className="group/cue">
+              <summary className="flex min-h-14 items-center gap-3 px-4 py-3 leading-snug">
+                <span className="min-w-0 flex-1 break-words">{skill.label}</span>
+                <ChevronDown size={18} aria-hidden className="shrink-0 text-muted group-open/cue:rotate-180" />
+              </summary>
+              <MathText text={skill.cue!} className="px-4 pb-3.5 leading-snug" />
+            </details>
+          </li>
+        ))}
+      </List>
+    </FoldedSection>
   )
 }
 

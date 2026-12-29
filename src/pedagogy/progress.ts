@@ -9,7 +9,7 @@ import { courseRole, isToLearn, isUsedWell, type CourseRole } from './course-rol
 import { correctionStep, openCycles } from './error-cycle'
 import { isProof, knowledgeState, MAX_LEVEL, skillMastery, SOLID_LEVEL, STAGE_RANK, type KnowledgeState, type SkillMastery } from './mastery'
 import { pickedExercises, pickedReason } from './picked'
-import { chapterFocus, isHidden } from './priority'
+import { chapterFocus, isHidden, rankOf } from './priority'
 import { isCourseReady, pauseReason, skillSession } from './session'
 
 export interface SkillProgress {
@@ -55,10 +55,10 @@ export function chapterProgress(ws: Workspace, chapterId: string, today: ISODate
     known: known.length,
     mastered: { skills: skills.filter((s) => s.mastery.level >= SOLID_LEVEL), knowledge: known },
     toWork: {
-      // Les compétences déjà ratées d'abord, puis les plus basses.
+      // Les compétences déjà ratées d'abord, puis les plus basses, l'essentiel avant le reste.
       skills: skills
         .filter((s) => s.mastery.level < SOLID_LEVEL)
-        .sort((a, b) => Number(b.mastery.failedStage !== null) - Number(a.mastery.failedStage !== null) || a.mastery.level - b.mastery.level),
+        .sort((a, b) => Number(b.mastery.failedStage !== null) - Number(a.mastery.failedStage !== null) || a.mastery.level - b.mastery.level || rankOf(a.skill) - rankOf(b.skill)),
       knowledge: recallable.filter((k) => k.state !== 'sue' && !k.used).sort((a, b) => Number(b.role === 'kholle') - Number(a.role === 'kholle') || stateOrder[a.state] - stateOrder[b.state]),
     },
   }

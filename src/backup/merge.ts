@@ -56,7 +56,7 @@ export function redirect<T extends Entity>(record: T, alias: Map<string, string>
 
 /** Champs facultatifs qu'une fusion complète, sans jamais les remplacer ni les effacer. */
 const completed: Partial<Record<string, readonly string[]>> = {
-  skills: ['rank', 'serves', 'example'],
+  skills: ['rank', 'serves', 'cue', 'example'],
   exercises: ['serves', 'example', 'final', 'picked'],
 }
 

@@ -9,7 +9,7 @@ import type { Exercise, Knowledge, Skill, Workspace } from '../domain/schema'
 import { skillMastery } from '../pedagogy/mastery'
 import { WANTED_LEVEL } from '../pedagogy/method'
 import { exerciseState } from '../pedagogy/picked'
-import { isHidden, servesOf } from '../pedagogy/priority'
+import { cueOf, isHidden, servesOf } from '../pedagogy/priority'
 import { courseOf, skillSession } from '../pedagogy/session'
 import type { WorkItem } from '../planning/engine'
 import { trainingOf } from '../planning/training'
@@ -61,6 +61,8 @@ const exerciseList = (ws: Workspace, exercises: Exercise[]) =>
   exercises.length > 0 && `Exercices déjà dans Majorant :\n${exercises.slice(0, MAX_EXERCISES).map((e) => `- ${e.title} (${exerciseStageLabels[e.stage].toLowerCase()}, ${exerciseState(e, ws).toLowerCase()})`).join('\n')}`
 
 const rankLine = ({ rank, serves }: Skill) => rank && `Rang dans le chapitre : ${skillRankLabels[rank].toLowerCase()}.${serves ? ` ${serves}.` : ''}`
+/** Le premier geste attendu. Claude y amène l'étudiant par une question, il ne le donne pas d'emblée. */
+const cueLine = (cue: string | undefined) => cue && `Réflexe à lui faire trouver, sans le lui donner d’emblée : ${cue}`
 /** Dernières erreurs sur cette compétence : Claude part de ce qui a vraiment coincé. */
 const errorList = (ws: Workspace, skillId: string) => {
   const own = ws.errors.filter((e) => e.skillIds.includes(skillId) && e.nextReviewOn !== null).slice(0, MAX_ERRORS)
@@ -101,6 +103,7 @@ export function describeThread(ws: Workspace, thread: string, today: ISODate): {
         ...place(skill.chapterId),
         `Niveau prouvé : ${skillLevelLabels[level] ?? ''}. ${missing ?? ''}`,
         rankLine(skill),
+        cueLine(skill.cue),
         WANTED_LEVEL,
         next?.type === 'a_ajouter' && next.spent && 'Il a raté deux fois chaque exercice qui restait : il lui faut une autre explication, puis un autre énoncé.',
         next?.type === 'exercice' && `Exercice proposé maintenant : ${next.exercise.title}\n${next.exercise.statement}`,
@@ -111,7 +114,7 @@ export function describeThread(ws: Workspace, thread: string, today: ISODate): {
     }
     case 'exercice': {
       const exercise = ws.exercises.find((e) => e.id === id)
-      return exercise && !isHidden(exercise, ws) ? result(exercise.title, [...place(exercise.chapterId), servesOf(exercise, ws.skills), `Exercice à faire : ${exercise.title}\n${exercise.statement}`]) : null
+      return exercise && !isHidden(exercise, ws) ? result(exercise.title, [...place(exercise.chapterId), servesOf(exercise, ws.skills), cueLine(cueOf(exercise, ws.skills)), `Exercice à faire : ${exercise.title}\n${exercise.statement}`]) : null
     }
     case 'chapitre': {
       const chapter = ws.chapters.find((c) => c.id === id)

@@ -88,7 +88,7 @@ export function StatementFrame({ exercise, clock }: { exercise: Exercise; clock:
 const SEARCH_MS = 5 * 60_000
 
 /** L'exemple corrigé s'ouvre après cinq minutes de recherche. Même hauteur avant et après : rien ne bouge. */
-export function ExampleHelp({ example, elapsed, seen, onSee }: { example: Example; elapsed: number; seen: boolean; onSee: () => void }) {
+export function ExampleHelp({ example, cue, elapsed, seen, onSee }: { example: Example; cue: string | undefined; elapsed: number; seen: boolean; onSee: () => void }) {
   const [open, setOpen] = useState(false)
   const show = () => {
     onSee()
@@ -99,12 +99,12 @@ export function ExampleHelp({ example, elapsed, seen, onSee }: { example: Exampl
       {seen || elapsed >= SEARCH_MS
         ? <Button className="mt-2 min-h-11 w-full shrink-0" onClick={show}>{seen ? 'Revoir l’exemple corrigé' : 'Je bloque : voir un exemple corrigé'}</Button>
         : <p className="mt-2 flex min-h-11 shrink-0 items-center justify-center text-center text-[14px] text-muted">Cherche seul. Bloqué ? Un exemple dans {clockOf(Math.ceil((SEARCH_MS - elapsed) / 1000) * 1000)}.</p>}
-      {open && <ExamplePage example={example} onClose={() => setOpen(false)} />}
+      {open && <ExamplePage example={example} cue={cue} onClose={() => setOpen(false)} />}
     </>
   )
 }
 
-function ExamplePage({ example, onClose }: { example: Example; onClose: () => void }) {
+function ExamplePage({ example, cue, onClose }: { example: Example; cue: string | undefined; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     if (dialog.current && !dialog.current.open) dialog.current.showModal()
@@ -117,6 +117,7 @@ function ExamplePage({ example, onClose }: { example: Example; onClose: () => vo
           <button type="button" aria-label="Fermer l’exemple" className="-mr-2 grid size-11 shrink-0 place-items-center" onClick={onClose}><X size={24} aria-hidden /></button>
         </div>
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pb-4" tabIndex={0} role="region" aria-label="Énoncé et solution de l’exemple">
+          {cue && <MathText text={cue} className="border-l-2 border-accent pl-3 text-[16px] leading-snug" />}
           <p className="text-[14px] text-muted">Écrit par Claude, avec d’autres données que ton exercice.</p>
           <MathText text={example.statement} className="rounded-2xl bg-surface px-4 py-3 text-[16px]" />
           <MathText text={example.solution} className="text-[16px]" />

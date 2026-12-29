@@ -28,7 +28,7 @@ import { useMascot } from '../jarvis'
 import { startLabel, useMission } from '../mission'
 import { useScreenAwake } from '../awake'
 import { ExerciseSheet, SourceNote } from '../practice-sheets'
-import { exampleOf, servesOf } from '../../pedagogy/priority'
+import { cueOf, exampleOf, servesOf } from '../../pedagogy/priority'
 import { ExampleHelp, hasStatement, StatementFrame } from '../statement'
 import { useWorkspace } from '../workspace'
 
@@ -281,7 +281,7 @@ function Running({ timer, reporting, onFinish, onSaved, onReportClose, onLeave }
   const icon = compact ? 24 : 34
   const serves = exercise && servesOf(exercise, ws.skills)
   const example = exercise && exampleOf(exercise, ws.skills)
-  const help = example && <ExampleHelp example={example} elapsed={elapsed} seen={timer.hint === true} onSee={noteHint} />
+  const help = example && <ExampleHelp example={example} cue={cueOf(exercise, ws.skills)} elapsed={elapsed} seen={timer.hint === true} onSee={noteHint} />
   const pause = (
     <Ring value={target === null ? 0 : elapsed / target} size={compact ? 72 : 116} stroke={compact ? 5 : 6} tone="soir">
       <button type="button" aria-label={running ? 'Pause' : 'Continuer'} onClick={() => (running ? pauseFocus() : resumeFocus())} className={`grid place-items-center rounded-full bg-white text-[#a83a13] active:opacity-80 ${compact ? 'size-[52px]' : 'size-[84px]'}`}>

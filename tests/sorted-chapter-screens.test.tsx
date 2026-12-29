@@ -31,7 +31,7 @@ beforeEach(async () => {
   await db.chapters.add(chapter({ id: 'c', title: 'Suites', subjectId: 'm', status: 'en_cours' }))
   const example = { statement: 'Énoncé de l’exemple', solution: 'Étapes de l’exemple' }
   await db.skills.bulkAdd([
-    skill({ id: 'k1', chapterId: 'c', label: 'Première méthode', rank: 'essentiel', serves: 'Tombé au devoir 5', example }),
+    skill({ id: 'k1', chapterId: 'c', label: 'Première méthode', rank: 'essentiel', serves: 'Tombé au devoir 5', cue: 'Le premier geste', example }),
     skill({ id: 'k2', chapterId: 'c', label: 'Méthode d’après', rank: 'utile' }),
   ])
   await db.exercises.bulkAdd([
@@ -60,6 +60,7 @@ it('dit à quoi sert l’exercice, n’ouvre l’exemple qu’après cinq minute
   const page = within(screen.getByRole('dialog', { name: 'Exemple corrigé' }))
   expect(page.getByText('Étapes de l’exemple')).toBeTruthy()
   expect(page.getByText(/Écrit par Claude/)).toBeTruthy()
+  expect(page.getByText('Le premier geste')).toBeTruthy()
   await user.click(page.getByRole('button', { name: 'Fermer et reprendre seul' }))
   expect(loadFocus()?.hint).toBe(true)
   await press('J’ai fini')
@@ -101,4 +102,18 @@ it('après deux échecs partout, prépare la question à Claude au lieu de redon
   open('/seance/k1')
   await press('Comprendre avec Claude')
   await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toMatch(/J’ai raté deux fois/))
+})
+
+it('dit ce qui reste avant l’épreuve finale, et garde le réflexe pour après le premier essai', async () => {
+  open('/chapitre/c')
+  const facts = (await screen.findByText('Temps estimé')).closest('dl')!
+  expect(facts.textContent).toMatch(/Essentiel solide\s*0\/1/)
+  expect(within(facts).getByText('Exercice encore').parentElement!.textContent).toMatch(/1$/)
+  expect(within(facts).getByText('Temps estimé').parentElement!.textContent).toMatch(/20 min$/)
+  expect(screen.queryByText(/Les réflexes/)).toBeNull()
+  cleanup()
+  await db.attempts.add(attempt({ targetId: 'x1', chapterId: 'c', skillIds: ['k1'], date: '2027-01-04', result: 'echec' }))
+  open('/chapitre/c')
+  expect(await screen.findByText('Les réflexes (1)')).toBeTruthy()
+  expect(screen.getByText('Le premier geste')).toBeTruthy()
 })
