@@ -60,6 +60,17 @@ describe('exercice mis dans la liste', () => {
     expect(isPicked({ ...chosen, picked: { ...chosen.picked!, removed: true } }, ws)).toBe(false)
     expect(isPicked({ ...chosen, picked: { at: at('17:00'), by: 'etudiant' } }, tried('16:30'))).toBe(true)
   })
+  it('laisse tomber l’application directe de Jarvis une fois un autre exercice du chapitre réussi seul, jamais celle de l’étudiant', () => {
+    const waits = (by: 'claude' | 'etudiant', stage: 'application' | 'intermediaire', v: Parameters<typeof attempt>[0] = {}) => {
+      const ws = pick(base(), 'x-m1-0', { by })
+      const chosen = { ...ws.exercises.find((e) => e.id === 'x-m1-0')!, stage }
+      return isPicked(chosen, { attempts: [attempt({ targetId: 'x-m1-1', chapterId: 'm1', skillIds: ['k-m1-1'], date: today, createdAt: at('16:30'), ...v })] })
+    }
+    expect(waits('claude', 'application')).toBe(false)
+    expect([waits('etudiant', 'application'), waits('claude', 'intermediaire')]).toEqual([true, true])
+    // Raté, aidé, plus ancien ou dans un autre chapitre : elle sert encore.
+    for (const v of [{ result: 'echec' as const }, { autonomy: 'indice' as const }, { createdAt: at('15:00') }, { chapterId: 'm2' }]) expect(waits('claude', 'application', v)).toBe(true)
+  })
   it('garde l’ordre des choix, les plus récents d’abord d’un jour à l’autre', () => {
     const ws = pick(pick(pick(base(), 'x-m1-0', { at: at('20:00', '2027-01-04') }), 'x-m2-0', { at: at('16:30') }), 'x-p1-0', { at: at('16:00') })
     expect(pickedExercises(ws).map((e) => e.id)).toEqual(['x-p1-0', 'x-m2-0', 'x-m1-0'])
@@ -69,6 +80,26 @@ describe('exercice mis dans la liste', () => {
     const known = { ...ws, chapters: ws.chapters.map((c) => (c.id === 'm1' ? { ...c, status: 'connu' as const } : c)) }
     expect(buildDayPlan(known, now).today[0]).toMatchObject({ exerciseId: 'x-m1-0' })
     expect(buildDayPlan(known, now).today[0]!.skillId).toBeUndefined()
+  })
+})
+
+describe('annale du jour', () => {
+  const hard = exercise({ id: 'annale', title: 'DS 4, exercice 5', chapterId: 'm1', skillIds: ['k-m1-0'], stage: 'transversal', targetMinutes: 50, origin: 'genere', transcribed: true })
+  const errors = Array.from({ length: 9 }, (_, i) => errorEntry({ id: `e${i}`, subjectId: 'p', chapterId: 'p1', nextReviewOn: today }))
+  const ready = attempt({ targetId: 'gagne', chapterId: 'm1', skillIds: ['k-m1-0'], stage: 'intermediaire', date: '2027-01-04', createdAt: at('17:00', '2027-01-04') })
+  const ws = base({ errors, attempts: [ready], subjects: ['m', 'p'].map((id) => subject({ id, name: id, weight: 4 })) })
+  const full = { ...ws, exercises: [...ws.exercises, hard] }
+
+  it('garde sa place dans la journée, même quand les erreurs la rempliraient', () => {
+    expect(keys(ws)).toContain('errors')
+    const plan = buildDayPlan(full, now)
+    expect(plan.today.map((i) => i.key)).toContain('challenge:annale')
+    expect(plan.plannedMinutes).toBeLessThanOrEqual(plan.capacityMinutes)
+  })
+  it('ne s’impose ni l’objectif atteint, ni dans une matière qu’il n’a pas choisie', () => {
+    const spent = { ...full, attempts: [ready, attempt({ targetId: 'x-p2-0', chapterId: 'p2', skillIds: ['k-p2-0'], date: today, minutes: 90 })] }
+    expect(keys(spent)).not.toContain('challenge:annale')
+    expect(buildDayPlan({ ...full, settings: { ...full.settings, focus: { date: today, subjectId: 'p' } } }, now).today[0]!.subjectId).toBe('p')
   })
 })
 

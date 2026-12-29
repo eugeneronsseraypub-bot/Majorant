@@ -287,7 +287,8 @@ export function focusOf({ settings: { focus }, subjects }: Pick<Workspace, 'sett
 /**
  * Remplit la journée par ordre de priorité jusqu'au temps disponible.
  * Le travail obligatoire (retard, échéance du jour, prévu aujourd'hui) y figure
- * toujours : une journée surchargée doit se voir, pas se cacher.
+ * toujours : une journée surchargée doit se voir, pas se cacher. L'annale du jour garde aussi sa place, s'il reste
+ * du temps : sinon le reste la repousserait chaque jour, parce qu'elle est longue.
  * S'il reste du temps avant l'objectif, les chapitres ouverts avancent plus vite que leur rythme minimal.
  * La matière choisie pour ce jour passe devant : elle remplit la journée, les autres prennent le temps qui reste.
  * `skip` : activités déjà placées un autre jour, voir forecast.ts.
@@ -304,8 +305,9 @@ export function buildDayPlan(ws: Workspace, now: Date, skip: ReadonlySet<string>
   const capacityMinutes = study ?? Math.max(0, target - doneMinutes)
 
   const focus = focusOf(ws, today)
-  let plannedMinutes = items.filter((i) => i.mandatory).reduce((sum, i) => sum + i.minutes, 0)
-  const chosen = new Set(items.filter((i) => i.mandatory))
+  const isKept = (i: WorkItem) => i.mandatory || (i.key.startsWith('challenge:') && capacityMinutes > 0 && (focus === null || i.subjectId === focus))
+  let plannedMinutes = items.filter(isKept).reduce((sum, i) => sum + i.minutes, 0)
+  const chosen = new Set(items.filter(isKept))
   const ahead: WorkItem[] = []
   const placed = new Set([...skip, ...items.map((i) => i.key)])
   const fill = (isWanted: (subjectId: string | null) => boolean) => {
