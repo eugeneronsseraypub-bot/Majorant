@@ -60,6 +60,22 @@ const completed: Partial<Record<string, readonly string[]>> = {
   exercises: ['serves', 'example', 'final', 'picked'],
 }
 
+/** Ce qui manque à `kept` et que `other` apporte. Null : rien à ajouter. */
+function missing(table: string, kept: Entity, other: Entity): Record<string, unknown> | null {
+  const [mine, theirs] = [kept, other] as unknown as [Record<string, unknown>, Record<string, unknown>]
+  const fields = (completed[table] ?? []).filter((field) => mine[field] === undefined && theirs[field] !== undefined)
+  return fields.length > 0 ? Object.fromEntries(fields.map((field) => [field, theirs[field]])) : null
+}
+
+/**
+ * Même contenu sous deux identifiants : l'élément de l'appareil reste tel quel, avec son nom, son niveau et ses liens.
+ * Il reçoit seulement les champs facultatifs qui lui manquent. Null : rien à écrire.
+ */
+export function completeTwin<T extends Entity>(table: string, local: T, incoming: T): T | null {
+  const added = missing(table, local, incoming)
+  return added && { ...local, ...added }
+}
+
 /**
  * Même élément des deux côtés : la version la plus récente l'emporte, l'autre comble ce qui lui manque.
  * Le ressenti de l'étudiant ne cède qu'à un ressenti plus récent. Null : rien à écrire.
@@ -68,17 +84,13 @@ export function mergeRecord<T extends Entity>(table: string, local: T, incoming:
   if (table === 'city') return mergeCityMove(local as unknown as CityMove, incoming as unknown as CityMove) as T | null
   const newer = incoming.updatedAt > local.updatedAt
   const [kept, other] = (newer ? [{ ...incoming }, local] : [{ ...local }, incoming]) as [Record<string, unknown>, Record<string, unknown>]
-  let changed = newer
-  for (const field of completed[table] ?? []) {
-    if (kept[field] !== undefined || other[field] === undefined) continue
-    kept[field] = other[field]
-    changed = true
-  }
+  const added = missing(table, kept as unknown as Entity, other as unknown as Entity)
+  Object.assign(kept, added)
   if (table === 'skills' && newer) {
     const [mine, theirs] = [local, incoming] as unknown as [Skill, Skill]
     if (mine.assessedAt && !(theirs.assessedAt && theirs.assessedAt > mine.assessedAt)) Object.assign(kept, { level: mine.level, assessedAt: mine.assessedAt })
   }
-  return changed ? (kept as T) : null
+  return newer || added ? (kept as T) : null
 }
 
 /**

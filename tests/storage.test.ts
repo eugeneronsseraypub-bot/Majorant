@@ -478,6 +478,42 @@ describe('sauvegarde', () => {
     expect([...merged.keys()].sort()).toEqual(['a', 'b', 'c', 'd'])
     expect([merged.get('a'), merged.get('b')]).toEqual(['distante', 'locale'])
   })
+  it('trie aussi un chapitre analysé sur l’appareil, dont les compétences ont d’autres identifiants', async () => {
+    const at = (day: string) => `2026-01-${day}T00:00:00.000Z`
+    const example = { statement: 'Énoncé', solution: 'Corrigé' }
+    // Fichier préparé ailleurs, plus récent : mêmes intitulés, tri, réflexe, et un exercice neuf.
+    await db.subjects.add(subject({ id: 's-zip', name: 'Mathématiques' }))
+    await db.chapters.add(chapter({ id: 'c-zip', subjectId: 's-zip', title: 'Continuité' }))
+    await db.skills.bulkAdd([
+      skill({ id: 'k-zip', chapterId: 'c-zip', label: 'Prolonger une fonction', rank: 'essentiel', serves: 'Tombe en DS', cue: 'Calcule la limite', example, updatedAt: at('09') }),
+      skill({ id: 'l-zip', chapterId: 'c-zip', label: 'Lever une forme indéterminée', rank: 'utile', cue: 'Factorise', updatedAt: at('09') }),
+    ])
+    await db.exercises.bulkAdd([
+      exercise({ id: 'neuf', chapterId: 'c-zip', title: 'Neuf', skillIds: ['k-zip', 'l-zip'] }),
+      exercise({ id: 'td-zip', chapterId: 'c-zip', title: 'TD, exercice 3', transcribed: true, serves: 'Fin du TD', statement: 'Autre recopie', skillIds: ['k-zip'] }),
+    ])
+    const file = await createBackup({ includeDocuments: false })
+    await deleteAllData()
+
+    const mine = skill({ id: 'k', chapterId: 'c', label: 'Prolonger  une fonction', level: 2, assessedAt: at('02'), updatedAt: at('02') })
+    const chosen = skill({ id: 'l', chapterId: 'c', label: 'Lever une forme indéterminée', rank: 'bonus', updatedAt: at('02') })
+    const td = exercise({ id: 'td', chapterId: 'c', title: 'TD, exercice 3', transcribed: true, statement: 'Ma recopie', skillIds: ['k'] })
+    await db.subjects.add(subject({ id: 's', name: 'Mathématiques' }))
+    await db.chapters.add(chapter({ id: 'c', subjectId: 's', title: 'Continuité' }))
+    await db.skills.bulkAdd([mine, chosen])
+    await db.exercises.add(td)
+    for (let i = 0; i < 2; i++) {
+      await restoreBackup(await readBackup(file), 'fusionner')
+      const ws = await loadWorkspace()
+      expect(ws.skills).toHaveLength(2)
+      // Le nom, le niveau et la date de l'appareil restent ; un rang déjà choisi aussi.
+      expect(ws.skills.find((x) => x.id === 'k')).toEqual({ ...mine, rank: 'essentiel', serves: 'Tombe en DS', cue: 'Calcule la limite', example })
+      expect(ws.skills.find((x) => x.id === 'l')).toEqual({ ...chosen, cue: 'Factorise' })
+      expect(ws.exercises.find((x) => x.id === 'td')).toEqual({ ...td, serves: 'Fin du TD' })
+      expect(ws.exercises.find((x) => x.id === 'neuf')).toMatchObject({ chapterId: 'c', skillIds: ['k', 'l'] })
+      expect(ws.exercises).toHaveLength(2)
+    }
+  })
   it('refuse un fichier étranger, abîmé ou trop récent sans rien modifier', async () => {
     await addPcsiSubjects()
     const manifest = { app: 'majorant', formatVersion: 1, schemaVersion: 1, exportedAt: 'x', includesDocuments: false }

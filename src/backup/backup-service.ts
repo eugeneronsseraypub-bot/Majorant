@@ -40,7 +40,7 @@ import {
   type DocumentFile,
   type Entity,
 } from '../domain/schema'
-import { completeDocument, mergeRecord, redirect, sameContent } from './merge'
+import { completeDocument, completeTwin, mergeRecord, redirect, sameContent } from './merge'
 import { MAX_ZIP_BYTES, openZip, ZipWriter, type ZipEntries } from './zip'
 
 const FORMAT_VERSION = 1
@@ -235,6 +235,11 @@ export async function restoreBackup(backup: Backup, mode: RestoreMode): Promise<
           const records = incoming.filter((r) => !alias.has(r.id)).map((r) => redirect(r, alias))
           const local = await table.bulkGet(records.map((r) => r.id))
           await table.bulkPut(records.flatMap((r, i) => (local[i] ? mergeRecord(name, local[i], r) : r) ?? []))
+          for (const r of incoming.filter((r) => alias.has(r.id))) {
+            const twin = await table.get(alias.get(r.id)!)
+            const completed = twin && completeTwin(name, twin, r)
+            if (completed) await table.put(completed)
+          }
         }
       }
       if (includesDocuments) {
