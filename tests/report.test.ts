@@ -7,7 +7,7 @@ import { db } from '../src/data/db'
 import { relayDb } from '../src/data/relay-db'
 import { continuationNote, continueReport, nameParts } from '../src/pedagogy/answer-parts'
 import { discardExercise } from '../src/pedagogy/practice-service'
-import { clearChat, exerciseSubject, isFiling, receiveAnswers, sendQuestion } from '../src/relay/chat-service'
+import { clearChat, exerciseSubject, isFiling, justCorrected, receiveAnswers, sendQuestion } from '../src/relay/chat-service'
 import { connectRelay, disconnectRelay, syncRelay } from '../src/relay/relay-service'
 import type { RelayReport, ReportPart } from '../src/domain/relay'
 import { correctReport, openReport, saveReport } from '../src/relay/report-service'
@@ -104,6 +104,44 @@ describe('fiche remplie par Claude', () => {
     await saveReport(id, 'seul')
     expect(await db.attempts.toArray()).toMatchObject([{ result: 'reussi', autonomy: 'indice', writing: 'correcte', minutes: null, errorId: null }])
     expect(await db.errors.count()).toBe(0)
+  })
+
+  it('attend une fiche pour une copie photographiée dans la discussion, sauf si Claude dit que ce n’en est pas une', async () => {
+    const c = await agent()
+    await send({ answer: undefined, text: '', photos: ['/9j/copie'] })
+    const copy = await next(c)
+    expect(copy.fiche_attendue).toBe(true)
+    await c.call('repondre', { id: copy.id, texte: 'Juste.' })
+    await receiveAnswers()
+    expect(isFiling((await relayDb.messages.get(copy.id))!, new Date())).toBe(true)
+    await c.call('remplir_fiche', { id: copy.id, exercice: 'Suite récurrente, ex. 3', resultat: 'reussi' })
+    await syncRelay()
+    expect((await relayDb.messages.get(copy.id))!).toMatchObject({ report: { exerciseId: 'x', result: 'reussi' } })
+
+    await send({ answer: undefined, text: 'Que veut dire ce mot ?', photos: ['/9j/cours'] })
+    const other = await next(c)
+    expect((await c.call('repondre', { id: other.id, texte: 'Majorée : bornée par le haut.', sans_fiche: 'question de cours' })).text).not.toContain('remplir_fiche')
+    await receiveAnswers()
+    const asked = (await relayDb.messages.get(other.id))!
+    expect([asked.status, asked.report, isFiling(asked, new Date())]).toEqual(['repondu', undefined, false])
+  })
+
+  it('annonce la suite une fois la fiche rendue, pas avant, et pas le lendemain', async () => {
+    const c = await agent()
+    const after = async (now = new Date()) => justCorrected(await relayDb.messages.orderBy('createdAt').toArray(), now)
+    await send()
+    expect(await after()).toBeNull()
+    const { id } = await next(c)
+    await c.call('repondre', { id, texte: 'Juste.' })
+    await receiveAnswers()
+    expect(await after()).toBeNull()
+    await c.call('remplir_fiche', { id, exercice: 'Suite récurrente, ex. 3', resultat: 'reussi' })
+    await syncRelay()
+    expect(await after()).toEqual({ exerciseId: 'x', solved: true })
+    expect(await after(new Date(Date.now() + 86_400_000))).toBeNull()
+    // Une question posée ensuite : la suite attend la réponse de Claude.
+    await send({ answer: undefined, text: 'Pourquoi ?' })
+    expect(await after()).toBeNull()
   })
 
   it('dit qu’une fiche n’a pas trouvé son exercice, au lieu de la ranger ailleurs', async () => {

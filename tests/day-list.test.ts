@@ -4,7 +4,7 @@ import type { Workspace } from '../src/domain/schema'
 import { exerciseState, isPicked, pickedExercises } from '../src/pedagogy/picked'
 import { chapterProgress } from '../src/pedagogy/progress'
 import { skillSession } from '../src/pedagogy/session'
-import { chapterNext, doneToday, exerciseGroups, listedToday, proposedIn, subjectChoices } from '../src/planning/day-list'
+import { chapterNext, doneToday, exerciseGroups, listedToday, nextUp, proposedIn, subjectChoices } from '../src/planning/day-list'
 import { buildDossier } from '../src/planning/dossier'
 import { buildDayPlan } from '../src/planning/engine'
 import { describeThread } from '../src/relay/threads'
@@ -103,6 +103,42 @@ describe('chapitre et liste du jour', () => {
   it('laissent la correction d’une erreur au carnet', () => {
     const ws = base({ errors: [errorEntry({ chapterId: 'm1', skillIds: ['k-m1-0'], nextReviewOn: today, createdAt: at('10:00', '2027-01-01') })] })
     expect(chapterNext(ws, 'm1', now).listed).toBe(false)
+  })
+})
+
+describe('exercice suivant', () => {
+  const rendu = (ws: Workspace, id: string, result: 'reussi' | 'echec' = 'reussi'): Workspace => {
+    const { chapterId, skillIds } = ws.exercises.find((e) => e.id === id)!
+    return { ...ws, attempts: [...ws.attempts, attempt({ targetId: id, chapterId, skillIds, result, date: today, createdAt: at('16:50') })] }
+  }
+  it('est le premier exercice de la liste du jour, jamais celui qu’il vient de rendre', () => {
+    const ws = rendu(base(), 'x-m1-0')
+    const next = nextUp(ws, now, 'x-m1-0')!
+    expect(next).toEqual(buildDayPlan(ws, now).today.find((i) => i.source === 'practice'))
+    expect(next.exerciseId).not.toBe('x-m1-0')
+    // Pas encore noté, ou choisi de nouveau : il ne revient pas juste après.
+    expect(nextUp(pick(base(), 'x-m1-0'), now, 'x-m1-0')!.exerciseId).not.toBe('x-m1-0')
+  })
+  it('laisse passer devant ce qui est à rendre le jour même', () => {
+    const ws = base({ tasks: [task({ title: 'DM 3', kind: 'dm', dueDate: today, estimatedMinutes: 30 })] })
+    expect(nextUp(rendu(ws, 'x-m1-0'), now, 'x-m1-0')!.title).toBe('DM 3')
+  })
+  it('continue dans la même matière quand la journée est remplie, sans jamais laisser sans suite', () => {
+    let ws = base({ settings: { ...workspace().settings, weekdayMinutes: 0, weekendMinutes: 0 } })
+    const seen: string[] = []
+    for (let id = 'x-p1-0'; ; ) {
+      ws = rendu(ws, id)
+      seen.push(id)
+      const next = nextUp(ws, now, id)
+      if (!next?.exerciseId) break
+      expect(seen).not.toContain(next.exerciseId)
+      id = next.exerciseId
+    }
+    // Une compétence par jour : les huit y passent, puis plus rien n'est à proposer.
+    expect(seen).toHaveLength(8)
+  })
+  it('n’invente rien quand il n’y a plus d’exercice', () => {
+    expect(nextUp(workspace(), now, 'x')).toBeNull()
   })
 })
 

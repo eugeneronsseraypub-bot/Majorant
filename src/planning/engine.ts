@@ -252,10 +252,11 @@ function gather(ws: Workspace, today: ISODate): { items: WorkItem[]; ahead: Trai
 /** Assez pour proposer une séance, quelle que soit sa durée. */
 const NEXT_MINUTES = 180
 
-/** Première chose à faire dans une matière, même quand la liste du jour n'en contient plus. */
-export function firstIn(ws: Workspace, now: Date, subjectId: string): WorkItem | null {
+/** Première chose à faire dans une matière, même quand la liste du jour n'en contient plus. `done` : exercice à ne pas reproposer. */
+export function firstIn(ws: Workspace, now: Date, subjectId: string, done?: string): WorkItem | null {
   const { items, ahead } = gather(ws, toISODate(now))
-  return items.find((i) => i.subjectId === subjectId) ?? ahead(NEXT_MINUTES, new Set(), (id) => id === subjectId)[0] ?? null
+  const fits = (i: WorkItem) => i.subjectId === subjectId && (done === undefined || i.exerciseId !== done)
+  return items.find(fits) ?? ahead(NEXT_MINUTES, new Set(), (id) => id === subjectId).find(fits) ?? null
 }
 
 const byScore = (a: WorkItem, b: WorkItem) => b.score - a.score || a.minutes - b.minutes || a.key.localeCompare(b.key)

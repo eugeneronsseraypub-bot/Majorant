@@ -83,6 +83,25 @@ export function homeCards(ws: Workspace, now: Date): HomeCard[] {
   return studied.size === 0 ? sorted.slice(0, MAX_CARDS) : sorted
 }
 
+/**
+ * Ce qui suit l'exercice qu'il vient de rendre : la suite de la même liste, un exercice de préférence. Ce qui est
+ * dû passe avant. Une fois la liste vidée, le chapitre continue, dans la même matière d'abord. Jamais l'exercice
+ * rendu, même raté : sa fiche a déjà le bouton pour le reprendre.
+ */
+export function nextUp(ws: Workspace, now: Date, done: string): WorkItem | null {
+  const plan = buildDayPlan(ws, now)
+  const queue = [...plan.today, ...plan.later].filter((i) => i.exerciseId !== done)
+  const listed = queue[0]?.mandatory ? queue[0] : queue.find((i) => i.source === 'practice')
+  if (listed) return listed
+  const chapterId = ws.exercises.find((e) => e.id === done)?.chapterId
+  const own = ws.chapters.find((c) => c.id === chapterId)?.subjectId
+  for (const { id } of [...ws.subjects].sort((a, b) => Number(b.id === own) - Number(a.id === own))) {
+    const item = firstIn(ws, now, id, done)
+    if (item?.source === 'practice') return item
+  }
+  return queue[0] ?? null
+}
+
 export interface DoneToday {
   tasks: Task[]
   /** Exercices essayés, le plus récent d'abord. */

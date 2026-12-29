@@ -116,7 +116,10 @@ it('envoie la réponse depuis le chrono, puis montre la fiche remplie et propose
   expect(await screen.findByRole('link', { name: 'Étudier une suite' })).toBeTruthy()
   expect(loadFocus()).toBeNull()
   await waitFor(() => expect(sent).toMatchObject([{ report: true, thread: 'competence:k', text: `La limite vaut 2. ${heard}`, subject: expect.stringContaining('Compétences : Étudier une suite') as string }]))
-  expect(await screen.findByText(/^Claude corrige/)).toBeTruthy()
+  // Il reste là : rien ne l'invite à partir, et la suite n'apparaît pas avant la fiche.
+  expect(await screen.findByText('Claude corrige : moins de trente secondes.')).toBeTruthy()
+  expect(document.body.textContent).not.toMatch(/fermer l’application|quitter/i)
+  expect(screen.queryByRole('region', { name: 'La suite' })).toBeNull()
 
   correct()
   const card = within(await screen.findByRole('region', { name: 'Fiche de l’exercice' }, { timeout: 8000 }))
@@ -124,6 +127,9 @@ it('envoie la réponse depuis le chrono, puis montre la fiche remplie et propose
   expect(await db.attempts.toArray()).toMatchObject([{ result: 'partiel', autonomy: 'seul', minutes: 12, origin: 'genere' }])
   // Il peut encore chercher : ce qu'il fallait faire reste replié.
   expect(card.getByText('Voir ce qu’il fallait faire').closest('details')!.open).toBe(false)
+
+  // La reprise passe avant ; il n'y a pas d'autre exercice ici, il peut en choisir un.
+  expect(within(screen.getByRole('region', { name: 'La suite' })).getByRole('link', { name: 'Choisir un exercice' })).toBeTruthy()
 
   await press('Envoyer une nouvelle version')
   expect(within(await screen.findByRole('group', { name: 'Tu l’as fait comment ?' })).getByRole('button', { name: 'Avec aide' }).getAttribute('aria-pressed')).toBe('true')
@@ -173,6 +179,45 @@ it('garde les questions justes et n’attend que la suite', async () => {
   expect(screen.getByText('Fiche complétée par ton envoi suivant, plus bas.')).toBeTruthy()
   expect(screen.queryByRole('button', { name: /^Envoyer (la suite|une nouvelle)/ })).toBeNull()
 }, 30_000)
+
+it('enchaîne : l’exercice suivant est sous la fiche, et se lance d’un appui', async () => {
+  await connectRelay('https://relais.test#bon', 'iPhone')
+  await db.skills.add(skill({ id: 'k2', chapterId: 'c', label: 'Passer à la limite' }))
+  await db.exercises.add(exercise({ id: 'y', chapterId: 'c', title: 'Limite d’un quotient', skillIds: ['k2'], statement: 'Calculer la limite.' }))
+  localStorage.setItem('majorant-focus', JSON.stringify({ key: 'exercise:x', title: 'Suite récurrente, ex. 3', method: 'Cherche seul.', minutes: 25, back: '/', elapsed: 12 * 60_000, startedAt: Date.now() }))
+  open('/focus')
+  await press('J’ai fini')
+  await press('Envoyer ma réponse')
+  await user.type(await screen.findByLabelText('Ta réponse, ou ce qui t’a bloqué'), 'Elle converge vers 2.')
+  await press('Seul')
+  await press('Envoyer')
+  await waitFor(() => expect(sent).toHaveLength(1))
+  actions.push({ id: 'fiche-1', seq: 1, createdAt: new Date().toISOString(), type: 'remplir_fiche', report: { question: sent[0]!.id, title: 'Suite récurrente, ex. 3', result: 'reussi', writing: null, cause: null, mistake: '', correction: '', skills: [] } })
+  answers.push(reply(sent[0]!.id, 'Juste.'))
+  const next = within(await screen.findByRole('region', { name: 'La suite' }, { timeout: 8000 }))
+  expect(next.getByText('Exercice suivant')).toBeTruthy()
+  expect(next.getByRole('heading', { name: 'Limite d’un quotient' })).toBeTruthy()
+  await user.click(next.getByRole('button', { name: 'Commencer l’exercice' }))
+  expect(await screen.findByRole('button', { name: 'J’ai fini' })).toBeTruthy()
+  expect(loadFocus()).toMatchObject({ key: 'exercise:y' })
+}, 20_000)
+
+it('enchaîne aussi quand il remplit la fiche lui-même', async () => {
+  await db.skills.add(skill({ id: 'k2', chapterId: 'c', label: 'Passer à la limite' }))
+  await db.exercises.add(exercise({ id: 'y', chapterId: 'c', title: 'Limite d’un quotient', skillIds: ['k2'], statement: 'Calculer la limite.' }))
+  localStorage.setItem('majorant-focus', JSON.stringify({ key: 'exercise:x', title: 'Suite récurrente, ex. 3', method: 'Cherche seul.', minutes: 25, back: '/', elapsed: 12 * 60_000, startedAt: Date.now() }))
+  open('/focus')
+  await press('J’ai fini')
+  await user.click(within(await screen.findByRole('group', { name: 'Résultat' })).getByRole('button', { name: 'Réussi' }))
+  await press('Seul')
+  await press('Enregistrer')
+  expect(await screen.findByRole('heading', { name: 'C’est noté.' })).toBeTruthy()
+  expect(within(screen.getByRole('region', { name: 'Ensuite' })).getByRole('heading', { name: 'Limite d’un quotient' })).toBeTruthy()
+  await press('Commencer l’exercice')
+  // La fiche de l'exercice d'avant ne se rouvre pas toute seule.
+  expect(await screen.findByRole('button', { name: 'J’ai fini' })).toBeTruthy()
+  expect(screen.queryByRole('dialog')).toBeNull()
+}, 15_000)
 
 it('demande seulement « seul ou aidé » quand la réponse a été écrite dans la discussion', async () => {
   await connectRelay('https://relais.test#bon', 'iPhone')

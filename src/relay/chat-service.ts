@@ -2,6 +2,7 @@
 import { createId } from '../data/id'
 import { ANSWER_PREFIX, messagesExcept, messagesOf, relayDb, unreadAnswers, type ChatMessage, type RelayLink } from '../data/relay-db'
 import { relayAnswerSchema, relayProposalSchema, type RelayQuestion } from '../domain/relay'
+import { toISODate } from '../domain/dates'
 import type { Exercise } from '../domain/schema'
 import { plainTitle } from './math-text'
 import { stay } from './presence'
@@ -17,6 +18,8 @@ export const LATE_ANALYSIS_MS = 20 * 60_000
 const SENDING_MS = 90_000
 /** Une réponse arrive d'ordinaire en moins de vingt-cinq secondes. */
 export const NUDGE_MS = 35_000
+/** Une copie corrigée revient en 8 à 28 secondes, fiche comprise (mesuré sur le relais du 26 au 29/12/2026). */
+export const USUAL_MS = 30_000
 /** La fiche suit la correction de quelques secondes. Au-delà, elle ne viendra plus. */
 const FILING_MS = 2 * 60_000
 
@@ -81,10 +84,13 @@ export async function deliver(id: string): Promise<void> {
   })
 }
 
+/** Une photo envoyée dans la discussion est presque toujours une copie : elle a droit à sa fiche. Claude dit si ce n'en est pas une. */
+export const expectsReport = ({ answer, photos, analysis }: Pick<ChatMessage, 'answer' | 'photos' | 'analysis'>): boolean => answer !== undefined || (photos.length > 0 && !analysis)
+
 const questionOf = (message: ChatMessage): RelayQuestion => ({
   id: message.id, kind: message.analysis ? 'analyse' : 'question', thread: message.thread, text: message.text, photos: message.photos.length,
   subject: [message.context, message.subject?.content].filter(Boolean).join('\n\n'),
-  ...(message.answer && { report: true }), ...(message.voice && { voice: true }),
+  ...(expectsReport(message) && { report: true }), ...(message.voice && { voice: true }),
 })
 
 /** Claude, réveillé d'avance, n'est peut-être jamais arrivé : le relais le réveille de nouveau si personne n'a pris la question. */
@@ -115,7 +121,7 @@ export const receiveAnswers = shared(async () => {
         if (!asked) continue
         const proposal = proposals.get(question)
         // Les pages analysées sont déjà dans la bibliothèque : inutile de les garder en double.
-        await relayDb.messages.update(question, { status: 'repondu', error: '', ...(asked.analysis && { photos: [] }), ...(asked.answer && !asked.report && { filing: new Date().toISOString() }) })
+        await relayDb.messages.update(question, { status: 'repondu', error: '', ...(asked.analysis && { photos: [] }), ...(expectsReport(asked) && !asked.report && { filing: new Date().toISOString() }) })
         await relayDb.messages.put({
           id: ANSWER_PREFIX + question, author: 'claude', thread: asked.thread, context: '', text, subject: null, photos: [], createdAt, status: null, sentAt: null, error: '', unread: true,
           ...(proposal && { proposal, analysis: asked.analysis }),
@@ -143,6 +149,17 @@ async function fetchProposal(link: RelayLink, question: string): Promise<ChatMes
 
 /** La correction est là, Claude remplit encore la fiche. */
 export const isFiling = ({ filing }: ChatMessage, now: Date): boolean => filing !== undefined && now.getTime() - Date.parse(filing) < FILING_MS
+
+/**
+ * Dernier exercice corrigé aujourd'hui, une fois que Claude a tout rendu : c'est le moment de proposer la suite.
+ * Null tant qu'il travaille encore, et le lendemain, où l'accueil reprend la main.
+ */
+export function justCorrected(messages: ChatMessage[], now: Date): { exerciseId: string; solved: boolean } | null {
+  if (messages.some((m) => (isWaiting(m) && !needsRetry(m, now)) || isFiling(m, now))) return null
+  const last = messages.filter((m) => m.status === 'repondu' && (m.report ?? m.answer)).at(-1)
+  if (!last || toISODate(new Date(last.createdAt)) !== toISODate(now)) return null
+  return { exerciseId: (last.report ?? last.answer)!.exerciseId, solved: last.report?.result === 'reussi' && last.report.attemptId !== undefined }
+}
 
 /** Rythme des demandes au relais pendant une attente : serré au début, quand la réponse arrive en général. Null : la vérification de chaque minute suffit. */
 export function pollDelay(waitedMs: number): number | null {

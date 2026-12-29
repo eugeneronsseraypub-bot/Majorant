@@ -12,6 +12,7 @@ import { bindPunctuation, formatMinutes, isLate } from '../../domain/dates'
 import type { Workspace } from '../../domain/schema'
 import { moodOf } from '../../planning/cheer'
 import { effortOn } from '../../planning/drive'
+import { nextUp } from '../../planning/day-list'
 import { buildDayPlan } from '../../planning/engine'
 import { beforeStop } from '../../planning/habits'
 import { LAUNCH_MS, launchLine } from '../../planning/launch'
@@ -35,7 +36,7 @@ export function FocusScreen() {
   const timer = useFocus()
   const navigate = useNavigate()
   const { ws } = useWorkspace()
-  const [done, setDone] = useState<{ title: string; minutes: number | null } | null>(null)
+  const [done, setDone] = useState<{ title: string; minutes: number | null; exerciseId?: string } | null>(null)
   /** La fiche de l'exercice terminé est ouverte. */
   const [reporting, setReporting] = useState(false)
   /** Le minuteur s'efface avant que le changement d'écran soit affiché : ne pas renvoyer à l'accueil entre-temps. */
@@ -58,9 +59,18 @@ export function FocusScreen() {
     setDone({ title: timer.title, minutes })
     clearFocus()
   }
+  /** Fiche remplie à la main : la suite s'affiche aussitôt. Une séance guidée enchaîne elle-même. */
+  const saved = () => {
+    if (!timer) return
+    setReporting(false)
+    if (timer.back.startsWith('/seance/')) return leave(timer.back)
+    const exerciseId = exerciseOf(ws, timer)?.id
+    setDone({ title: timer.title, minutes: workedMinutes(timer, Date.now()), ...(exerciseId && { exerciseId }) })
+    clearFocus()
+  }
   if (leaving.current) return null
   if (timer?.launch) return <Launch key={timer.key} timer={timer} onFinish={finish} onLeave={leave} />
-  if (timer) return <Running key={timer.key} timer={timer} reporting={reporting} onFinish={finish} onReportClose={() => setReporting(false)} onLeave={leave} />
+  if (timer) return <Running key={timer.key} timer={timer} reporting={reporting} onFinish={finish} onSaved={saved} onReportClose={() => setReporting(false)} onLeave={leave} />
   if (done) return <Finished {...done} />
   return <Navigate to="/" replace />
 }
@@ -235,10 +245,11 @@ interface RunningProps {
   timer: FocusTimer
   reporting: boolean
   onFinish: () => void
+  onSaved: () => void
   onReportClose: () => void
   onLeave: (to: string) => void
 }
-function Running({ timer, reporting, onFinish, onReportClose, onLeave }: RunningProps) {
+function Running({ timer, reporting, onFinish, onSaved, onReportClose, onLeave }: RunningProps) {
   const { ws, today } = useWorkspace()
   const prefs = useMascotPrefs()
   const running = timer.startedAt !== null
@@ -330,7 +341,7 @@ function Running({ timer, reporting, onFinish, onReportClose, onLeave }: Running
           exercise={exercise}
           minutes={workedMinutes(timer, now)}
           helped={timer.hint}
-          onSaved={stop}
+          onSaved={onSaved}
           onSent={onLeave}
           onClose={onReportClose}
         />
@@ -362,8 +373,8 @@ export function Dusk({ kind, fit = false, children }: { kind: 'crepuscule' | 'nu
   )
 }
 
-/** Fin d'une tâche : la suite est à un appui, s'arrêter aussi. */
-function Finished({ title, minutes }: { title: string; minutes: number | null }) {
+/** Fin d'une tâche ou d'un exercice : la suite est à un appui, s'arrêter aussi. */
+function Finished({ title, minutes, exerciseId }: { title: string; minutes: number | null; exerciseId?: string }) {
   const { ws, now, today } = useWorkspace()
   const mission = useMission()
   const { reaction, accessories, prefs } = useMascot('accueil')
@@ -371,9 +382,10 @@ function Finished({ title, minutes }: { title: string; minutes: number | null })
   // La tâche terminée quitte le programme un instant après l'écriture en base.
   // Programme vidé mais objectif loin : la suite se prend dans ce qui pouvait attendre.
   const next = useMemo(() => {
+    if (exerciseId) return nextUp(ws, now, exerciseId)
     const plan = buildDayPlan(ws, now)
     return [...plan.today, ...(effort.short && !isLate(now) ? plan.later : [])].find((i) => i.title !== title)
-  }, [ws, now, title, effort.short])
+  }, [ws, now, title, exerciseId, effort.short])
   return (
     <Dusk kind="nuit">
       <div className="rise flex flex-1 flex-col justify-center text-center">

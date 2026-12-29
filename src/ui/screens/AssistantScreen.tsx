@@ -8,7 +8,7 @@ import { formatShortDate, toISODate } from '../../domain/dates'
 import type { Exercise } from '../../domain/schema'
 import { exerciseState } from '../../pedagogy/picked'
 import { proposedIn } from '../../planning/day-list'
-import { clearChat, clearWork, deliver, isWaiting, markChatRead, markWorkRead, needsRetry } from '../../relay/chat-service'
+import { clearChat, clearWork, deliver, expectsReport, isWaiting, justCorrected, markChatRead, markWorkRead, needsRetry, USUAL_MS } from '../../relay/chat-service'
 import { speakable } from '../../relay/math-text'
 import { describeThread, GENERAL, JARVIS, JARVIS_CONTEXT, lastTopic, sideOf, threadPath, type ChatSide } from '../../relay/threads'
 import { AnswerSheet } from '../answer-sheet'
@@ -21,6 +21,7 @@ import { Mascot } from '../components/Mascot'
 import { Sheet } from '../components/Sheet'
 import { JarvisHeader, QuickQuestions } from '../jarvis'
 import { QuestionCard } from '../jarvis-word'
+import { NextUp } from '../next-up'
 import { ExerciseSheet } from '../practice-sheets'
 import { ReportCard } from '../report-card'
 import { useWorkspace } from '../workspace'
@@ -72,17 +73,22 @@ const NotConnected = () => (
   </Empty>
 )
 
-/** Messages dans l'ordre. `topicOf` : ce qui s'écrit au-dessus d'un message quand le sujet change. */
+/** Messages dans l'ordre, puis l'exercice suivant dès que le dernier est corrigé. `topicOf` : ce qui s'écrit au-dessus d'un message quand le sujet change. */
 function Messages({ messages, topicOf }: { messages: ChatMessage[]; topicOf?: (thread: string) => ReactNode }) {
+  const { now } = useWorkspace()
+  const corrected = justCorrected(messages, now)
   return (
-    <ol className="mb-5 space-y-3 empty:hidden" aria-label="Conversation">
-      {messages.map((m, i) => (
-        <Fragment key={m.id}>
-          {topicOf && m.thread !== messages[i - 1]?.thread && <li className="pt-2 text-center">{topicOf(m.thread)}</li>}
-          <Bubble message={m} question={m.author === 'claude' ? messages.find((q) => ANSWER_PREFIX + q.id === m.id) : undefined} />
-        </Fragment>
-      ))}
-    </ol>
+    <>
+      <ol className="mb-5 space-y-3 empty:hidden" aria-label="Conversation">
+        {messages.map((m, i) => (
+          <Fragment key={m.id}>
+            {topicOf && m.thread !== messages[i - 1]?.thread && <li className="pt-2 text-center">{topicOf(m.thread)}</li>}
+            <Bubble message={m} question={m.author === 'claude' ? messages.find((q) => ANSWER_PREFIX + q.id === m.id) : undefined} />
+          </Fragment>
+        ))}
+      </ol>
+      {corrected && <NextUp done={corrected.exerciseId} main={corrected.solved} />}
+    </>
   )
 }
 
@@ -281,7 +287,7 @@ function Bubble({ message, question }: { message: ChatMessage; /** À quoi Claud
         {!mine && <ProposedExercises question={message.id.slice(ANSWER_PREFIX.length)} />}
         {!mine && <ReadAloud text={text} />}
       </div>
-      {mine && !retry && isWaiting(message) && <p role="status" className="mt-1 px-1 text-sm text-muted">{message.status === 'envoi' ? 'Envoi…' : message.analysis ? 'Claude lit tes pages. Compte quelques minutes, tu peux fermer l’application.' : message.answer ? 'Claude corrige. La fiche suivra. Tu peux fermer l’application.' : 'Claude réfléchit…'}</p>}
+      {mine && !retry && isWaiting(message) && <Waiting message={message} />}
       {mine && retry && (
         <div className="mt-1 flex items-center justify-between gap-3 px-1">
           <p role="alert" className="text-sm text-danger">{message.error || 'Pas encore de réponse.'}</p>
@@ -290,6 +296,21 @@ function Bubble({ message, question }: { message: ChatMessage; /** À quoi Claud
       )}
     </li>
   )
+}
+
+/** Ce que Claude est en train de faire. Jamais une invitation à partir : l'étudiant ne reviendrait pas. */
+function Waiting({ message }: { message: ChatMessage }) {
+  const [late, setLate] = useState(false)
+  const since = Date.parse(message.sentAt ?? message.createdAt)
+  useEffect(() => {
+    const timer = setTimeout(() => setLate(true), Math.max(0, since + USUAL_MS - Date.now()))
+    return () => clearTimeout(timer)
+  }, [since])
+  const doing = message.status === 'envoi' ? 'Envoi…'
+    : message.analysis ? 'Claude lit tes pages : quelques minutes. Avance sur un exercice pendant ce temps.'
+    : !expectsReport(message) ? 'Claude réfléchit…'
+    : late ? 'Claude corrige encore, c’est plus long que d’habitude.' : 'Claude corrige : moins de trente secondes.'
+  return <p role="status" className="mt-1 px-1 text-sm text-muted">{doing}</p>
 }
 
 /** Lecture par la voix du téléphone : rien n'est envoyé. */
