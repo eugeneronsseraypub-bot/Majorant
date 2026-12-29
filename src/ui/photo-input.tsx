@@ -1,7 +1,7 @@
 /** Photos jointes à un message : choix, réduction, aperçu. Partagé par le chat et l'envoi d'une réponse. */
 import { ImagePlus, X } from 'lucide-react'
 import { useState } from 'react'
-import { canUseCamera } from '../camera/camera'
+import { canUseCamera, openCamera, type Camera } from '../camera/camera'
 import { MAX_PHOTOS } from '../domain/relay'
 import { preparePhoto } from '../relay/photo'
 import { CameraSheet } from './camera-sheet'
@@ -41,7 +41,7 @@ export function PhotoButton({ busy, onFiles, label, busyLabel = 'Préparation…
   busyLabel?: string
   name?: string
 }) {
-  const [open, setOpen] = useState(false)
+  const [opening, setOpening] = useState<Promise<Camera> | null>(null)
   const className = `grid min-h-11 shrink-0 place-items-center ${label ? 'flex-1 grid-flow-col justify-center gap-2 rounded-full bg-sunken px-4 text-[15px] font-semibold' : 'size-11 rounded-full text-muted'}`
   const content = (
     <>
@@ -52,8 +52,8 @@ export function PhotoButton({ busy, onFiles, label, busyLabel = 'Préparation…
   if (!canUseCamera()) return <PhotoFiles label={name} className={className} disabled={busy} onFiles={onFiles}>{content}</PhotoFiles>
   return (
     <>
-      <button type="button" aria-label={name} disabled={busy} className={className} onClick={() => setOpen(true)}>{content}</button>
-      {open && <CameraSheet busy={busy} onFiles={onFiles} onClose={() => setOpen(false)} />}
+      <button type="button" aria-label={name} disabled={busy} className={className} onClick={() => setOpening(openCamera())}>{content}</button>
+      {opening && <CameraSheet first={opening} busy={busy} onFiles={onFiles} onClose={() => setOpening(null)} />}
     </>
   )
 }

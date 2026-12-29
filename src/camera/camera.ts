@@ -70,6 +70,10 @@ async function shoot(track: MediaStreamTrack, video: HTMLVideoElement): Promise<
   return new File([await videoFrame(video)], 'photo.jpg', { type: 'image/jpeg' })
 }
 
+/**
+ * À appeler dans l'appui lui-même. L'iPhone garde alors l'autorisation dix minutes après la dernière image ;
+ * pour une caméra ouverte sans appui, une minute seulement (UserMediaPermissionRequestManagerProxy, WebKit).
+ */
 export async function openCamera(): Promise<Camera> {
   let stream: MediaStream
   try {

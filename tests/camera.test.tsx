@@ -2,6 +2,7 @@
 /** Petite fenêtre caméra. La vraie caméra et la netteté ne se jugent que sur un téléphone : elles sont simulées ici. */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { deleteAllData } from '../src/backup/backup-service'
 import { canUseCamera, openCamera } from '../src/camera/camera'
@@ -113,6 +114,47 @@ describe('petite fenêtre', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(tracks[0]!.stopped).toBe(true)
     expect(screen.getAllByAltText(/à envoyer$/)).toHaveLength(2)
+  })
+
+  it('demande la caméra pendant l’appui : l’iPhone garde alors son accord plus longtemps', async () => {
+    await connectRelay('https://relais.test#bon', 'iPhone')
+    window.location.hash = '#/jarvis'
+    render(<StrictMode><App /></StrictMode>)
+    const button = await screen.findByRole('button', { name: 'Ajouter une photo' })
+    let during = 0
+    const count = () => { during = ask.mock.calls.length }
+    window.addEventListener('click', count, { once: true })
+    fireEvent.click(button)
+    expect(during).toBe(1)
+    await panel()
+    await start()
+    // Une seule demande, et la caméra reste allumée.
+    expect(ask).toHaveBeenCalledTimes(1)
+    expect(tracks.map((t) => t.stopped)).toEqual([false])
+  })
+
+  it('se rallume seule après une courte absence, et attend un appui après une longue', async () => {
+    const camera = await openChat()
+    await waitFor(() => expect(tracks).toHaveLength(1))
+    let now = Date.now()
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    const screenIs = (state: 'hidden' | 'visible') => act(async () => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state)
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await screenIs('hidden')
+    expect(tracks[0]!.stopped).toBe(true)
+    now += 20_000
+    await screenIs('visible')
+    expect(ask).toHaveBeenCalledTimes(2)
+    await screenIs('hidden')
+    now += 5 * 60_000
+    await screenIs('visible')
+    expect(ask).toHaveBeenCalledTimes(2)
+    expect(tracks[1]!.stopped).toBe(true)
+    await user.click(camera.getByRole('button', { name: 'Relancer la caméra' }))
+    await waitFor(() => expect(tracks).toHaveLength(3))
+    expect(tracks[2]!.stopped).toBe(false)
   })
 
   it('propose de relancer une caméra perdue, avec une vue neuve', async () => {

@@ -9,8 +9,12 @@ import { PhotoFiles } from './photo-files'
 const START_MS = 6000
 /** Une coupure brève (appel, autre appli) se répare d'elle-même. */
 const MUTED_MS = 1500
+/** Sans appui, l'iPhone redemande l'autorisation après une minute d'arrêt : au-delà, on attend que l'étudiant relance. */
+const SILENT_MS = 50_000
 
-export function CameraSheet({ busy, onFiles, onClose }: {
+export function CameraSheet({ first, busy, onFiles, onClose }: {
+  /** Caméra demandée dans l'appui qui ouvre la fenêtre. */
+  first: Promise<Camera>
   /** Photo précédente encore en préparation. */
   busy: boolean
   onFiles: (files: File[]) => void
@@ -18,13 +22,17 @@ export function CameraSheet({ busy, onFiles, onClose }: {
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const video = useRef<HTMLVideoElement>(null)
+  /** Absente pendant que l'iPhone montre ses photos ou une autre appli : son appareil photo en a besoin. */
+  const [opening, setOpening] = useState<Promise<Camera> | null>(first)
+  /** Celle qui sert encore, à tout instant : toute autre est éteinte dès qu'elle répond. */
+  const held = useRef<Promise<Camera> | null>(null)
+  const pausedAt = useRef(0)
   const [camera, setCamera] = useState<Camera | null>(null)
   const [live, setLive] = useState(false)
   const [problem, setProblem] = useState('')
   /** Change à chaque ouverture de la caméra, et avec elle la vue : sous iOS 27, une vue réutilisée rétrécit l'image. */
   const [attempt, setAttempt] = useState(0)
-  /** Éteinte pendant que l'iPhone montre ses photos : son appareil photo en a besoin. */
-  const [paused, setPaused] = useState(false)
+  const paused = opening === null
   const [shooting, setShooting] = useState(false)
   const [taken, setTaken] = useState(0)
   const [last, setLast] = useState('')
@@ -34,7 +42,8 @@ export function CameraSheet({ busy, onFiles, onClose }: {
   }, [])
 
   useEffect(() => {
-    if (paused) return
+    if (!opening) return
+    held.current = opening
     let closed = false
     let opened: Camera | null = null
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -46,9 +55,9 @@ export function CameraSheet({ busy, onFiles, onClose }: {
     setCamera(null)
     setLive(false)
     setProblem('')
-    openCamera().then(
+    opening.then(
       (camera) => {
-        if (closed) return camera.close()
+        if (closed) return
         opened = camera
         camera.track.addEventListener('ended', lost)
         camera.track.addEventListener('mute', () => { timer = setTimeout(lost, MUTED_MS) })
@@ -62,15 +71,30 @@ export function CameraSheet({ busy, onFiles, onClose }: {
     return () => {
       closed = true
       clearTimeout(timer)
-      opened?.close()
+      held.current = null
+      void opening.then((camera) => {
+        if (held.current !== opening) camera.close()
+      }, () => undefined)
     }
-  }, [attempt, paused])
+  }, [opening])
+
+  const reopen = () => {
+    setAttempt((n) => n + 1)
+    setOpening(openCamera())
+  }
+  const pause = () => {
+    if (held.current) pausedAt.current = Date.now()
+    setOpening(null)
+  }
+  const resume = () => {
+    if (Date.now() - pausedAt.current < SILENT_MS) reopen()
+  }
 
   // Majorant quitte l'écran : la caméra s'éteint, et se rallume au retour.
   useEffect(() => {
     const change = () => {
-      setPaused(document.visibilityState !== 'visible')
-      if (document.visibilityState === 'visible') setAttempt((n) => n + 1)
+      if (document.visibilityState === 'visible') resume()
+      else pause()
     }
     document.addEventListener('visibilitychange', change)
     return () => document.removeEventListener('visibilitychange', change)
@@ -108,11 +132,6 @@ export function CameraSheet({ busy, onFiles, onClose }: {
       setShooting(false)
     }
   }
-  const reopen = () => {
-    setPaused(false)
-    setAttempt((n) => n + 1)
-  }
-
   // Hors du formulaire qui l'ouvre : un appui ici ne doit rien y déclencher.
   return createPortal(
     <dialog
@@ -155,8 +174,8 @@ export function CameraSheet({ busy, onFiles, onClose }: {
             label="Choisir dans mes photos"
             className="grid min-h-11 w-full justify-items-center gap-0.5 text-[13px] font-medium"
             disabled={shooting || busy}
-            onOpen={() => setPaused(true)}
-            onCancel={reopen}
+            onOpen={pause}
+            onCancel={resume}
             onFiles={(files) => {
               onFiles(files)
               onClose()
