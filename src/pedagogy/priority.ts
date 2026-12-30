@@ -83,6 +83,12 @@ export function chapterFocus({ chapters, skills, exercises, attempts }: Data, ch
   return { essentials, solid: essentials.filter((s) => skillMastery(s.id, attempts).level >= SOLID_LEVEL).length, waiting: isKnown ? [] : own.filter((s) => rankOf(s) > reached), final, secured: ready && final?.state !== 'ouverte' }
 }
 
+/** Chapitres triés, parmi ceux qui ont des compétences. */
+export function sortedShare({ chapters, skills }: Pick<Workspace, 'chapters' | 'skills'>): { sorted: number; total: number } {
+  const withSkills = chapters.filter((c) => !c.demo && skills.some((s) => s.chapterId === c.id))
+  return { sorted: withSkills.filter((c) => skills.some((s) => s.chapterId === c.id && s.rank)).length, total: withSkills.length }
+}
+
 /** Compétences de toute la bibliothèque qui attendent leur tour. Vide si aucun chapitre n'est trié. */
 export function heldBack(ws: Data): Set<string> {
   const sorted = new Set(ws.skills.filter((s) => s.rank).map((s) => s.chapterId))

@@ -2,10 +2,11 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { BackupError, createBackup, deleteAllData, documentsWithoutFile, markBackupDone, readBackup, restoreBackup, type Backup, type RestoreMode } from '../../backup/backup-service'
 import { clearDemo, loadDemo } from '../../data/demo'
-import { updateSettings } from '../../data/repositories'
+import { loadWorkspace, updateSettings } from '../../data/repositories'
 import { formatSize, requestPersistence, storageStatus, type StorageStatus } from '../../documents/document-service'
 import { processLibrary } from '../../documents/extraction-service'
 import { addDays, formatLongDate, formatMinutes, mondayOf, toISODate, weekLetter } from '../../domain/dates'
+import { sortedShare } from '../../pedagogy/priority'
 import { clearChat } from '../../relay/chat-service'
 import { Field, FieldRow } from '../components/fields'
 import { Mascot } from '../components/Mascot'
@@ -158,7 +159,8 @@ function BackupPanel() {
       if (!backup) return
       await restoreBackup(backup, mode)
       void processLibrary().catch(() => undefined)
-      setMessage({ tone: 'neutral', text: mode === 'remplacer' ? 'Sauvegarde restaurée.' : 'Sauvegarde fusionnée.' })
+      const { sorted, total } = sortedShare(await loadWorkspace())
+      setMessage({ tone: 'neutral', text: `${mode === 'remplacer' ? 'Sauvegarde restaurée.' : 'Sauvegarde fusionnée.'}${sorted > 0 ? ` Chapitres triés : ${sorted} sur ${total}.` : ''}` })
     })
 
   const create = () =>

@@ -10,7 +10,7 @@ import { pick } from '../src/pedagogy/choice'
 import { errorCycle } from '../src/pedagogy/error-cycle'
 import { skillMastery, SOLID_LEVEL } from '../src/pedagogy/mastery'
 import { exerciseState } from '../src/pedagogy/picked'
-import { chapterFocus, cueOf, cuesOf, exampleOf, isHidden, isSpent, servesOf } from '../src/pedagogy/priority'
+import { chapterFocus, cueOf, cuesOf, exampleOf, isHidden, isSpent, servesOf, sortedShare } from '../src/pedagogy/priority'
 import { chapterProgress } from '../src/pedagogy/progress'
 import { realPace, roadToFinal } from '../src/pedagogy/road'
 import { nextExercise, skillSession } from '../src/pedagogy/session'
@@ -388,4 +388,10 @@ describe('réflexes', () => {
     const zip = zipSync({ 'manifest.json': strToU8(JSON.stringify(manifest)), 'data.json': strToU8(JSON.stringify(sorted())) })
     expect((await readBackup(new Blob([zip as BlobPart]))).data.skills).toEqual(sorted().skills.map((s) => expect.objectContaining({ id: s.id, rank: s.rank })))
   })
+})
+
+it('compte les chapitres triés, sans les chapitres vides ni la démonstration', () => {
+  const chapters = [chapter({ id: 'a' }), chapter({ id: 'b' }), chapter({ id: 'vide' }), chapter({ id: 'demo', demo: true })]
+  const skills = [skill({ chapterId: 'a', rank: 'utile' }), skill({ chapterId: 'a' }), skill({ chapterId: 'b' }), skill({ chapterId: 'demo', rank: 'bonus' })]
+  expect(sortedShare({ chapters, skills })).toEqual({ sorted: 1, total: 2 })
 })

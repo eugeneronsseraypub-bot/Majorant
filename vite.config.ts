@@ -15,6 +15,8 @@ const katexWoff2Only = {
 export default defineConfig({
   // Chemins relatifs : le build fonctionne à la racine d'un domaine comme dans un sous-dossier.
   base: './',
+  // Envoyée avec le dossier : on sait quelle version tourne vraiment sur chaque appareil.
+  define: { __APP_VERSION__: JSON.stringify(process.env.GITHUB_SHA?.slice(0, 7) ?? 'locale') },
   plugins: [
     react(),
     katexWoff2Only,

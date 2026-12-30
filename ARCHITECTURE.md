@@ -307,6 +307,7 @@ Le service worker met en cache toute l'application, ressources PDF.js comprises.
 - `habits.test.ts` habitudes et leurs seuils, phrases qui marchent, journal, service worker, mise à niveau de la base
 - `portrait.test.ts` moment de la demande, confirmation et refus, questions de Claude, aller-retour par le relais
 - `sheets.test.ts` exercices de TD, DM et DS avant les autres, compétences et exercices reconnus à la fusion
+- `app-update.test.ts` nouvelle version cherchée au retour dans l’application, rechargée une fois en place
 - `priority.test.ts`, `sorted-chapter-screens.test.tsx` chapitre trié, épreuve finale cachée, fin des boucles simulée sur 25 jours, exemple corrigé après cinq minutes, fusion qui complète
 - `camera.test.tsx` petite fenêtre caméra : prise, plusieurs pages, refus, relance, extinction, demande faite dans l'appui (caméra simulée)
 - `photo-course.test.ts` photos réunies en PDF, ce qui doit être comparé, schémas

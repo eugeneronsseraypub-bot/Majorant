@@ -82,6 +82,8 @@ it('confie le dossier au relais, une fois par changement, et Claude le lit avec 
   expect(await syncDossier(ws(), now, today)).toBe(false)
   const read = JSON.parse((await c.call('lire_dossier')).text) as { dossier: { echeances: { quoi: string }[] }; souvenirs: unknown[] }
   expect(read.dossier.echeances[0]!.quoi).toBe('DS 5')
+  // Version qui tourne vraiment sur l'appareil.
+  expect(read.dossier).toMatchObject({ version_de_l_application: expect.stringMatching(/^(locale|[0-9a-f]{7})$/) })
   expect(read.souvenirs).toEqual([])
 
   expect((await c.call('retenir', { sujet: 'objectif', texte: 'Vise une école du top 10 en fin de spé.' })).isError).toBe(false)

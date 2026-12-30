@@ -7,6 +7,8 @@ import { loadVoiceState } from '../data/voice-store'
 import { buildDossier, jarvisTone } from '../planning/dossier'
 import { signedCall, updateLink } from './relay-service'
 
+declare const __APP_VERSION__: string
+
 export interface Memory {
   id: string
   subject: 'objectif' | 'habitude' | 'difficulte' | 'reussite' | 'preference' | 'resultat' | 'autre'
@@ -19,7 +21,8 @@ export interface Memory {
 export async function syncDossier(ws: Workspace, now: Date, today: ISODate): Promise<boolean> {
   const link = await relayDb.link.get('app')
   if (!link) return false
-  const body = JSON.stringify(buildDossier(ws, now, today, jarvisTone(loadPrefs(), loadMemory()), loadChallenge(today), loadVoiceState().voice, loadPrefs().demand, loadPrefs().learn !== false))
+  const dossier = buildDossier(ws, now, today, jarvisTone(loadPrefs(), loadMemory()), loadChallenge(today), loadVoiceState().voice, loadPrefs().demand, loadPrefs().learn !== false)
+  const body = JSON.stringify({ ...dossier, version_de_l_application: __APP_VERSION__ })
   if (link.dossierSent === body) return false
   await signedCall(link, 'POST', '/dossier', body)
   await updateLink(link, () => ({ dossierSent: body }))
