@@ -65,18 +65,18 @@ export const STORE_BASE = 120
 export const STORE_PER_LEVEL = 120
 
 /** Pièces par minute notée : une part fixe, une part versée par les habitants. */
-export const COINS_BASE = 5
-export const COINS_PER_PERSON = 0.05
+export const COINS_BASE = 2
+export const COINS_PER_PERSON = 0.04
 /** Un habitant qui te fait confiance paie mieux. */
 export const taxOf = (trust: number) => 0.75 + trust / 200
 export const MONUMENT_BONUS = 0.02
 
 /** L'équipe de nuit refait cette part de la journée : une récolte attend le matin, d'autant plus belle que la veille a été travaillée. */
-export const NIGHT_SHARE = 0.3
+export const NIGHT_SHARE = 0.2
 /** Un bâtiment est doré certains jours : ce qu'il produit ce jour-là compte plusieurs fois. */
-export const LUCK = { chance: 0.1, factor: 3 } as const
+export const LUCK = { chance: 0.1, factor: 2 } as const
 /** Élan : ce que chaque bonne journée de suite ajoute aux pièces et au métal. Une journée faible en perd la moitié, une journée vide tout. */
-export const STREAK = { step: 0.03, most: 0.3 } as const
+export const STREAK = { step: 0.02, most: 0.2 } as const
 export const streakBonus = (streak = 0) => Math.min(STREAK.most, STREAK.step * streak)
 /** Bâtiments pleins à partir desquels un seul appui vide tout. */
 export const MANY_READY = 10
@@ -121,7 +121,7 @@ export const ARRIVALS = { least: 2, share: 0.03, perTrust: 12 } as const
 
 /** Le quota demande cette part de ce que la ville peut produire si l'objectif de travail est tenu. */
 export const QUOTA_SHARE = 0.7
-export const QUOTA_COINS = 120
+export const QUOTA_COINS = 80
 /** Contrats, du plus sûr au plus ambitieux. */
 export const contractTiers = [
   { share: 0.6, coins: 400, gears: 1, win: 4, fail: 5 },

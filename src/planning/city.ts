@@ -14,7 +14,7 @@ import { doneMinutesOn, growthOn, longestOn, practiceMinutesOn } from '../pedago
 import { chestTier, earnsGift, giftKinds, type Feat } from './city-chest'
 import { cardOf } from './city-decisions'
 import { landFrom } from './city-rank'
-import { buildings, buildPrice, canPay, CHAPTER_START, FIRST_PLOTS, firstCity, GEARS_PER_FIXED_ERROR, GEARS_PER_HARD_PROOF, workPrice, type ChestTier, type Price } from './city-rules'
+import { EVENING_SINCE, buildings, buildPrice, canPay, CHAPTER_START, FIRST_PLOTS, firstCity, GEARS_PER_FIXED_ERROR, GEARS_PER_HARD_PROOF, workPrice, type ChestTier, type Price } from './city-rules'
 import { causesOf, chestMinutes, copyOf, harvestOf, isBroken, morning, night, play, repairPrice, steamIn, tradeLeft, tradePrice, type Cause, type Game } from './city-sim'
 import { goalOn, type Demand } from './drive'
 
@@ -62,7 +62,8 @@ export function cityOf(ws: Workspace, now: Date, demand: Demand = 2): City | nul
       moves.set(date, [...(moves.get(date) ?? []), move])
     }
   }
-  const goalOf = (date: ISODate) => settled.get(date)?.goal ?? goalOn(ws, date, demand)
+  // L'exigence règle le ton de Jarvis. Depuis le coffre du soir, elle ne dispense plus la ville de ses règles.
+  const goalOf = (date: ISODate) => settled.get(date)?.goal ?? goalOn(ws, date, date < EVENING_SINCE ? demand : 2)
 
   let state = firstCity()
   let date = founded.date

@@ -122,6 +122,7 @@ it('montre ce que Jarvis a compris, se laisse corriger, et pose des questions à
   await press('Répondre')
   await waitFor(async () => expect((await db.settings.get('app'))!.about!.facts).toMatchObject([{ id: 'but' }, { text: 'je ferme le cahier', question: 'Que fais-tu juste après une erreur ?' }]))
   // Deux questions par jour ; davantage seulement s'il en redemande.
+  await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Que fais-tu juste après une erreur ?' })).toBeNull())
   await press('Plus tard')
   await waitFor(async () => expect((await db.settings.get('app'))!.about!.skipped).toHaveLength(1))
   // Ce qu'il sait de l'étudiant n'encombre plus sa conversation : c'est derrière le bouton « … ».

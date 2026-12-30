@@ -136,7 +136,7 @@ describe('la nuit', () => {
     expect(change[2]).toBeLessThan(0)
   })
 
-  it('ne prend rien un jour calme : épreuve, « À plat », « Du stress », jour réglé à zéro, exigence douce', () => {
+  it('ne prend rien un jour calme : épreuve, « À plat », « Du stress », jour réglé à zéro', () => {
     const hard = { attempts: [worked(day1, 200)] }
     const free = [
       ws({ ...hard, deadlines: [deadline({ kind: 'ds', date: day(2) })] }),
@@ -151,8 +151,15 @@ describe('la nuit', () => {
       expect(next.vivres).toBeGreaterThanOrEqual(before.vivres)
       expect(next.plots.map((p) => p.wear)).toEqual(before.plots.map((p) => p.wear))
     }
-    expect(see(ws(hard), at(day(3), '08:00'), 1).game.state.report!.grade).toBe('calme')
     expect(see(ws({ ...hard, settings: { ...defaultSettings, weekdayMinutes: 0 } }), at(day(3), '08:00')).game.state.report!.grade).toBe('calme')
+  })
+
+  it('garde ses règles même si Jarvis est réglé sur « Douce », depuis le coffre du soir', () => {
+    const short = ws({ attempts: [worked(day1, 200), worked(day(2), 30)] })
+    expect(see(short, at(day(3), '08:00'), 1).game.state).toEqual(see(short, at(day(3), '08:00'), 2).game.state)
+    expect(see(short, at(day(3), '08:00'), 1).game.state.report).toMatchObject({ grade: 'faible', lost: { coins: expect.any(Number) } })
+    const old = { ...founded, date: '2026-12-28', ...stamps(at('2026-12-28', '08:00')) }
+    expect(see(ws({ city: [old] }), at('2026-12-30', '08:00'), 1).game.state.report!.grade).toBe('calme')
   })
 
   it('ne punit ni le jour de la fondation, ni un exercice raté', () => {
@@ -484,6 +491,13 @@ describe('journées arrêtées', () => {
 describe('récolte', () => {
   const total = (g: Game) => [wealthOf(g.state, 'coins'), wealthOf(g.state, 'metal')].map(Math.round)
 
+  it('garde ce qui est déjà construit quand les gains baissent', () => {
+    const later = open({ coins: 10, metal: 0 })
+    play(later, move({ kind: 'construire', plot: 2, building: 'gare' }))
+    expect(later.state).toMatchObject({ coins: 0, metal: 0 })
+    expect(later.state.plots.at(-1)).toMatchObject({ n: 2, kind: 'gare', level: 1 })
+  })
+
   it('attend dans les bâtiments, sans jamais se perdre ni se compter deux fois', () => {
     const game = after(open(), 120)
     expect(game.state.plots.map((p) => [p.n, (p.ready?.coins ?? 0) > 0, (p.ready?.metal ?? 0) > 0])).toEqual([[0, true, false], [1, true, false], [4, true, false], [5, false, true]])
@@ -539,8 +553,8 @@ describe('élan et niveaux', () => {
   it('monte avec les bonnes journées, retombe sinon, et attend pendant une journée calme', () => {
     const streak = (minutes: number, from: number, goal = 180) => night(after(open({ streak: from }, goal), minutes)).streak
     expect([streak(120, 3), streak(60, 5), streak(0, 5), streak(0, 5, 0)]).toEqual([4, 2, 0, 5])
-    expect([0, 4, 10, 40].map(streakBonus)).toEqual([0, 0.12, 0.3, 0.3])
-    expect(after(open({ streak: 5 }), 60).day.made.coins).toBeGreaterThan(after(open(), 60).day.made.coins * 1.1)
+    expect([0, 4, 10, 40].map(streakBonus)).toEqual([0, 0.08, 0.2, 0.2])
+    expect(after(open({ streak: 5 }), 60).day.made.coins).toBeCloseTo(after(open(), 60).day.made.coins * (1 + streakBonus(5)), 1)
   })
 
   it('monte d’un niveau après assez de chantiers, récompense une fois et ne redescend jamais', () => {

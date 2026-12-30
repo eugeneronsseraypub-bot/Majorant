@@ -8,6 +8,7 @@ import { markReport, spendTime, VISIT_SECONDS } from '../src/data/city-visit-sto
 import { db } from '../src/data/db'
 import { startFocus } from '../src/data/focus-store'
 import { firstCity } from '../src/planning/city-rules'
+import { rankGain } from '../src/planning/city-rank'
 import { App } from '../src/ui/App'
 import { attempt, chapter, skill, subject } from './factories'
 
@@ -89,7 +90,7 @@ it('fête un nouveau niveau une seule fois', async () => {
   await db.city.add({ id: 'jour-2027-01-04', kind: 'jour', date: '2027-01-04', minutes: 0, goal: 0, state, createdAt: `${today}T05:00:00.000Z`, updatedAt: `${today}T05:00:00.000Z` })
   open('/ville')
   const sheet = await screen.findByRole('dialog', { name: 'Niveau 3' })
-  expect(within(sheet).getByText('+750 pièces')).toBeTruthy()
+  expect(within(sheet).getByText(`+${[2, 3].reduce((sum, rank) => sum + rankGain(rank).coins, 0)} pièces`)).toBeTruthy()
   expect(within(sheet).getByText('Un terrain ouvert')).toBeTruthy()
   await press('Continuer')
   cleanup()

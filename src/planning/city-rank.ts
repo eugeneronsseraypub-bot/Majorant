@@ -18,8 +18,8 @@ export function rankProgress(state: CityState): { rank: number; done: number; go
 
 /** Récompense en arrivant à ce niveau. */
 export const rankGain = (rank: number): Price => ({
-  coins: 150 * rank,
-  metal: 8 + 4 * rank,
+  coins: 50 * rank,
+  metal: 6 + 2 * rank,
   gears: 1 + Math.floor(rank / 3),
 })
 /** Un terrain s'ouvre tous les trois niveaux, en plus de ceux des chapitres. */
