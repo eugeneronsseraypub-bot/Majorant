@@ -9,6 +9,7 @@ import { useLastSide } from '../data/chat-store'
 import { useUnreadThreads } from '../data/relay-db'
 import { processLibrary } from '../documents/extraction-service'
 import { applyAppearance } from './appearance'
+import { useWorkTime } from './work-time'
 import { AnalysisScreen } from './screens/AnalysisScreen'
 import { AssistantScreen, JarvisScreen } from './screens/AssistantScreen'
 import { ChallengesScreen } from './screens/ChallengesScreen'
@@ -89,6 +90,7 @@ function Shell() {
   useVoiceSync()
   usePortraitSync()
   useReceivedSync()
+  useWorkTime(pathname)
   const { animations } = useMascotPrefs()
   useEffect(() => applyAppearance(animations), [animations])
   // Lecture des PDF en arrière-plan : au démarrage, puis à chaque document ajouté.

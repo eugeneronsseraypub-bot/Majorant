@@ -9,6 +9,7 @@ import type { Attempt, Deadline, Workspace } from '../domain/schema'
 import { aboutOf, factOf, formOn, needsOf, type Need } from '../pedagogy/acquaintance'
 import { streak, weekRecap } from '../pedagogy/mascot'
 import { isProof, skillMastery } from '../pedagogy/mastery'
+import { doneMinutesOn } from '../pedagogy/work-time'
 import { dodgeLines, effortOn, heldLines, moreLines, pushLines, quitLines, type Demand } from './drive'
 import type { WorkItem } from './engine'
 import { provenLines } from './habits'
@@ -46,7 +47,7 @@ export function notedOn(ws: Workspace, date: ISODate): string | null {
     tasks.length > 0 && `${plural(tasks.length, 'tâche terminée', 'tâches terminées')}${only(tasks, (t) => t.title)}`,
   ].filter((p): p is string => Boolean(p))
   if (parts.length === 0) return null
-  const minutes = attempts.reduce((sum, a) => sum + (a.minutes ?? 0), 0)
+  const minutes = doneMinutesOn(ws, date)
   return `${parts.join(', ')}${minutes > 0 ? `, ${formatMinutes(minutes)} de travail` : ''}`
 }
 

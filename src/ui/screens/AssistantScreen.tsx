@@ -151,13 +151,13 @@ export function AssistantScreen() {
           thread={topicId ? { id: topicId, title: titleOf(topicId), context: topic?.context ?? '' } : undefined}
           subject={subject}
           draft={draft}
-          onFree={() => go('/assistant', { free: true })}
           onSent={() => subject && go(threadPath(topicId), {})}
         />
       )}
       <ChatSides side="travail" more={<button type="button" aria-label="Options de la conversation" className={moreClass} onClick={() => setOptions(true)}><Ellipsis size={22} aria-hidden /></button>} />
       {options && (
         <Sheet title="Conversation" onClose={() => setOptions(false)}>
+          {topicId && link && <Button className="mb-5 w-full" onClick={() => { setOptions(false); go('/assistant', { free: true }) }}>Poser une question libre</Button>}
           <ThreadList threads={threads} onOpen={() => setOptions(false)} />
           {topic && link && (
             <details>

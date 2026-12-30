@@ -111,6 +111,32 @@ it('s’arrête et rend la mémoire en partant', () => {
   expect(drawn.freed).toBe(1)
 })
 
+describe('la récolte', () => {
+  const full = (bubbles: CityScene['bubbles']) => ({ ...showcase(), bubbles })
+  it('montre une bulle par bâtiment plein, et la touche avant le bâtiment', () => {
+    const city = start(full([{ plot: 0, icon: 'pieces', urgent: false, gold: true }, { plot: 5, icon: 'metal', urgent: false }]))
+    run(5)
+    const [x, y] = city.burst(0, { coins: 0, metal: 0 }, { coins: [0, 0], metal: [0, 0] })!
+    expect(city.hit(x, y - 12)).toEqual({ kind: 'bubble', plot: 0, icon: 'pieces' })
+    expect(failed).not.toHaveBeenCalled()
+  })
+  it('fait voler les pièces, puis plus rien', () => {
+    const city = start(full([]))
+    run(120)
+    const calm = () => {
+      run(1)
+      return drawn.quads
+    }
+    const before = calm()
+    expect(city.burst(3, { coins: 800, metal: 40 }, { coins: [80, 40], metal: [160, 40] })).not.toBeNull()
+    run(12)
+    expect(calm()).toBeGreaterThan(before + 40)
+    run(120)
+    expect(Math.abs(calm() - before)).toBeLessThan(40)
+    expect(city.burst(99, { coins: 1, metal: 0 }, { coins: [0, 0], metal: [0, 0] })).toBeNull()
+  })
+})
+
 describe('le doigt', () => {
   it('trouve le terrain touché, bâti ou libre, et rien dans la mer', () => {
     const full = { ...showcase(), bubbles: [] }

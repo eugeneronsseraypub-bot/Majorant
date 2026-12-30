@@ -7,6 +7,7 @@
  */
 import type { Table } from 'dexie'
 import type { DocumentMeta, Exercise, Knowledge, NewEntity, Subject, Task } from '../domain/schema'
+import { FORGOTTEN_TITLE } from '../pedagogy/work-time'
 import { db } from './db'
 import { createId } from './id'
 import { exercises, subjects as subjectRepository, tasks, updateSettings } from './repositories'
@@ -25,6 +26,7 @@ const linkedTables = [
   db.exercises,
   db.attempts,
   db.signals,
+  db.spans,
   db.city,
 ]
 
@@ -42,7 +44,7 @@ export async function noteForgottenWork({ date, minutes, subjectId }: { date: st
   // Une heure du soir, ou maintenant si la journée n'est pas finie.
   const evening = new Date(`${date}T21:00:00`)
   await tasks.create({
-    title: 'Travail noté après coup', kind: 'autre', status: 'termine', priority: 'normale', estimatedMinutes: minutes, spentMinutes: minutes, dueDate: null, plannedFor: date,
+    title: FORGOTTEN_TITLE, kind: 'autre', status: 'termine', priority: 'normale', estimatedMinutes: minutes, spentMinutes: minutes, dueDate: null, plannedFor: date,
     completedAt: (evening < now ? evening : now).toISOString(), subjectId, chapterId: null, deadlineId: null, notes: '',
   })
 }

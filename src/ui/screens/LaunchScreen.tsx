@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { startFocus, useFocus } from '../../data/focus-store'
 import { useMascotPrefs } from '../../data/jarvis-store'
-import { launchedOn, useLaunches } from '../../data/launch-store'
+import { launchedOn, useLaunches, wantsGuard } from '../../data/launch-store'
 import { noteSignal } from '../../data/signals'
 import { useVoiceState } from '../../data/voice-store'
 import { useRelayLink } from '../../data/relay-db'
@@ -12,7 +12,7 @@ import { bindPunctuation } from '../../domain/dates'
 import { homeCards } from '../../planning/day-list'
 import { buildDayPlan } from '../../planning/engine'
 import { quitWord } from '../../planning/word'
-import { isLaunchTime, launchTarget } from '../../planning/launch'
+import { isCold, isLaunchTime, launchTarget } from '../../planning/launch'
 import { Mascot } from '../components/Mascot'
 import { bigButton, Button } from '../components/primitives'
 import { Sheet } from '../components/Sheet'
@@ -34,7 +34,7 @@ export function NotificationEntry() {
   // Lecture en cours de la connexion : attendre avant de choisir.
   if (link === undefined) return null
   if (timer) return <Navigate to="/focus" replace />
-  const cold = !launchedOn(today, launches) && buildDayPlan(ws, now).doneMinutes === 0
+  const cold = isCold(launchedOn(today, launches), buildDayPlan(ws, now).doneMinutes)
   return <Navigate to={cold && isLaunchTime(now, link?.reminder?.time ?? null) ? '/depart' : '/'} replace />
 }
 
@@ -42,7 +42,7 @@ export function LaunchScreen() {
   const { ws, now, today } = useWorkspace()
   const navigate = useNavigate()
   const prefs = useMascotPrefs()
-  const { guard } = useLaunches()
+  const guard = wantsGuard(useLaunches())
   const wanted = (useLocation().state as { key?: string } | null)?.key
   const plan = useMemo(() => buildDayPlan(ws, now), [ws, now])
   const queue = [...plan.today, ...plan.later]

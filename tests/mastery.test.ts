@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Attempt } from '../src/domain/schema'
 import { isWeakChapter, knowledgeState, skillMastery } from '../src/pedagogy/mastery'
 import { chapterProgress } from '../src/pedagogy/progress'
-import { doneMinutesOn } from '../src/planning/engine'
+import { doneMinutesOn } from '../src/pedagogy/work-time'
 import { attempt, chapter, exercise, knowledge, skill, workspace } from './factories'
 
 const today = '2026-01-20'

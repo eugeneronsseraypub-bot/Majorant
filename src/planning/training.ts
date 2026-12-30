@@ -26,7 +26,7 @@ import type { Chapter, Deadline, Exercise, Knowledge, Skill, Workspace } from '.
 import type { Recommendation } from '../pedagogy/choice'
 import { isToLearn, isUsedWell, kholleOf } from '../pedagogy/course-role'
 import { EXPLAIN_MINUTES, RECALL_MINUTES, STAGE_MINUTES } from '../pedagogy/durations'
-import { attemptsForSkill, attemptsOn, isProof, knowledgeState, skillMastery, SOLID_LEVEL } from '../pedagogy/mastery'
+import { attemptsForSkill, attemptsOn, isFluent, isProof, knowledgeState, skillMastery, SOLID_LEVEL } from '../pedagogy/mastery'
 import { EXPLAIN_METHOD, FINAL_METHOD, practiceMethod, RECALL_METHOD } from '../pedagogy/method'
 import { chapterFocus, heldBack, rankOf, servesOf, steadyAttempts } from '../pedagogy/priority'
 import { chapterProgress } from '../pedagogy/progress'
@@ -75,8 +75,13 @@ export function recallDueOn(id: string, ws: Pick<Workspace, 'attempts'>): ISODat
   return addDays(last.date, INTERVALS[Math.min(streak, INTERVALS.length - 1)]!)
 }
 
-/** Exercices réussis qui manquent, au moins, pour qu'une compétence soit solide. */
-const exercisesNeeded = (level: number) => (level >= SOLID_LEVEL ? 0 : level === 2 ? 1 : 2)
+/** Solide, ou réussie vite et seul dans un chapitre trié : le programme passe à la suite. */
+const isHeld = (skill: Skill, attempts: Workspace['attempts'], level = skillMastery(skill.id, attempts).level) => level >= SOLID_LEVEL || (skill.rank !== undefined && isFluent(skill.id, attempts))
+/** Exercices réussis qui manquent, au moins, pour qu'une compétence soit tenue. */
+const exercisesNeeded = (skill: Skill, attempts: Workspace['attempts']) => {
+  const { level } = skillMastery(skill.id, attempts)
+  return isHeld(skill, attempts, level) ? 0 : level === 2 ? 1 : 2
+}
 
 export interface ChapterPace {
   chapter: Chapter
@@ -96,14 +101,13 @@ export interface ChapterPace {
 }
 
 function paceOf(ws: Workspace, chapter: Chapter, skills: Skill[], today: ISODate): Omit<ChapterPace, 'blocked' | 'waiting' | 'sorted'> {
-  const levels = skills.map((s) => skillMastery(s.id, ws.attempts).level)
-  const remaining = levels.reduce((sum, level) => sum + exercisesNeeded(level), 0)
+  const remaining = skills.reduce((sum, s) => sum + exercisesNeeded(s, ws.attempts), 0)
   const exam = examOf(ws, chapter.id, today, PACE_HORIZON_DAYS)
   const days = exam ? Math.max(1, daysBetween(today, exam.date)) : chapter.status === 'en_cours' ? DEFAULT_DAYS : Infinity
   return {
     chapter,
     skills: skills.length,
-    solid: levels.filter((level) => level >= SOLID_LEVEL).length,
+    solid: skills.filter((s) => isHeld(s, ws.attempts)).length,
     remaining,
     exam,
     perDay: Math.min(MAX_PER_CHAPTER, Math.max(1, Math.ceil(remaining / days))),
@@ -114,7 +118,7 @@ function paceOf(ws: Workspace, chapter: Chapter, skills: Skill[], today: ISODate
 export function chapterPaces(ws: Workspace, today: ISODate): ChapterPace[] {
   const exercisesOf = group(ws.exercises, (e) => e.skillIds)
   const isBlocked = (skill: Skill) => {
-    if (skillMastery(skill.id, ws.attempts).level >= SOLID_LEVEL || workedOn(skill, ws, today)) return false
+    if (isHeld(skill, ws.attempts) || workedOn(skill, ws, today)) return false
     return nextExercise({ ...ws, exercises: exercisesOf.get(skill.id) ?? [] }, skill, today)?.type === 'a_ajouter'
   }
   const open = openChapters(ws, today)
@@ -139,9 +143,10 @@ function turn(skill: Skill, ws: Workspace, today: ISODate): number {
   // Un exercice plus facile réussi depuis l'échec : la méthode revient, mais elle ne passe plus devant tout le reste.
   if (failedStage !== null) return !skill.rank || !isProof(last) ? 0 : wait >= 2 ? 1 : 3
   // Chapitre trié : l'essentiel solide revient devant les nouvelles méthodes après une semaine, puis deux, puis un mois.
-  if (level >= SOLID_LEVEL && skill.rank === 'essentiel' && wait >= INTERVALS[Math.min(Math.max(2, new Set(attempts.filter(isProof).map((a) => a.date)).size), INTERVALS.length - 1)]!) return 1
+  const held = isHeld(skill, ws.attempts, level)
+  if (held && skill.rank === 'essentiel' && wait >= INTERVALS[Math.min(Math.max(2, new Set(attempts.filter(isProof).map((a) => a.date)).size), INTERVALS.length - 1)]!) return 1
   // Méthode solide : le reste du TD vient un jour sur deux, plus souvent qu'une simple confirmation.
-  if (level >= SOLID_LEVEL) return wait >= (sheetsLeft(ws, skill).length > 0 ? 2 : INTERVALS[1]) ? 4 : Infinity
+  if (held) return wait >= (sheetsLeft(ws, skill).length > 0 ? 2 : INTERVALS[1]) ? 4 : Infinity
   // Utile ou bonus : tout avoir vu une fois passe avant de confirmer.
   if (skill.rank && skill.rank !== 'essentiel') return 3
   return wait >= 2 ? 1 : 3
@@ -299,7 +304,7 @@ export function trainingOf(ws: Workspace, today: ISODate, importance: (subjectId
     return [{
       key: `final:${exercise.id}`, source: 'practice', refId: chapter.id, exerciseId: exercise.id, method: FINAL_METHOD, title: exercise.title, subjectId: chapter.subjectId,
       minutes: exercise.targetMinutes ?? STAGE_MINUTES[exercise.stage], score: describe(chapter, false, false).score + FINAL_BONUS,
-      reason: 'L’essentiel est solide : vérifie-le', dueDate: null, inProgress: false, mandatory: false,
+      reason: 'L’essentiel est tenu : vérifie-le', dueDate: null, inProgress: false, mandatory: false,
     }]
   }
 

@@ -15,8 +15,8 @@ export const PILOT_AFTER = { bonne: 1, calme: 1, faible: 0.5, vide: 0 } as const
 /** Pièces pour une vapeur dont aucune machine n'a voulu. */
 export const SPARE_STEAM_COINS = 1
 
-/** Sous cette part de l'objectif, la journée est faible. */
-export const WEAK_SHARE = 2 / 3
+/** À partir d'ici, la journée est bonne. */
+export const GOOD_DAY_MINUTES = 120
 /** Confiance perdue quand les machines ont trop peu tourné. */
 export const SHORT_DAY_TRUST: Record<DayGrade, number> = { bonne: 0, calme: 0, faible: 10, vide: 20 }
 /** Part des habitants qui partent après une journée sans travail noté, en plus des autres raisons. */
@@ -49,9 +49,9 @@ export const buildings: Record<BuildingId, Building> = {
 }
 /** Ce que donne un niveau par jour, à pleine vapeur et avec assez d'ouvriers. */
 export const HOUSE_PLACES = 12
-export const FOOD_OUT = 18
-export const METAL_OUT = 12
-export const MARKET_COINS = 110
+export const FOOD_OUT = 24
+export const METAL_OUT = 16
+export const MARKET_COINS = 130
 /** Habitants qu'il faut à un marché, par niveau, pour vendre à plein. */
 export const MARKET_CLIENTS = 20
 export const TRADE_OUT = 14
@@ -65,11 +65,21 @@ export const STORE_BASE = 120
 export const STORE_PER_LEVEL = 120
 
 /** Pièces par minute notée : une part fixe, une part versée par les habitants. */
-export const COINS_BASE = 3
-export const COINS_PER_PERSON = 0.06
+export const COINS_BASE = 5
+export const COINS_PER_PERSON = 0.05
 /** Un habitant qui te fait confiance paie mieux. */
 export const taxOf = (trust: number) => 0.75 + trust / 200
 export const MONUMENT_BONUS = 0.02
+
+/** L'équipe de nuit refait cette part de la journée : une récolte attend le matin, d'autant plus belle que la veille a été travaillée. */
+export const NIGHT_SHARE = 0.3
+/** Un bâtiment est doré certains jours : ce qu'il produit ce jour-là compte plusieurs fois. */
+export const LUCK = { chance: 0.1, factor: 3 } as const
+/** Élan : ce que chaque bonne journée de suite ajoute aux pièces et au métal. Une journée faible en perd la moitié, une journée vide tout. */
+export const STREAK = { step: 0.03, most: 0.3 } as const
+export const streakBonus = (streak = 0) => Math.min(STREAK.most, STREAK.step * streak)
+/** Bâtiments pleins à partir desquels un seul appui vide tout. */
+export const MANY_READY = 10
 
 /** Usure : par jour à pleine vapeur, et en plus si la vapeur a manqué. */
 export const WEAR_RUN = 5
@@ -106,6 +116,8 @@ export const TRUST_FALL = 12
 /** Sous ce seuil, des habitants partent ; au-dessus de l'autre, il en arrive. */
 export const TRUST_LEAVE = 30
 export const TRUST_ARRIVE = 45
+/** Habitants qui arrivent chaque nuit : un minimum, une part de la ville, et un de plus pour tant de confiance. */
+export const ARRIVALS = { least: 2, share: 0.03, perTrust: 12 } as const
 
 /** Le quota demande cette part de ce que la ville peut produire si l'objectif de travail est tenu. */
 export const QUOTA_SHARE = 0.7
@@ -121,15 +133,29 @@ export const contractTiers = [
 export const tradePrices: Record<GoodId, readonly [number, number]> = { metal: [13, 23], vivres: [6, 12] }
 export const BUY_FACTOR = 1.6
 
+/** Soirées jugées selon ces règles à partir de ce jour : une règle nouvelle ne punit pas le passé. */
+export const EVENING_SINCE = '2026-12-31'
 export type ChestTier = 'simple' | 'beau' | 'grand'
-export const CHEST_MINUTES = { simple: 60, beau: 120 } as const
-/** Grand coffre quand rien n'est exigé ce jour-là (voir `goalOn`). */
-export const FREE_GOAL_MINUTES = 180
-export const chestContent: Record<ChestTier, { coins: number; metal: number; gears: number }> = {
-  simple: { coins: 80, metal: 4, gears: 0 },
-  beau: { coins: 200, metal: 10, gears: 1 },
-  grand: { coins: 400, metal: 20, gears: 2 },
-}
+/** Minutes notées dans la journée pour chaque coffre. */
+export const CHEST_MINUTES: Record<ChestTier, number> = { simple: 120, beau: 180, grand: 240 }
+/** À deux heures `first`, puis tant par minute de plus : 200 pièces à 2 h, 500 à 3 h, 800 à 4 h. */
+export const chestRates = { coins: { first: 200, perMinute: 5, least: 80 }, metal: { first: 10, perMinute: 0.25, least: 4 } } as const
+/** Jusqu'à cette taille, la ville reçoit et perd les montants de base. */
+export const SMALL_CITY = 12
+/** Soirée trop courte. La première ligne qui convient s'applique. */
+export const losses = [
+  { under: 60, coins: 250, metal: 15, wear: 20 },
+  { under: 120, coins: 80, metal: 5, wear: 0 },
+] as const
+/** Bâtiment offert : minutes notées, plus long moment sans coupure, minutes d'exercices. */
+export const GIFT = { minutes: 180, longest: 120, practice: 90 } as const
+export const gifts: { from: number; kinds: BuildingId[] }[] = [
+  { from: 180, kinds: ['etable', 'immeuble', 'parc', 'entrepot'] },
+  { from: 240, kinds: ['fonderie', 'atelier'] },
+  { from: 300, kinds: ['gare', 'chaudiere', 'marche'] },
+]
+/** Un coffre sur deux contient aussi un objet. */
+export const itemChance = 0.5
 /** Exercice difficile réussi seul, erreur vraiment corrigée. */
 export const GEARS_PER_HARD_PROOF = 1
 export const GEARS_PER_FIXED_ERROR = 2
@@ -181,6 +207,6 @@ export const firstCity = (): CityState => {
     coins: 900, metal: 20, vivres: 50, gears: 0, people: 12, trust: 60,
     plots: [plot(0, 'immeuble'), plot(1, 'immeuble'), plot(4, 'etable'), plot(5, 'fonderie')],
     works: { rues: 0, lampes: 0, arbres: 0, train: 0, monument: 0 },
-    decor: [], mods: [], contract: null, quotaRun: 0, emptyDays: 0, seen: [], chests: [], report: null,
+    rank: 1, decor: [], mods: [], contract: null, quotaRun: 0, emptyDays: 0, seen: [], chests: [], report: null,
   }
 }

@@ -6,8 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { deleteAllData } from '../src/backup/backup-service'
 import { db } from '../src/data/db'
 import { relayDb } from '../src/data/relay-db'
-import { loadFocus } from '../src/data/focus-store'
-import { launchedOn } from '../src/data/launch-store'
+import { loadFocus, startFocus } from '../src/data/focus-store'
+import { launchedOn, setGuard } from '../src/data/launch-store'
 import { dodgeLines, quitLines } from '../src/planning/drive'
 import { App } from '../src/ui/App'
 import { defaultSettings } from '../src/domain/schema'
@@ -244,10 +244,47 @@ it('explique comment bloquer l’iPhone et mémorise le rappel', async () => {
   const sheet = await screen.findByRole('dialog', { name: 'Bloquer l’iPhone' })
   expect(within(sheet).getByText(/Majorant ne peut pas bloquer ton iPhone/)).toBeTruthy()
   expect(within(sheet).getByText(/appel d’urgence/)).toBeTruthy()
-  await user.click(within(sheet).getByRole('checkbox', { name: 'Me le rappeler au départ' }))
+  // Sur l'iPhone, le rappel est actif d'office ; l'éteindre tient.
+  const phone = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)')
   cleanup()
   open('/depart')
   expect(await screen.findByText(/^Trois appuis sur le bouton latéral/)).toBeTruthy()
+  setGuard(false)
+  cleanup()
+  open('/depart')
+  expect(await screen.findByText(/^Pose l’iPhone à côté/)).toBeTruthy()
+  phone.mockRestore()
+})
+
+it('rappelle l’Accès guidé à chaque exercice lancé, tant que l’iPhone n’est pas bloqué', async () => {
+  const phone = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)')
+  const begin = async (id: string) => {
+    startFocus({ key: `exercise:${id}`, title: id, method: '', minutes: 20, back: '/' })
+    open('/focus')
+    await screen.findByRole('button', { name: 'J’ai fini' })
+  }
+  await db.subjects.add(subject({ id: 's' }))
+  await db.chapters.add(chapter({ id: 'c', subjectId: 's' }))
+  await db.exercises.bulkAdd(['x1', 'x2', 'x3'].map((id) => exercise({ id, title: id })))
+  await begin('x1')
+  const sheet = within(screen.getByRole('dialog', { name: 'Bloque l’iPhone' }))
+  expect(sheet.getByText('Trois appuis rapides sur le bouton latéral')).toBeTruthy()
+  await user.click(sheet.getByRole('button', { name: 'Pas cette fois' }))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Bloque l’iPhone' })).toBeNull())
+  cleanup()
+  await begin('x2')
+  await user.click(screen.getByRole('button', { name: 'C’est bloqué' }))
+  cleanup()
+  // Toujours bloqué sur Majorant : rien à redemander.
+  await begin('x3')
+  expect(screen.queryByRole('dialog', { name: 'Bloque l’iPhone' })).toBeNull()
+  cleanup()
+  // Majorant a quitté l'écran : l'iPhone n'est plus bloqué.
+  setVisible(false)
+  setVisible(true)
+  await begin('x1')
+  expect(screen.getByRole('dialog', { name: 'Bloque l’iPhone' })).toBeTruthy()
+  phone.mockRestore()
 })
 
 it('note les questions de cours d’une khôlle et suit celles qui sont sues', async () => {

@@ -11,10 +11,10 @@ const KEPT_DAYS = 60
 
 interface Launches {
   days: Record<ISODate, number>
-  /** L'étudiant a réglé l'Accès guidé : le lui rappeler à chaque départ. */
-  guard: boolean
+  /** L'étudiant ne veut plus qu'on lui rappelle l'Accès guidé. */
+  unguarded: boolean
 }
-const none: Launches = { days: {}, guard: false }
+const none: Launches = { days: {}, unguarded: false }
 
 let cached: { raw: string | null; value: Launches } = { raw: null, value: none }
 export function loadLaunches(): Launches {
@@ -40,11 +40,30 @@ function save(value: Launches) {
 }
 
 export function recordLaunch(today: ISODate) {
-  const { days, guard } = loadLaunches()
+  const { days, unguarded } = loadLaunches()
   const kept = Object.entries({ ...days, [today]: (days[today] ?? 0) + 1 }).sort(([a], [b]) => a.localeCompare(b)).slice(-KEPT_DAYS)
-  save({ guard, days: Object.fromEntries(kept) })
+  save({ unguarded, days: Object.fromEntries(kept) })
 }
-export const setGuard = (guard: boolean) => save({ ...loadLaunches(), guard })
+export const setGuard = (guard: boolean) => save({ ...loadLaunches(), unguarded: !guard })
+
+/** L'Accès guidé n'existe que là. */
+const isAppleDevice = () => typeof navigator !== 'undefined' && /iPhone|iPad/.test(navigator.userAgent)
+export const wantsGuard = ({ unguarded }: Launches = loadLaunches()) => !unguarded && isAppleDevice()
+
+/**
+ * L'étudiant a dit avoir bloqué l'iPhone. Bloqué, on ne peut pas sortir de Majorant : tant que l'application n'a pas
+ * quitté l'écran, il l'est encore, et l'exercice suivant ne le redemande pas. Rien ne permet de le vérifier autrement.
+ */
+let blocked = false
+export const isBlocked = () => blocked
+export const noteBlocked = () => {
+  blocked = true
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') blocked = false
+  })
+}
 
 export const launchedOn = (day: ISODate, { days }: Launches = loadLaunches()) => (days[day] ?? 0) > 0
 export const launchesThisWeek = (today: ISODate, { days }: Launches = loadLaunches()) =>

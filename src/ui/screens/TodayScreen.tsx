@@ -18,6 +18,7 @@ import { homeCards, type HomeCard } from '../../planning/day-list'
 import { tomorrowOf } from '../../planning/day-review'
 import { effortOn, type Effort } from '../../planning/drive'
 import { buildDayPlan, type DayPlan, type WorkItem } from '../../planning/engine'
+import { isCold } from '../../planning/launch'
 import { currentAndNext } from '../../planning/timetable'
 import { dailyWord, type DailyWord } from '../../planning/welcome'
 import { CheckCircle } from '../components/items'
@@ -98,7 +99,7 @@ export function TodayScreen() {
         <div className="space-y-2.5">
           {timer && !started && <RunningCard title={timer.title} />}
           {shown.map((card, i) => (
-            <SubjectCard key={card.subject?.id ?? ''} card={card} lead={i === 0 && !(timer && !started)} running={running} cold={!launched && plan.doneMinutes === 0} mission={mission} />
+            <SubjectCard key={card.subject?.id ?? ''} card={card} lead={i === 0 && !(timer && !started)} running={running} cold={isCold(launched, plan.doneMinutes)} mission={mission} />
           ))}
         </div>
       ) : connected && ws.skills.length === 0 ? (

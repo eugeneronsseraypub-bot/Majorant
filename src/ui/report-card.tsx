@@ -1,6 +1,7 @@
 /** Fiche remplie par Claude, sous sa correction. L'étudiant garde le dernier mot : il la corrige ou la retire. */
 import { Check, RotateCcw } from 'lucide-react'
 import { useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import type { ChatMessage } from '../data/relay-db'
 import { attemptResultLabels, autonomyLabels, errorCategoryLabels, writingLabels } from '../domain/labels'
 import type { ReportPart } from '../domain/relay'
@@ -13,6 +14,7 @@ import { correctReport, saveReport } from '../relay/report-service'
 import { AnswerSheet } from './answer-sheet'
 import { useDraft } from './components/fields'
 import { MathText } from './components/MathText'
+import { VariantButton } from './correction'
 import { Button, ConfirmButton, Meta } from './components/primitives'
 import { FormSheet } from './components/Sheet'
 import { ExerciseSheet } from './practice-sheets'
@@ -43,6 +45,9 @@ export function ReportCard({ question }: { question: ChatMessage }) {
   const [open, setOpen] = useState<'corriger' | 'renvoyer' | 'noter' | null>(null)
   const close = () => setOpen(null)
   const { report, answer } = question
+  const { pathname, search } = useLocation()
+  // Explication d'un corrigé : il n'y a pas de fiche à remplir.
+  if (question.variantFor) return null
   if (isFiling(question, now)) return <p role="status" className="mt-3 rounded-2xl bg-sunken p-3.5 text-[15px]">Claude remplit ta fiche…</p>
   const exercise = ws.exercises.find((e) => e.id === (report ?? answer)?.exerciseId)
   if (!exercise || (!report && !answer)) return null
@@ -70,6 +75,13 @@ export function ReportCard({ question }: { question: ChatMessage }) {
         <>
           <Meta items={[attemptResultLabels[report.result], attempt && autonomyLabels[attempt.autonomy], attempt?.minutes && formatMinutes(attempt.minutes), report.writing && `Rédaction ${writingLabels[report.writing].toLowerCase()}`]} />
           <Parts parts={partsOf(report)} kept={report.kept ?? []} />
+          {report.result !== 'reussi' && exercise.solution && !exercise.final && (
+            <details className="mt-1 text-[15px]">
+              <summary className="flex min-h-11 items-center font-medium text-accent">Voir le corrigé de l’exercice</summary>
+              <MathText text={exercise.solution} className="rounded-xl bg-surface px-3 py-2.5" />
+              <VariantButton exercise={exercise} back={pathname + search} className="mt-2 bg-surface" />
+            </details>
+          )}
           {report.cause && (
             <dl className="mt-3 space-y-3 text-[15px] leading-snug">
               <div>

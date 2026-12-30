@@ -2,6 +2,7 @@
 import { createId } from '../data/id'
 import { ANSWER_PREFIX, messagesExcept, messagesOf, relayDb, unreadAnswers, type ChatMessage, type RelayLink } from '../data/relay-db'
 import { relayAnswerSchema, relayProposalSchema, type RelayQuestion } from '../domain/relay'
+import { noteSent } from '../data/work-time'
 import { toISODate } from '../domain/dates'
 import type { Exercise } from '../domain/schema'
 import { plainTitle } from './math-text'
@@ -33,7 +34,7 @@ export function exerciseSubject({ title, statement, solution }: Pick<Exercise, '
   return { title, content: content.filter(Boolean).join('\n\n').slice(0, MAX_TEXT) }
 }
 
-export interface NewQuestion extends Pick<ChatMessage, 'text' | 'subject' | 'photos' | 'analysis' | 'answer' | 'voice'> {
+export interface NewQuestion extends Pick<ChatMessage, 'text' | 'subject' | 'photos' | 'analysis' | 'answer' | 'voice' | 'variantFor'> {
   /** Chose à faire dont on parle ; absente pour la conversation générale. */
   thread?: { id: string; title: string; context: string }
 }
@@ -56,7 +57,13 @@ export async function addQuestion({ thread, ...input }: NewQuestion): Promise<st
       status: 'envoi', sentAt: null, error: '', unread: false,
     })
   })
+  if (thread?.id !== JARVIS && !input.variantFor) noteSent(id, input.answer?.exerciseId ?? null)
   return id
+}
+
+/** Première mesure du temps : les envois déjà faits depuis Travail retrouvent leur heure. */
+export async function recallSent(): Promise<void> {
+  for (const m of await messagesExcept(JARVIS).toArray()) if (m.author === 'moi' && !m.variantFor) noteSent(m.id, m.answer?.exerciseId ?? null, Date.parse(m.createdAt))
 }
 
 /** Envoie ou renvoie une question. Le relais ignore ce qu'il a déjà : on peut réessayer sans risque. */
@@ -121,7 +128,7 @@ export const receiveAnswers = shared(async () => {
         if (!asked) continue
         const proposal = proposals.get(question)
         // Les pages analysées sont déjà dans la bibliothèque : inutile de les garder en double.
-        await relayDb.messages.update(question, { status: 'repondu', error: '', ...(asked.analysis && { photos: [] }), ...(expectsReport(asked) && !asked.report && { filing: new Date().toISOString() }) })
+        await relayDb.messages.update(question, { status: 'repondu', error: '', ...(asked.analysis && { photos: [] }), ...((expectsReport(asked) || asked.variantFor) && !asked.report && { filing: new Date().toISOString() }) })
         await relayDb.messages.put({
           id: ANSWER_PREFIX + question, author: 'claude', thread: asked.thread, context: '', text, subject: null, photos: [], createdAt, status: null, sentAt: null, error: '', unread: true,
           ...(proposal && { proposal, analysis: asked.analysis }),

@@ -16,6 +16,8 @@ export const LAUNCH_MINUTES = 5
 const EVENING_WINDOW_MINUTES = 120
 export const LAUNCH_MS = LAUNCH_MINUTES * 60_000
 const SHOWN_POINTS = 4
+/** Rien de lancé aujourd'hui, ou à peine : l'aide au départ sert encore. */
+export const isCold = (launched: boolean, doneMinutes: number) => !launched && doneMinutes < LAUNCH_MINUTES
 
 export interface LaunchTarget {
   /** Même clé que le minuteur : « task:<id> », « exercise:<id> », ou « depart:<activité> ». */

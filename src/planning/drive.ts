@@ -6,7 +6,7 @@
 import { toISODate, weekdayOf, type ISODate } from '../domain/dates'
 import type { Workspace } from '../domain/schema'
 import { aboutOf, formOn } from '../pedagogy/acquaintance'
-import { doneMinutesOn } from './engine'
+import { doneMinutesOn } from '../pedagogy/work-time'
 
 export type Demand = 1 | 2 | 3
 /** « Si je travaille une ou deux heures par soir, il ne doit pas être content. » */

@@ -1,10 +1,11 @@
 /** Connexion au relais et réception des actions de Claude. Sans relais, rien n'est jamais appelé. */
 import { db } from '../data/db'
-import { relayDb, type RelayLink } from '../data/relay-db'
+import { relayDb, type ChatMessage, type RelayLink } from '../data/relay-db'
 import { toISODate } from '../domain/dates'
 import { relayActionSchema, signedText, type RelayAction, type RelayDeadline, type RelayExercise, type RelayPathway } from '../domain/relay'
 import { defaultSettings, type Deadline, type Exercise, type Task } from '../domain/schema'
 import { setPathway } from '../pedagogy/review-service'
+import { variantFrom } from '../pedagogy/variants'
 import { plainTitle } from './math-text'
 import { chapterNamed, exerciseNamed, isSame } from './names'
 import { receiveReport } from './report-service'
@@ -108,12 +109,12 @@ export const syncRelay = shared(async () => {
 /** Ajoute les tâches et échéances absentes. Ce qui est déjà reçu n'est jamais réécrit, même modifié depuis. */
 async function applyActions(actions: RelayAction[]): Promise<string[]> {
   const added: string[] = []
-  // Discussion d'où vient chaque exercice, lue avant la transaction : elle est dans une autre base.
-  const threads = new Map<string, string>()
+  // Demande d'où vient chaque exercice, lue avant la transaction : elle est dans une autre base.
+  const requests = new Map<string, Pick<ChatMessage, 'thread' | 'variantFor'>>()
   for (const action of actions) {
     if (action.type !== 'lister_exercice' || !action.exercise.question) continue
     const asked = await relayDb.messages.get(action.exercise.question)
-    if (asked) threads.set(action.id, asked.thread)
+    if (asked) requests.set(action.id, asked)
   }
   // Une fiche touche aussi la conversation : chacune s'enregistre seule, et une seule fois.
   for (const action of actions) {
@@ -137,7 +138,7 @@ async function applyActions(actions: RelayAction[]): Promise<string[]> {
         continue
       }
       if (action.type === 'lister_exercice') {
-        const said = await listExercise(id, action.exercise, createdAt, threads.get(id) ?? '')
+        const said = await listExercise(id, action.exercise, createdAt, requests.get(id))
         if (said) added.push(said)
         continue
       }
@@ -178,13 +179,22 @@ async function placePathway({ subject: subjectName, first, last }: RelayPathway,
  * Met un exercice dans la liste à faire : retrouvé par son titre, ou créé s'il est écrit par Claude. Rend ce qu'il
  * faut dire, null si rien n'a changé. Une demande reçue deux fois ne défait pas ce que l'étudiant a changé depuis.
  * `thread` : discussion d'où il vient. Elle désigne le chapitre et la compétence quand leur titre est mal recopié.
+ * `variantFor` : exercice dont Claude devait changer les valeurs. Tout le reste vient alors de l'original.
  */
-async function listExercise(id: string, { statement, question, ...asked }: RelayExercise, createdAt: string, thread: string): Promise<string | null> {
+async function listExercise(id: string, { statement, question, ...asked }: RelayExercise, createdAt: string, { thread = '', variantFor }: Partial<Pick<ChatMessage, 'thread' | 'variantFor'>> = {}): Promise<string | null> {
   const title = plainTitle(asked.title) || asked.title
   const picked = { at: createdAt, by: 'claude' as const, ...(question && { question }) }
   const updatedAt = new Date().toISOString()
   const [chapters, skills, exercises] = await Promise.all([db.chapters.toArray(), db.skills.toArray(), db.exercises.toArray()])
   if (exercises.some((e) => e.id === id)) return null
+  const source = exercises.find((e) => e.id === variantFor)
+  if (source) {
+    // Une seule variante par demande. L'écran propose de redemander si l'énoncé manque.
+    if (!statement || isSame(statement, source.statement) || exercises.some((e) => e.variantOf && e.picked?.question === question)) return null
+    const variant = variantFrom(source, exercises, { id, createdAt, updatedAt, statement, solution: asked.solution, picked })
+    await db.exercises.add(variant)
+    return variant.title
+  }
   const about = thread.slice(thread.indexOf(':') + 1)
   const discussed = exercises.find((e) => thread === `exercice:${e.id}`)
   const named = (asked.chapter ? chapterNamed(chapters, asked.chapter) : undefined)

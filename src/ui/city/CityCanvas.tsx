@@ -1,5 +1,5 @@
 /** La ville au doigt : glisser, pincer, toucher. Le dessin est dans `engine.ts`. */
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, type PointerEvent, type Ref } from 'react'
 import type { CityScene } from '../../planning/city-view'
 import { CityEngine, type Hit } from './engine'
 
@@ -7,7 +7,10 @@ const TAP = 9
 /** iOS reprend parfois la mémoire graphique d'une app restée en arrière-plan : on repart d'une toile neuve. */
 const FRESH_STARTS = 4
 
+/** Effets lancés par l'écran, sans repasser par la ville entière. */
+export type CityEffects = Pick<CityEngine, 'burst' | 'celebrate'>
 interface Props {
+  effects?: Ref<CityEffects>
   scene: CityScene
   now: Date
   still: boolean
@@ -27,7 +30,7 @@ export function CityCanvas(props: Props) {
   return <Stage key={turn} {...props} onLost={again} />
 }
 
-function Stage({ scene, now, still, selected = null, covered = 0, insets, onHit, onBlind, onLost }: Props & { onLost: () => void }) {
+function Stage({ effects, scene, now, still, selected = null, covered = 0, insets, onHit, onBlind, onLost }: Props & { onLost: () => void }) {
   const place = useRef<HTMLDivElement>(null)
   const engine = useRef<CityEngine | null>(null)
   const tell = useRef({ onBlind, onLost })
@@ -82,6 +85,11 @@ function Stage({ scene, now, still, selected = null, covered = 0, insets, onHit,
   useEffect(() => engine.current?.setInsets(insets.top, insets.bottom), [insets.top, insets.bottom])
   useEffect(() => engine.current?.setScene(scene, now), [scene, now])
   useEffect(() => engine.current?.focus(selected, covered), [selected, covered])
+
+  useImperativeHandle(effects, () => ({
+    burst: (...args) => engine.current?.burst(...args) ?? null,
+    celebrate: () => engine.current?.celebrate(),
+  }), [])
 
   const fingers = useRef(new Map<number, { x: number; y: number }>())
   const gesture = useRef({ moved: 0, at: 0, vx: 0, vy: 0 })

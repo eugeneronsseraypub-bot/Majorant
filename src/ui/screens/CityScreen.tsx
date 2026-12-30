@@ -1,23 +1,27 @@
 /** La ville : le dessin en plein écran, les réserves en haut, ce qui attend une décision en bas. */
-import { Anvil, ChevronLeft, Cog, Coins, Gift, House, ScrollText, Smile, TrainFront, Users, Wheat, type LucideIcon } from 'lucide-react'
+import { Anvil, ChevronLeft, Cog, Coins, Flame, Gift, House, ScrollText, Smile, TrainFront, Users, Wheat, type LucideIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { foundCity, settleCity, type Chief } from '../../data/city-journal'
-import { markReport, reportSeen, spendTime } from '../../data/city-visit-store'
+import { markRank, markReport, rankSeen, reportSeen, spendTime } from '../../data/city-visit-store'
 import { useFocus } from '../../data/focus-store'
 import { useMascotPrefs } from '../../data/jarvis-store'
 import { buildingLabels } from '../../domain/city-labels'
 import { cityOf, type City } from '../../planning/city'
+import { rankProgress } from '../../planning/city-rank'
+import { MANY_READY, streakBonus } from '../../planning/city-rules'
 import { storeOf } from '../../planning/city-sim'
 import { alertsOf, sceneOf, showcase, type Place } from '../../planning/city-view'
-import { CityCanvas } from '../city/CityCanvas'
+import { CityCanvas, type CityEffects } from '../city/CityCanvas'
 import type { Hit } from '../city/engine'
-import { ChestPanel, CityPanel, DutiesPanel, ForgottenPanel, NightPanel, PlotPanel, TradePanel } from '../city/panels'
+import { Pops, useHarvest, useRolling } from '../city/harvest'
+import { ChestPanel, CityPanel, DutiesPanel, NightPanel, PlotPanel, RankPanel, TradePanel } from '../city/panels'
 import { bigButton, Button, ButtonLink } from '../components/primitives'
 import { Sheet } from '../components/Sheet'
+import { ForgottenPanel } from '../work-time'
 import { useWorkspace } from '../workspace'
 
-type Panel = Place | 'nuit' | 'oubli' | 'pause'
+type Panel = Exclude<Place, 'recolte'> | 'nuit' | 'oubli' | 'pause' | 'niveau'
 
 const WIDE = 768
 /** Le temps passé se compte par tranches, écran allumé seulement. */
@@ -45,12 +49,44 @@ export default function CityScreen() {
   const [panel, setPanel] = useState<Panel | null>(() => (city?.game.state.report && !reportSeen(city.game.state.report.date) ? 'nuit' : null))
   const [blind, setBlind] = useState(false)
   const phase = !city ? 'fondation' : timer ? 'fermee' : 'ouverte'
+  const chief = useMemo<Chief>(() => ({ ws, demand: prefs.demand }), [ws, prefs.demand])
+  const place = useRef<HTMLElement>(null)
+  const effects = useRef<CityEffects>(null)
+  const harvest = useHarvest(city, chief, (r) => {
+    const box = place.current!.getBoundingClientRect()
+    const counter = (good: string): [number, number] => {
+      const at = place.current!.querySelector(`[data-reserve="${good}"]`)?.getBoundingClientRect()
+      return at ? [at.left - box.left + 9, at.top - box.top + at.height / 2] : [box.width / 2, 0]
+    }
+    return effects.current?.burst(r.plot, r, { coins: counter('coins'), metal: counter('metal') }) ?? null
+  })
+  const { taken } = harvest
   const scene = useMemo(() => {
     if (!city) return showcase()
-    return phase === 'fermee' ? { ...sceneOf(city), bubbles: [] } : sceneOf(city)
-  }, [city, phase])
+    return phase === 'fermee' ? { ...sceneOf(city), bubbles: [] } : sceneOf(city, taken)
+  }, [city, phase, taken])
+
+  // Un nouveau niveau se fête une fois, dès que l'écran est libre.
+  const rank = city?.game.state.rank ?? 1
+  useEffect(() => {
+    if (phase !== 'ouverte' || panel !== null) return
+    // Une ville refondée repart du premier niveau.
+    if (rank < rankSeen()) markRank(rank)
+    if (rank <= rankSeen()) return
+    setPanel('niveau')
+    effects.current?.celebrate()
+  }, [phase, panel, rank])
+  const show = (next: Panel | null) => {
+    harvest.flush()
+    setPanel(next)
+  }
+
   const onHit = (hit: Hit) => {
     if (phase !== 'ouverte') return
+    const broken = hit?.kind === 'bubble' && hit.icon === 'panne'
+    // Plein, un bâtiment se vide d'abord ; vide, il s'ouvre.
+    if (hit && 'plot' in hit && hit.plot !== null && !broken && harvest.take(hit.plot)) return
+    harvest.flush()
     if (hit?.kind === 'plot') setPanel({ plot: hit.plot })
     else if (hit?.kind === 'place') setPanel('ville')
     else if (hit?.kind === 'bubble') setPanel(hit.plot !== null ? { plot: hit.plot } : hit.icon === 'coffre' ? 'coffre' : 'devoirs')
@@ -59,13 +95,14 @@ export default function CityScreen() {
   const covered = plot !== null && window.innerWidth < WIDE ? Math.round(window.innerHeight * 0.58) : 0
 
   return (
-    <main className="ville relative min-h-0 flex-1 overflow-hidden">
-      {!blind && <CityCanvas scene={scene} now={now} still={still || phase === 'fermee'} selected={plot} covered={covered} insets={phases[phase]} onHit={onHit} onBlind={() => setBlind(true)} />}
+    <main ref={place} className="ville relative min-h-0 flex-1 overflow-hidden">
+      {!blind && <CityCanvas effects={effects} scene={scene} now={now} still={still || phase === 'fermee'} selected={plot} covered={covered} insets={phases[phase]} onHit={onHit} onBlind={() => setBlind(true)} />}
       <div className={`pointer-events-none absolute inset-0 flex flex-col justify-between ${blind ? 'overflow-y-auto' : ''}`}>
         {phase === 'fondation' ? <Founding />
           : phase === 'fermee' ? <Closed />
-          : <Open city={city!} chief={{ ws, demand: prefs.demand }} panel={panel} setPanel={setPanel} onRetry={blind ? () => setBlind(false) : undefined} />}
+          : <Open city={city!} chief={chief} panel={panel} setPanel={show} still={still} full={harvest.ready.length} onTakeAll={harvest.takeAll} onRetry={blind ? () => setBlind(false) : undefined} />}
       </div>
+      <Pops pops={harvest.pops} told={harvest.told} onEnd={harvest.drop} />
     </main>
   )
 }
@@ -109,18 +146,24 @@ function Closed() {
   )
 }
 
-function Open({ city, chief, panel, setPanel, onRetry }: {
+function Open({ city, chief, panel, setPanel, still, full, onTakeAll, onRetry }: {
   city: City
   chief: Chief
   panel: Panel | null
   setPanel: (panel: Panel | null) => void
+  still: boolean
+  /** Bâtiments pleins. */
+  full: number
+  onTakeAll: () => void
   /** Le dessin a échoué : on joue sur la liste des terrains, et on peut le relancer. */
   onRetry?: () => void
 }) {
   const blind = onRetry !== undefined
   const { today } = useWorkspace()
   const navigate = useNavigate()
-  const alerts = useMemo(() => alertsOf(city), [city])
+  // Quelques bâtiments pleins se touchent un par un ; une grande ville se vide d'un appui.
+  const wave = full >= MANY_READY || (blind && full > 0)
+  const alerts = useMemo(() => alertsOf(city).filter((a) => a.id !== 'recolte' || wave), [city, wave])
   const report = city.game.state.report
   const close = () => setPanel(null)
   const { state, day } = city.game
@@ -131,11 +174,14 @@ function Open({ city, chief, panel, setPanel, onRetry }: {
       if (document.visibilityState === 'visible' && spendTime(today, TICK_SECONDS)) setPanel('pause')
     }, TICK_SECONDS * 1000)
     return () => clearInterval(clock)
-  }, [today, setPanel])
+    // `setPanel` change à chaque image du jeu : la montre ne doit pas repartir pour autant.
+  }, [today])
 
   const plot = panel !== null && typeof panel === 'object' ? panel.plot : null
   const first = alerts[0]
   const closed = Math.ceil(city.plots / 4) * 4
+  const level = rankProgress(state)
+  const bonus = Math.round(streakBonus(state.streak) * 100)
 
   return (
     <>
@@ -145,15 +191,19 @@ function Open({ city, chief, panel, setPanel, onRetry }: {
           <Back />
           <button type="button" aria-label="Voir l’état de la ville" onClick={() => setPanel('ville')} className="pointer-events-auto min-w-0 max-w-md flex-1 rounded-2xl bg-bg/80 px-3 py-2 text-left">
             <span className="grid grid-cols-4 gap-x-2">
-              <Stock icon={Coins} label={plural(state.coins, 'pièce')} value={state.coins} />
-              <Stock icon={Anvil} label="de métal" value={state.metal} full={state.metal >= storeOf(state)} />
+              <Stock reserve="coins" still={still} icon={Coins} label={plural(state.coins, 'pièce')} value={state.coins} />
+              <Stock reserve="metal" still={still} icon={Anvil} label="de métal" value={state.metal} full={state.metal >= storeOf(state)} />
               <Stock icon={Wheat} label="vivres" value={state.vivres} full={state.vivres >= storeOf(state)} low={state.vivres < state.people && day.goal > 0} />
               <Stock icon={Cog} label={plural(state.gears, 'engrenage')} value={state.gears} />
             </span>
             <span className="mt-1.5 flex items-center gap-3">
               <Stock icon={Users} label={plural(state.people, 'habitant')} value={state.people} />
               <Stock icon={Smile} label="de confiance" value={Math.round(state.trust)} low={state.trust < 35} />
-              <span aria-hidden className="h-1.5 flex-1 overflow-hidden rounded-full bg-sunken"><span className={`block h-full rounded-full ${state.trust < 35 ? 'bg-danger' : 'bg-gain'}`} style={{ width: `${state.trust}%` }} /></span>
+              {bonus > 0 && <Stock icon={Flame} label="d’élan" value={bonus} unit=" %" />}
+              <span className="flex min-w-0 flex-1 items-center gap-2 text-[15px] font-semibold">
+                <span className="shrink-0">Niv. {level.rank}</span>
+                <span aria-hidden className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-sunken"><span className="block h-full rounded-full bg-gold transition-[width] duration-500" style={{ width: `${(100 * level.done) / level.goal}%` }} /></span>
+              </span>
             </span>
           </button>
         </div>
@@ -176,7 +226,7 @@ function Open({ city, chief, panel, setPanel, onRetry }: {
 
       <div className={`mx-auto w-full max-w-lg ${bottomPad}`}>
         {first && (
-          <button type="button" onClick={() => setPanel(first.go)} className={`pointer-events-auto mb-2.5 flex min-h-12 w-full items-center justify-between gap-3 rounded-2xl px-4 text-left text-[16px] font-semibold ${first.urgent ? 'bg-danger text-[#2b0713]' : 'fill'}`}>
+          <button type="button" onClick={() => (first.go === 'recolte' ? onTakeAll() : setPanel(first.go))} className={`pointer-events-auto mb-2.5 flex min-h-12 w-full items-center justify-between gap-3 rounded-2xl px-4 text-left text-[16px] font-semibold ${first.urgent ? 'bg-danger text-[#2b0713]' : 'fill'}`}>
             <span className="min-w-0">{first.text}</span>
             {alerts.length > 1 && <span className="shrink-0 text-[15px] font-medium">et {alerts.length - 1} autre{alerts.length > 2 ? 's' : ''}</span>}
           </button>
@@ -185,7 +235,7 @@ function Open({ city, chief, panel, setPanel, onRetry }: {
           <Tool icon={House} label="Ma ville" onClick={() => setPanel('ville')} />
           <Tool icon={ScrollText} label="Devoirs" dot={alerts.some((a) => a.go === 'devoirs')} onClick={() => setPanel('devoirs')} />
           <Tool icon={TrainFront} label="Échanges" onClick={() => setPanel('commerce')} />
-          <Tool icon={Gift} label="Coffre" dot={city.chests.length > 0} onClick={() => setPanel('coffre')} />
+          <Tool icon={Gift} label="Coffre" dot={city.chests.length + city.gifts.length > 0} onClick={() => setPanel('coffre')} />
         </nav>
       </div>
 
@@ -193,10 +243,11 @@ function Open({ city, chief, panel, setPanel, onRetry }: {
         {plot !== null && <PlotPanel key={plot} city={city} chief={chief} plot={plot} onClose={close} />}
         {panel === 'devoirs' && <DutiesPanel city={city} chief={chief} onClose={close} />}
         {panel === 'commerce' && <TradePanel city={city} chief={chief} onClose={close} />}
-        {panel === 'coffre' && <ChestPanel city={city} chief={chief} onClose={close} />}
+        {panel === 'coffre' && <ChestPanel city={city} chief={chief} onClose={close} onPlace={(n) => setPanel({ plot: n })} />}
         {panel === 'ville' && <CityPanel city={city} chief={chief} onClose={close} onForgotten={() => setPanel('oubli')} />}
         {panel === 'oubli' && <ForgottenPanel today={today} onClose={close} />}
-        {panel === 'nuit' && report && <NightPanel city={city} onClose={() => { markReport(report.date); close() }} />}
+        {panel === 'nuit' && report && <NightPanel city={city} onClose={() => { markReport(report.date); close() }} onForgotten={() => setPanel('oubli')} />}
+        {panel === 'niveau' && <RankPanel from={rankSeen()} rank={level.rank} onClose={() => { markRank(level.rank); close() }} />}
         {panel === 'pause' && (
           <Sheet clear title="Dix minutes" onClose={close}>
             <p className="mb-5 text-center text-[19px] font-semibold">La ville tourne sans toi. {day.goal > day.minutes ? 'Elle attend surtout ta vapeur.' : 'À demain.'}</p>
@@ -212,11 +263,13 @@ function Open({ city, chief, panel, setPanel, onRetry }: {
 }
 
 const plural = (n: number, word: string) => (Math.floor(n) > 1 ? `${word}s` : word)
-function Stock({ icon: Icon, label, value, full = false, low = false }: { icon: LucideIcon; label: string; value: number; full?: boolean; low?: boolean }) {
+/** `reserve` : là où volent les pièces ramassées. */
+function Stock({ icon: Icon, label, value, full = false, low = false, unit = '', reserve, still = true }: { icon: LucideIcon; label: string; value: number; full?: boolean; low?: boolean; unit?: string; reserve?: string; still?: boolean }) {
+  const shown = useRolling(value, still)
   return (
-    <span className={`flex min-w-0 items-center gap-1.5 text-[15px] font-semibold tabular-nums ${low ? 'text-danger' : full ? 'text-gold' : ''}`}>
+    <span data-reserve={reserve} className={`flex min-w-0 items-center gap-1.5 text-[15px] font-semibold tabular-nums ${low ? 'text-danger' : full ? 'text-gold' : ''}`}>
       <Icon size={17} aria-hidden className={low ? '' : 'text-accent'} />
-      {Math.floor(value).toLocaleString('fr-FR')}
+      {Math.floor(shown).toLocaleString('fr-FR')}{unit}
       <span className="sr-only">{label}{full && ', réserve pleine'}</span>
     </span>
   )

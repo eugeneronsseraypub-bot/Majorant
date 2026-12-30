@@ -83,7 +83,7 @@ export function SettingsScreen() {
         </Card>
       </FoldedSection>
 
-      <FoldedSection title="Bloquer l’iPhone au départ">
+      <FoldedSection title="Bloquer l’iPhone pendant un exercice">
         <Card><GuardPanel /></Card>
       </FoldedSection>
 

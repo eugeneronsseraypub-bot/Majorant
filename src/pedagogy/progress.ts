@@ -7,7 +7,7 @@ import type { Knowledge, Skill, Workspace } from '../domain/schema'
 import { triedOn, type Recommendation } from './choice'
 import { courseRole, isToLearn, isUsedWell, type CourseRole } from './course-role'
 import { correctionStep, openCycles } from './error-cycle'
-import { isProof, knowledgeState, MAX_LEVEL, skillMastery, SOLID_LEVEL, STAGE_RANK, type KnowledgeState, type SkillMastery } from './mastery'
+import { isProof, knowledgeState, MAX_LEVEL, sameExercise, skillMastery, SOLID_LEVEL, STAGE_RANK, type KnowledgeState, type SkillMastery } from './mastery'
 import { pickedExercises, pickedReason } from './picked'
 import { chapterFocus, isHidden, rankOf } from './priority'
 import { isCourseReady, pauseReason, skillSession } from './session'
@@ -80,7 +80,7 @@ function recommend(ws: Workspace, chapterId: string, today: ISODate, progress: O
   if (correction) return correction
 
   // Chapitre trié : l'essentiel est solide, il reste à le vérifier.
-  if (focus?.final?.state === 'ouverte') return { type: 'exercice', exercise: focus.final.exercise, skill: null, reason: 'L’essentiel est solide : vérifie-le, seul et au chrono.' }
+  if (focus?.final?.state === 'ouverte') return { type: 'exercice', exercise: focus.final.exercise, skill: null, reason: 'L’essentiel est tenu : vérifie-le, seul et au chrono.' }
 
   // 2. Le cours : chaque compétence vérifie le sien au début de sa séance. Sans ce lien, la moitié du
   //    chapitre doit être restituée une fois avant d'enchaîner les exercices.
@@ -107,8 +107,8 @@ function recommend(ws: Workspace, chapterId: string, today: ISODate, progress: O
   if (toAdd) return toAdd
 
   // 4. Sans compétence à faire progresser : les exercices jamais réussis, du plus simple au plus dur.
-  const solved = new Set(ws.attempts.filter(isProof).map((a) => a.targetId))
-  const remaining = exercises.filter((e) => !e.final && !solved.has(e.id) && !e.skillIds.some((id) => waiting.has(id)) && e.skillIds.every((id) => pauseReason(id, ws.attempts, today) === null)).sort((a, b) => STAGE_RANK[a.stage] - STAGE_RANK[b.stage])[0]
+  const solved = new Set(ws.attempts.filter(isProof).map(sameExercise))
+  const remaining = exercises.filter((e) => !e.final && !solved.has(e.variantOf ?? e.id) && !e.skillIds.some((id) => waiting.has(id)) && e.skillIds.every((id) => pauseReason(id, ws.attempts, today) === null)).sort((a, b) => STAGE_RANK[a.stage] - STAGE_RANK[b.stage])[0]
   if (remaining) return { type: 'exercice', exercise: remaining, skill: null, reason: 'Pas encore réussi seul.' }
 
   // 5. Puis les connaissances à consolider.

@@ -9,6 +9,7 @@ import { buildDayPlan } from '../planning/engine'
 import { classesOn } from './acquaintance'
 import { errorState } from './error-cycle'
 import { isProof, MAX_LEVEL, raisedSkills, skillMastery } from './mastery'
+import { doneMinutesBetween, doneMinutesOn } from './work-time'
 
 export const moods = ['neutre', 'content', 'fier', 'concentre', 'intrigue', 'surpris', 'decu', 'determine', 'fatigue', 'fete'] as const
 export type Mood = (typeof moods)[number]
@@ -291,7 +292,7 @@ function events(input: MascotInput, today: ISODate): Situation | null {
 
   const proofs = fresh.filter(isProof)
   if (proofs.length > 0) {
-    const minutes = todayAttempts.reduce((sum, a) => sum + (a.minutes ?? 0), 0)
+    const minutes = doneMinutesOn(ws, today)
     if (minutes > 0 && minutes <= 25) {
       return {
         id: 'court', mood: 'content', lines: [
@@ -494,7 +495,7 @@ export function weekRecap(ws: Workspace, today: ISODate): WeekRecap {
     activeDays: new Set(week.map((a) => a.date)).size,
     attempts: week.length,
     alone: week.filter(isProof).length,
-    minutes: week.reduce((sum, a) => sum + (a.minutes ?? 0), 0),
+    minutes: doneMinutesBetween(ws, from, today),
     skillsUp: raisedSkills(ws, before).length,
     errorsFixed: ws.errors.filter((e) => errorState(e, ws).phase === 'corrigee' && ws.attempts.some((a) => inWeek(a.date) && e.skillIds.some((k) => a.skillIds.includes(k)))).length,
   }

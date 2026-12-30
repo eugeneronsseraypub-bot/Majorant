@@ -69,7 +69,8 @@ But : que chaque compétence des chapitres commencés devienne solide, sans en o
 - **Chapitre trié** (`pedagogy/priority.ts`) : dès qu'une compétence a un rang, l'utile et le bonus attendent que l'essentiel soit solide et que l'épreuve finale soit faite ; le chapitre suivant ne les attend pas. Pas de récitation ni de question de compréhension avant l'exercice : on cherche d'abord. Un exercice raté ou aidé est suivi le même jour d'un exercice proche, un seul. Une méthode essentielle solide revient après une semaine, puis deux, puis un mois, avant les nouvelles, et jamais par une application directe s'il existe autre chose. La raison affichée dit où la méthode tombe (`serves`). Un chapitre sans rang garde les règles ci-dessus. Un chapitre connu ne retient rien.
 - **Chapitre tenu** (`secured`) : l'essentiel solide et l'épreuve finale faite, il ne ramène d'office que ce qui se perd. L'utile, le bonus et le reste du TD viennent avec le temps libre (`ahead`), une place par matière et par tour pour tous les chapitres tenus, pour ne pas retarder les nouveaux.
 - **Méthode au bout de ses exercices** (`settledTest`) : solide, ou réussie seul quand il n'existe pas deux exercices intermédiaires ou plus. Elle ne retient alors ni l'épreuve finale ni la suite.
-- **Chemin le plus court** : à niveau égal, `pick` prend l'exercice qui travaille le plus de méthodes pas encore solides du rang en cours. Une méthode travaillée par un exercice de la liste ne revient pas le même jour. `roadToFinal` (`pedagogy/road.ts`) joue le programme en supposant chaque exercice réussi seul : la page du chapitre affiche ce nombre d'exercices et le temps, au rythme réel des vingt derniers exercices chronométrés.
+- **Chemin le plus court** : à niveau égal, `pick` prend l'exercice qui travaille le plus de méthodes pas encore solides du rang en cours. Une méthode travaillée par un exercice de la liste ne revient pas le même jour. `roadToFinal` (`pedagogy/road.ts`) joue le programme en supposant chaque exercice réussi seul : la page du chapitre affiche ce nombre d'exercices et le temps. Ce temps suit le rythme réel (`realPace`) : temps de travail mesuré des derniers jours, essais ratés et corrections compris, rapporté à la durée visée des exercices réussis. Faute de recul, une marge fixe s'applique.
+- **Cadence qui s'adapte** (`isFluent`, `mastery.ts`) : une méthode dont tous les essais sont réussis seul, dont un vite et au moins au niveau intermédiaire, au milieu d'une suite sans échec dans le chapitre, n'attend plus sa deuxième preuve pour laisser passer la suite. Elle saute les exercices intermédiaires restants et reprend au niveau difficile. Un seul échec ou un seul indice annule l'accélération. Le barème de maîtrise ne change pas : la méthode n'est pas dite solide pour autant.
 - **Échec dans un chapitre trié** : la méthode revient dès le lendemain, puis tous les deux jours une fois un exercice plus facile réussi. Rater une annale, un hors programme ou l'épreuve finale ne la fait pas revenir d'office (`steadyAttempts`) : l'erreur se corrige dans le carnet. Une méthode dont tous les énoncés sont usés garde sa ligne « Comprendre autrement », en fin de liste.
 - **Réflexes** (`cue`) : une phrase par méthode, ce qu'il faut reconnaître et le premier geste. Montrés après un premier essai sur la méthode (tout de suite dans un chapitre connu), et avec l'exemple corrigé. Claude y amène l'étudiant sans les donner d'emblée.
 - **Exercices du professeur d'abord** (`pedagogy/source.ts`, tous les chapitres) : `sourceRank` classe un exercice venu d'un TD, d'un DM ou d'un DS (0), puis du cours ou de l'étudiant (1), puis écrit par Claude (2). Tant qu'une compétence a un exercice de feuille non réussi seul (`sheetsLeft`), il passe avant la récitation, avant la question de compréhension et avant tout exercice de Claude. S'il bloque, un exercice neuf un cran plus bas suit. Dans une feuille, la fin passe avant le début dès le niveau intermédiaire (`placeInSheet`), et les applications directes ne reviennent plus une fois un exercice intermédiaire réussi. Une compétence solide dont la feuille n'est pas finie revient tous les deux jours. Le barème de maîtrise ne change pas.
@@ -82,7 +83,7 @@ Rien de tout cela n'est obligatoire : le travail dû passe devant.
 
 - **Prévision** : `forecast(ws, now)` relance le programme du jour sur sept jours. Une activité n'est placée qu'une fois, le premier jour où elle tient ; `placeInSlots` la range dans un créneau de travail. Rien n'est enregistré : c'est un calcul, l'écran le dit.
 - **Bilan** : `dayReview` ne compte que des faits notés et en tire trois conseils au plus. Une journée sans trace n'est pas dite « sans travail ». « À demain » change `plannedFor`, jamais la date limite ; une tâche due le jour même ne se repousse pas.
-- **Temps noté** : durée du minuteur (`spentMinutes`) si elle existe, sinon durée prévue de la tâche.
+- **Temps de travail** (`pedagogy/work-time.ts`) : additionner les durées des exercices oubliait la correction relue, la question posée, le cours rouvert. `doneMinutesOn` place sur la journée tout ce qui est connu (minuteur, écrans de travail ouverts, copies envoyées, durées notées) et mesure les moments couverts, sans rien compter deux fois. Trois règles comblent les trous, et aucune autre : une coupure de dix minutes au plus fait partie du travail ; un envoi dit ce qui l'a précédé, vingt-cinq minutes au plus ; une lecture sans rien noter compte à partir de dix minutes. Un trou plus long reste inconnu : ni compté, ni pris pour une absence de travail. L'écran « Mes heures » (`ui/work-time.tsx`) montre ces moments et permet d'ajouter un travail oublié. L'accueil, le bilan, Jarvis, les widgets et la ville lisent tous ce même total.
 
 ### Message du soir (`evening.ts`)
 
@@ -98,10 +99,14 @@ Un jeu de gestion nourri par le travail noté. L'étudiant dirige la Cité des m
 - **Tout se recalcule** : `cityOf(ws, now, demand)` relit le travail noté et le journal `city`, puis rejoue les décisions (`city-sim.ts`). Ouvrir l'application ne rapporte rien.
 - **Barème** : tous les nombres sont dans `city-rules.ts`, et nulle part ailleurs. `tests/city-balance.test.ts` rejoue 114 jours avec un joueur automatique et vérifie qu'il reste toujours quelque chose à améliorer, et qu'une semaine sans travail se rattrape.
 - **Vapeur** : une par minute notée, réussie ou ratée. Elle chauffe les logements et fait tourner les machines, dans l'ordre choisi. Sans travail, il ne reste qu'une veilleuse.
-- **Place limitée** : huit terrains au départ, puis un par chapitre lancé et un par chapitre fini. Démolir rend une partie du prix. Une fonderie enfume les immeubles de son quartier, un entrepôt aide ses voisins.
+- **Place limitée** : huit terrains au départ, puis un par chapitre lancé, un par chapitre fini et un tous les trois niveaux. Démolir rend une partie du prix. Une fonderie enfume les immeubles de son quartier, un entrepôt aide ses voisins.
 - **Devoirs** : un quota chaque jour, calculé sur ce que la ville peut produire si l'objectif est tenu, et un contrat par semaine à choisir parmi trois.
 - **Confiance** : logement, vivres, emplois, cadre de vie, quota. Trop basse, des habitants partent et les rues se vident ; les machines mal chauffées s'usent et tombent en panne. Jamais de perte pour un exercice raté, ni quand `goalOn` vaut zéro ; trois jours de perte au plus d'affilée.
-- **Coffre du soir** : un par jour travaillé, plus grand à l'objectif tenu, avec un objet à choisir parmi deux. La date fixe le tirage. Il n'expire pas.
+- **Coffre du soir** (`city-chest.ts`) : tout dépend du temps de travail de la journée. Moins d'une heure coûte cher en pièces, en métal et en usure, moins de deux heures un peu ; à partir de deux heures, un coffre de pièces et de métal qui grossit à chaque minute. Gains et pertes suivent la taille de la ville. Une grande soirée efficace (durée totale, long moment sans coupure, temps passé sur des exercices : `GIFT`) offre un bâtiment à poser gratuitement. Un objet s'ajoute un soir sur deux ; la date fixe le tirage. Rien n'expire. Cette règle vaut à partir de `EVENING_SINCE` : les soirs d'avant gardent la leur.
+- **Récolte** : les pièces et le métal restent dans les bâtiments qui les ont produits (`ready`) jusqu'à ce que l'étudiant les touche (`recolter`). Rien ne se perd s'il oublie : une dépense puise d'abord dans la réserve, puis dans ce qui attend. Un bâtiment sur dix rapporte le triple, la date et le terrain fixent lequel. À partir de dix bâtiments pleins, un bouton ramasse tout.
+- **Équipe de nuit** : une partie de la production du jour s'ajoute la nuit, à ramasser le lendemain. Une journée sans travail ne produit rien la nuit.
+- **Élan** : chaque bonne journée d'affilée augmente la production, jusqu'à un plafond ; une journée faible le divise par deux, une journée vide l'annule, une journée calme ne le change pas.
+- **Niveaux** (`city-rank.ts`) : chaque chantier fait avancer vers le niveau suivant, qui donne des pièces, du métal, des engrenages et, tous les trois niveaux, un terrain. Une ville commencée avant les niveaux reçoit d'un coup tout ce qu'elle a mérité.
 - **Journées arrêtées** : hier reste ouvert. Avant, la journée est écrite (`jour`) avec la ville entière : changer l'objectif ou effacer un chapitre ne réécrit plus le passé. « Noter un travail oublié » crée une tâche terminée, qui ne prouve aucune compétence.
 - **Écriture** : `city-journal.ts` relit le journal dans sa transaction et vérifie que la décision est permise. Deux appuis ne paient pas deux fois.
 - **Temps de jeu** : la ville est fermée pendant un chrono et propose de partir après dix minutes par jour (`data/city-visit-store.ts`). Entrées : Progression, et le bilan quand un coffre attend. Rien sur l'accueil.
@@ -117,6 +122,7 @@ Sur le PC, `npm run ville` (Chrome nécessaire) ouvre `scripts/ville/atelier.htm
 - `brush.ts` pose ce qui bouge, avec quelques formes toutes prêtes.
 - `shadow.ts` repasse les mêmes modèles pour en tirer l'ombre au sol, refaite seulement si la ville ou l'heure change.
 - `traffic.ts` : voitures qui gardent leur droite, leurs distances et s'arrêtent au passage à niveau.
+- `harvest.tsx` compte un appui tout de suite et n'écrit qu'une fois pour une série d'appuis ; `engine.ts` fait voler les pièces jusqu'au compteur. Quand seules les bulles changent, ni la ville ni les ombres ne sont recalculées.
 - `engine.ts` décide où va chaque chose : 60 images par seconde, 30 après 25 secondes sans geste, arrêt quand l'écran est caché. Il reste fixe si l'appareil demande moins de mouvement, et baisse la finesse de l'écran si le téléphone ne suit pas.
 - Pannes : si iOS reprend la mémoire graphique, `CityCanvas.tsx` repart d'une toile neuve ; sans dessin possible, la liste des terrains prend sa place et tout reste jouable. Une erreur dans n'importe quel écran affiche `Shield.tsx` au lieu d'une page vide.
 
@@ -159,6 +165,7 @@ Tant que rien n'est noté ni lancé dans la journée, le premier bouton de l'acc
 - Au bout de cinq minutes, le même minuteur continue. S'arrêter reste permis, après une phrase de Jarvis.
 - Un départ est noté au bout de cinq minutes, ou dès que l'étudiant continue ou termine, sur l'appareil seulement (`majorant-departs`) : il montre qu'on s'y est mis, il ne prouve rien et n'entre ni dans la maîtrise ni dans les sauvegardes.
 - Une notification touchée ouvre `/notification`, qui choisit : le départ dans les deux heures après le début de séance si rien n'est commencé, l'accueil sinon.
+- Le rappel de l'Accès guidé revient à chaque lancement d'exercice ou de tâche. Après « C'est bloqué », il se tait tant que Majorant reste à l'écran : l'application ne peut ni activer l'Accès guidé, ni savoir s'il est actif.
 - Une application web ne peut pas bloquer l'iPhone. `guard-panel.tsx` explique l'Accès guidé d'Apple et ce qu'il coupe (appel d'urgence par les boutons, détection des accidents).
 
 ### Prochain exercice (`progress.ts`)
@@ -187,6 +194,14 @@ Une erreur reliée à une compétence suit ces phases, déduites des essais post
 4. `corrigee`. Une même cause, ou un nouvel échec sans difficulté supplémentaire, ramène au début.
 
 Relire la correction ne suffit donc pas. Sans compétence reliée (phase `revision`), aucun exercice ne peut servir de preuve : l'erreur suit les révisions espacées, et l'écran la dit « revue, non prouvée ».
+
+### Corrigé puis variante (`variants.ts`, `relay/variant-service.ts`, `ui/correction.tsx`)
+
+Qui bloque après cinq minutes de recherche ouvre le corrigé de l'exercice en cours, pas celui d'un autre. Claude l'explique étape par étape et écrit le même exercice avec d'autres valeurs (`variantOf`), à refaire seul. Lire le corrigé ne prouve rien : seule la variante réussie seul compte.
+
+- Un exercice et ses variantes forment une famille : réussir l'un dispense des autres, et deux réussites dans la même famille ne valent qu'un seul exercice dans le barème.
+- Une variante est un contenu `genere`, signalé à l'écran. Elle n'est pas dans la liste du jour tant que l'étudiant ne l'a pas demandée.
+- Sans Claude ou hors ligne, le corrigé enregistré s'affiche seul, et l'écran le dit.
 
 ### Enregistrement (`practice-service.ts`)
 
@@ -306,6 +321,9 @@ Le service worker met en cache toute l'application, ressources PDF.js comprises.
 - `acquaintance.test.ts` questions, mot du jour, nouvelles en journée, confidences absentes des notifications, fusion
 - `habits.test.ts` habitudes et leurs seuils, phrases qui marchent, journal, service worker, mise à niveau de la base
 - `portrait.test.ts` moment de la demande, confirmation et refus, questions de Claude, aller-retour par le relais
+- `work-time.test.ts` temps de travail : moments qui se recouvrent, coupures, envois, lecture, travail ajouté
+- `variants.test.ts` corrigé puis variante, famille d'exercices, demande à Claude
+- `city.test.ts`, `city-balance.test.ts`, `city-screens.test.tsx` règles de la ville, 114 jours joués par un automate, coffre du soir, récolte au doigt, niveaux ; `city-engine.test.ts`, `city-plan.test.ts`, `city-traffic.test.ts` dessin, plan et circulation
 - `sheets.test.ts` exercices de TD, DM et DS avant les autres, compétences et exercices reconnus à la fusion
 - `app-update.test.ts` nouvelle version cherchée au retour dans l’application, rechargée une fois en place
 - `priority.test.ts`, `sorted-chapter-screens.test.tsx` chapitre trié, épreuve finale cachée, fin des boucles simulée sur 25 jours, exemple corrigé après cinq minutes, fusion qui complète

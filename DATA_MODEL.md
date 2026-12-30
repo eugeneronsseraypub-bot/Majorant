@@ -16,8 +16,8 @@ Les dates civiles sont au format `AAAA-MM-JJ` et les heures au format `HH:MM`, e
 | `chapters` | `subjectId`, `title`, `order`, `status`, `notes`, `reviewStage`, `nextReviewOn` |
 | `skills` | `chapterId`, `label`, `level` (auto-évaluation de 0 à 4, sans valeur de preuve), `assessedAt`, `knowledgeIds` (cours nécessaire ; vide = celui du chapitre), et, facultatifs : `rank` (`essentiel`, `utile` ou `bonus`, d'après les DS et les TD), `serves` (où la méthode tombe), `cue` (réflexe : ce qu'il faut reconnaître et le premier geste), `example` (exemple corrigé : `statement`, `solution`) |
 | `knowledge` | `chapterId`, `kind`, `title`, `content`, `origin`, `documentId`, `page`, `transcribed`, `figures` |
-| `exercises` | `chapterId`, `title`, `stage`, `skillIds`, `statement`, `solution`, `targetMinutes`, `origin`, `documentId`, `page`, `transcribed`, `figures`, `picked` (mis dans la liste à faire, facultatif : `at`, `by` `etudiant` ou `claude`, `question` du chat, `removed`), et, facultatifs : `serves` (à quoi il sert, sinon celui de sa compétence), `example` (sinon celui de sa compétence), `final` (épreuve finale du chapitre) |
-| `attempts` | `chapterId`, `targetType` (`connaissance`, `exercice`), `targetId`, `label`, `skillIds`, `stage`, `result`, `autonomy`, `writing`, `minutes`, `targetMinutes`, `cause`, `errorId`, `date`, `origin` (`genere` si Claude a rempli la fiche, sinon absent) |
+| `exercises` | `chapterId`, `title`, `stage`, `skillIds`, `statement`, `solution`, `targetMinutes`, `origin`, `documentId`, `page`, `transcribed`, `figures`, `picked` (mis dans la liste à faire, facultatif : `at`, `by` `etudiant` ou `claude`, `question` du chat, `removed`), et, facultatifs : `serves` (à quoi il sert, sinon celui de sa compétence), `example` (sinon celui de sa compétence), `final` (épreuve finale du chapitre), `variantOf` (exercice d'origine, pour le même exercice avec d'autres valeurs) |
+| `attempts` | `chapterId`, `targetType` (`connaissance`, `exercice`), `targetId`, `label`, `skillIds`, `stage`, `result`, `autonomy`, `writing`, `minutes`, `targetMinutes`, `cause`, `errorId`, `date`, `origin` (`genere` si Claude a rempli la fiche, sinon absent), `variantOf` (recopié de l'exercice, facultatif) |
 | `tasks` | `title`, `kind`, `status`, `priority`, `estimatedMinutes`, `spentMinutes` (minuteur, facultatif), `dueDate`, `plannedFor`, `completedAt`, `subjectId`, `chapterId`, `deadlineId`, `notes` |
 | `deadlines` | `title`, `kind`, `date`, `time`, `subjectId`, `chapterIds`, `knowledgeIds` (questions de cours d'une khôlle, facultatif), `notes` |
 | `slots` | `title`, `kind`, `weekday` (1 lundi à 7 dimanche), `start`, `end`, `week`, `subjectId`, `location` |
@@ -28,7 +28,8 @@ Les dates civiles sont au format `AAAA-MM-JJ` et les heures au format `HH:MM`, e
 | `reviews` | `targetType`, `targetId`, `subjectId`, `outcome`, `minutes`, `date` |
 | `settings` | ligne unique `app` : `weekdayMinutes`, `weekendMinutes`, `weekAReference`, `lastBackupAt`, `aiProviderId`, `focus` (matière du jour, facultatif : `date`, `subjectId`), `about` (facultatif : `name`, `facts`, `skipped`, `days`, `holidayUntil`, `portrait`, `refused`, `path`) |
 | `signals` | `date`, `kind`, `slot`, `text`, `stayed`, `minutes`, `reason` |
-| `city` | `date`, `kind`, puis selon `kind` : `item`, `level`, `coins`, `materials`, `fragments`, `minutes`, `goal`, `work`, `idle`, `loss`, `malus` |
+| `spans` | `date`, `kind`, `start`, `end`, `key` (`exercise:<id>` ou `task:<id>`, vide si inconnue), `minutes` (pour `jour` seulement) |
+| `city` | `date`, `kind`, puis des champs propres à chaque `kind` (`cityMoveSchema`) |
 
 `dueDate` est la date limite ; `plannedFor` est le jour choisi pour travailler.
 
@@ -44,7 +45,9 @@ Dans `knowledge` et `exercises`, `documentId` et `page` sont saisis par l'étudi
 
 `signals` : gestes faits dans Majorant, dont Jarvis apprend. `depart` (minuteur lancé), `arret` et `report` (`text` : la phrase de Jarvis, `stayed` : vrai si l'étudiant est resté, `minutes` au minuteur), `evite` (`text` : la matière laissée par « Autre chose »), `message` (notification arrivée, son moment `slot` et sa phrase), `raison` (`reason`, vide s'il n'a pas voulu le dire). Un arrêt n'est noté que si l'objectif n'était pas tenu. Cent vingt jours au plus ; rien n'est écrit si « Apprendre de mes habitudes » est coupé.
 
-`city` : journal du jeu, une ligne par décision. `fondation` (la ville commence), `construire`, `ameliorer`, `demolir`, `reparer`, `regler` (vapeur d'un terrain), `travaux` (toute la ville), `commerce` (positif : acheté, négatif : vendu), `decision` (carte et choix), `contrat` (gardé en entier), `coffre` (`date` de la journée qui l'a gagné, `item` choisi). `jour` arrête une journée : `minutes`, `goal` et la ville entière à la fin de cette journée. Le reste se rejoue à partir du travail noté. Les identifiants de `fondation`, `coffre-AAAA-MM-JJ` et `jour-AAAA-MM-JJ` sont déduits de leur contenu : rien ne s'enregistre deux fois.
+`spans` : temps passé à travailler dans Majorant, mesuré sur l'appareil et jamais déclaré. `chrono` (le minuteur tournait), `ecran` (un écran de travail était ouvert et utilisé), `envoi` (une copie ou une question est partie), `jour` (une journée ancienne, réduite à son total). Le temps de travail affiché n'est pas stocké : `pedagogy/work-time.ts` le calcule à partir de ces lignes et des durées notées.
+
+`city` : journal du jeu, une ligne par décision. `fondation` (la ville commence), `construire`, `ameliorer`, `demolir`, `reparer`, `regler` (vapeur d'un terrain), `travaux` (toute la ville), `commerce` (positif : acheté, négatif : vendu), `decision` (carte et choix), `contrat` (gardé en entier), `coffre` (`date` de la journée qui l'a gagné ; `item` choisi, pour les coffres d'avant la version 16), `poser` (bâtiment offert, posé sur un terrain), `recolter` (`plots` : terrains ramassés). `jour` arrête une journée : `minutes`, `goal` et la ville entière à la fin de cette journée, avec, facultatifs : ce qui attend dans chaque bâtiment (`plots[].ready`), l'élan (`streak`), le niveau (`rank`), la production de la nuit et l'évolution de l'élan (`report.night`, `report.streak`). Le reste se rejoue à partir du travail noté. Les identifiants de `fondation`, `coffre-AAAA-MM-JJ` et `jour-AAAA-MM-JJ` sont déduits de leur contenu : rien ne s'enregistre deux fois.
 
 `documentPages` se recalcule à partir des PDF : cette table n'est ni sauvegardée, ni modifiable à la main.
 
@@ -67,7 +70,8 @@ Pour une connaissance ou un exercice, `origin` vaut `personnel` par défaut ; po
 | Résultat de révision | `oublie`, `difficile`, `acquis` |
 | Geste (`signals`) | `depart`, `arret`, `report`, `evite`, `message`, `raison` |
 | Moment d'un message | `visite`, `seance`, `relance`, `retour` |
-| Écriture de la ville (`city`) | `fondation`, `jour`, `coffre`, `construire`, `ameliorer`, `demolir`, `reparer`, `regler`, `travaux`, `commerce`, `decision`, `contrat` |
+| Écriture de la ville (`city`) | `fondation`, `jour`, `coffre`, `construire`, `ameliorer`, `demolir`, `reparer`, `regler`, `travaux`, `commerce`, `decision`, `contrat`, `poser`, `recolter` |
+| Temps mesuré (`spans`) | `chrono`, `ecran`, `envoi`, `jour` |
 | Bilan d'une journée | `bonne`, `faible`, `vide`, `calme` |
 | Bâtiments, travaux et objets de la ville | `buildingIds`, `workIds` et `decorIds` dans `schema.ts` |
 | Raison d'un arrêt | `fatigue`, `difficulte`, `ennui`, `telephone`, `imprevu`, `fini` |
@@ -119,6 +123,7 @@ Après une restauration sans PDF, les renvois vers les documents absents sont co
 | 13 | Ajout facultatif de `rank`, `serves` et `example` dans `skills`, de `serves`, `example` et `final` dans `exercises`. Rien n'est converti, aucune valeur existante n'est modifiée. |
 | 14 | Ajout de la table `city`, vide. Rien n'est converti, aucune valeur existante n'est modifiée. |
 | 15 | Ajout facultatif de `cue` dans `skills`. Rien n'est converti, aucune valeur existante n'est modifiée. |
+| 16 | Ajout de la table `spans`, vide, de `variantOf` (facultatif) dans `exercises` et `attempts`, et, dans `city`, des écritures `poser` et `recolter` et des champs facultatifs `ready`, `streak`, `rank` et `night`. Rien n'est converti, aucune valeur existante n'est modifiée. |
 
 ## Faire évoluer le schéma
 

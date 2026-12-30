@@ -20,6 +20,7 @@ import { exerciseSubject } from '../relay/chat-service'
 import { exerciseThread, threadPath } from '../relay/threads'
 import { AnswerSheet, FoldedStatement } from './answer-sheet'
 import { useDraft } from './components/fields'
+import { VariantButton } from './correction'
 import { MathText } from './components/MathText'
 import { Figures } from './components/page-image'
 import { Button, ButtonLink, ConfirmButton, Meta, Notice, Segmented } from './components/primitives'
@@ -138,12 +139,12 @@ export function RecallBody({ item, onDone }: { item: Knowledge; onDone?: () => v
   )
 }
 
-export function ExerciseSheet({ exercise, minutes = null, helped = false, onEdit, onSaved, onSent, onClose }: {
+export function ExerciseSheet({ exercise, minutes = null, helped = null, onEdit, onSaved, onSent, onClose }: {
   exercise: Exercise
   /** Durée mesurée par le minuteur, à confirmer. */
   minutes?: number | null
-  /** A ouvert l'exemple corrigé : « seul » n'est plus vrai. */
-  helped?: boolean
+  /** Aide ouverte pendant l'exercice, un exemple ou le corrigé : « seul » n'est plus vrai. */
+  helped?: Attempt['autonomy'] | null
   onEdit?: () => void
   onSaved?: () => void
   /** Réponse envoyée à Claude : reçoit l'adresse de la discussion. */
@@ -162,7 +163,7 @@ export function ExerciseSheet({ exercise, minutes = null, helped = false, onEdit
   const { pathname, search } = useLocation()
   const [unsealed, setUnsealed] = useState(false)
   // Aucun résultat présélectionné : il faut se prononcer.
-  const { draft, set } = useDraft<ExerciseReport>({ result: null, autonomy: helped ? 'indice' : null, writing: null, minutes, cause: null, mistake: '', correction: '', errorSkillIds: exercise.skillIds })
+  const { draft, set } = useDraft<ExerciseReport>({ result: null, autonomy: helped, writing: null, minutes, cause: null, mistake: '', correction: '', errorSkillIds: exercise.skillIds })
   const skills = ws.skills.filter((s) => exercise.skillIds.includes(s.id))
   const history = ws.attempts.filter((a) => a.targetId === exercise.id)
   const save = async () => {
@@ -173,7 +174,7 @@ export function ExerciseSheet({ exercise, minutes = null, helped = false, onEdit
   }
   if (!onSaved && !unsealed && isHidden(exercise, ws)) return <SealedSheet exercise={exercise} onOpen={() => setUnsealed(true)} onClose={onClose} />
   const serves = servesOf(exercise, ws.skills)
-  if (answering) return <AnswerSheet exercise={exercise} minutes={minutes} helped={helped} onSent={onSent} onClose={onClose} />
+  if (answering) return <AnswerSheet exercise={exercise} minutes={minutes} helped={helped ?? (showSolution && !onSaved ? 'corrige' : null)} onSent={onSent} onClose={onClose} />
   return (
     <FormSheet title="Exercice" onClose={onClose} onSubmit={save} submitLabel={manual ? undefined : null} closeLabel={draft.result ? 'Annuler' : 'Fermer'}>
       <div>
@@ -212,7 +213,10 @@ export function ExerciseSheet({ exercise, minutes = null, helped = false, onEdit
       )}
       {exercise.solution &&
         (showSolution ? (
-          <MathText text={exercise.solution} className="rounded-xl bg-accent-soft px-3 py-2.5 text-[15px]" />
+          <div>
+            <MathText text={exercise.solution} className="rounded-xl bg-accent-soft px-3 py-2.5 text-[15px]" />
+            {!onSaved && <VariantButton exercise={exercise} back={pathname + search} className="mt-3" onStart={onClose} />}
+          </div>
         ) : (
           <Button className="w-full" onClick={() => setShowSolution(true)}>Voir le corrigé</Button>
         ))}
@@ -232,7 +236,7 @@ function SealedSheet({ exercise, onOpen, onClose }: { exercise: Exercise; onOpen
     <Sheet title="Épreuve finale" onClose={onClose}>
       <div className="space-y-4">
         <h3 className="text-xl font-bold break-words">{exercise.title}</h3>
-        <p>Un vrai sujet, à faire seul et au chrono. Il s’ouvre quand l’essentiel du chapitre est solide{focus && ` : ${focus.solid} méthode${focus.solid > 1 ? 's' : ''} sur ${focus.essentials.length} pour l’instant`}.</p>
+        <p>Un vrai sujet, à faire seul et au chrono. Il s’ouvre quand l’essentiel du chapitre est tenu{focus && ` : ${focus.held} méthode${focus.held > 1 ? 's' : ''} sur ${focus.essentials.length} pour l’instant`}.</p>
         <p className="text-[15px] text-muted">Il ne peut te tester qu’une fois : évite de le lire avant.</p>
         <ConfirmButton quiet className="w-full" label="L’ouvrir maintenant" confirmLabel="Il ne servira qu’une fois. Ouvrir ?" onConfirm={onOpen} />
       </div>

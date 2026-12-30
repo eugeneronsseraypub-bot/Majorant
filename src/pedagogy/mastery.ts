@@ -56,13 +56,40 @@ export const attemptsOn = (targetId: string, attempts: Attempt[]) => indexOf(att
 /** Exercices faits sur une compétence, du plus ancien au plus récent. */
 export const attemptsForSkill = (skillId: string, attempts: Attempt[]) => indexOf(attempts).bySkill.get(skillId) ?? NONE
 
+/** Exercice réellement travaillé : une variante, qui n'en change que les valeurs, est le même. */
+export const sameExercise = (a: Attempt) => a.variantOf ?? a.targetId
 export const isProof = (a: Attempt) => a.result === 'reussi' && a.autonomy === 'seul' && a.writing !== 'insuffisante'
+
+/** Il a ouvert le corrigé et s'est arrêté là : l'exercice n'est ni réussi ni raté. */
+export const isCorrected = (a: Attempt) => a.result === 'partiel' && a.autonomy === 'corrige' && a.cause === null
 
 /** Exercices différents réussis seul d'affilée dans un chapitre, au niveau intermédiaire ou plus, depuis le dernier qui a coincé. */
 export function streakIn(chapterId: string, attempts: Attempt[]): number {
   const own = indexOf(attempts).byChapter.get(chapterId) ?? NONE
   const since = own.slice(own.findLastIndex((a) => !isProof(a)) + 1)
-  return new Set(since.filter((a) => STAGE_RANK[a.stage] >= STAGE_RANK.intermediaire).map((a) => a.targetId)).size
+  return new Set(since.filter((a) => STAGE_RANK[a.stage] >= STAGE_RANK.intermediaire).map(sameExercise)).size
+}
+
+/** Autant d'exercices réussis seul d'affilée dans un chapitre : il est à l'aise, inutile de tout lui faire refaire. */
+const FLUENT_RUN = 3
+const isQuick = (a: Attempt) => a.minutes !== null && a.targetMinutes !== null && a.minutes <= a.targetMinutes
+
+/**
+ * Compétence réussie seul, dans le temps visé, sans rien y rater, au milieu d'une série sans faute dans le chapitre.
+ * Le programme ne demande alors pas de deuxième exercice tout de suite. Le niveau, lui, ne change pas : il se prouve
+ * toujours par des essais, et la méthode revient plus tard.
+ */
+export function isFluent(skillId: string, attempts: Attempt[]): boolean {
+  const own = attemptsForSkill(skillId, attempts).filter((a) => a.stage !== 'transversal')
+  if (!own.every(isProof)) return false
+  return own.some((a) => {
+    if (STAGE_RANK[a.stage] < STAGE_RANK.intermediaire || !isQuick(a)) return false
+    const all = indexOf(attempts).byChapter.get(a.chapterId) ?? NONE
+    const at = all.indexOf(a)
+    const next = all.findIndex((b, i) => i > at && !isProof(b))
+    const run = all.slice(all.findLastIndex((b, i) => i < at && !isProof(b)) + 1, next === -1 ? undefined : next)
+    return new Set(run.filter((b) => STAGE_RANK[b.stage] >= STAGE_RANK.intermediaire).map(sameExercise)).size >= FLUENT_RUN
+  })
 }
 
 export interface SkillMastery {
@@ -106,7 +133,7 @@ export function skillMastery(skillId: string, attempts: Attempt[]): SkillMastery
 
   const proofs = own.filter((a) => isProof(a) && STAGE_RANK[a.stage] >= STAGE_RANK.application)
   // Refaire le même exercice ne compte qu'une fois.
-  const distinct = new Set(proofs.map((a) => a.targetId)).size
+  const distinct = new Set(proofs.map(sameExercise)).size
   const days = new Set(proofs.map((a) => a.date)).size
   const best = Math.max(0, ...proofs.map((a) => STAGE_RANK[a.stage]))
   const span = proofs.length > 0 ? daysBetween(proofs[0]!.date, proofs.at(-1)!.date) : 0

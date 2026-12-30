@@ -8,13 +8,14 @@ import { activityWeeks } from '../../pedagogy/activity'
 import { masteryHistory, strengths, type HistoryPoint, type Period } from '../../pedagogy/history'
 import { longestRun, notedDays, streak, weekRecap } from '../../pedagogy/mascot'
 import { skillGaps, subjectMastery } from '../../pedagogy/mastery'
-import { doneMinutesBetween } from '../../planning/engine'
+import { doneMinutesBetween } from '../../pedagogy/work-time'
 import { ButtonLink, Dot, Empty, List, MasteryBar, Measures, Meta, Page, RowChevron, Section, Segmented, SubNav } from '../components/primitives'
 import { ProgressChart, Ring } from '../components/progress-charts'
 import { BalanceSection } from '../balance-card'
 import { CityLink } from '../city/CityLink'
 import { CoverageSection } from '../coverage'
 import { useWorkspace } from '../workspace'
+import { HoursSheet } from '../work-time'
 import { progressLinks } from './SubjectScreens'
 
 const WEEKS = 5
@@ -28,6 +29,7 @@ export function ProgressScreen() {
   const subjects = ws.subjects.map((s) => ({ s, value: subjectMastery(s.id, ws.chapters, ws.skills, ws.attempts) })).filter((x) => x.value !== null)
   const gaps = useMemo(() => skillGaps(ws), [ws])
   const strong = useMemo(() => strengths(ws), [ws])
+  const [hours, setHours] = useState(false)
   const started = ws.attempts.length > 0 || ws.tasks.some((t) => t.completedAt)
 
   return (
@@ -89,7 +91,7 @@ export function ProgressScreen() {
         </Empty>
       ) : (
         <>
-          <Section title="Sept derniers jours">
+          <Section title="Sept derniers jours" aside={<button type="button" onClick={() => setHours(true)} className="-my-2 inline-flex min-h-11 items-center font-medium text-accent">Mes heures</button>}>
             <Measures items={[{ label: 'au total', value: formatMinutes(minutes) }, { label: `essai${recap.attempts > 1 ? 's' : ''}`, value: recap.attempts }, { label: `réussi${recap.alone > 1 ? 's' : ''} seul`, value: recap.alone }]} />
           </Section>
           <BalanceSection />
@@ -98,6 +100,7 @@ export function ProgressScreen() {
       )}
 
       <CoverageSection />
+      {hours && <HoursSheet onClose={() => setHours(false)} />}
     </Page>
   )
 }

@@ -145,9 +145,9 @@ function Overview({ chapter, progress, onOpen, onShow }: ViewProps & { chapter: 
     <>
       <dl className="mb-3 grid grid-cols-3 divide-x divide-line rounded-2xl bg-surface py-3 text-center">
         {(focus && road
-          ? ([['Essentiel solide', `${focus.solid}/${focus.essentials.length}`], [road.exercises > 1 ? 'Exercices encore' : 'Exercice encore', road.exercises], ['Temps estimé', formatMinutes(road.minutes)]] as const)
+          ? ([['Essentiel tenu', `${focus.held}/${focus.essentials.length}`], [road.exercises > 1 ? 'Exercices encore' : 'Exercice encore', road.exercises], ['Pour l’essentiel', formatMinutes(road.minutes)]] as const)
           : focus
-          ? ([['Essentiels', focus.essentials.length], ['Solides', focus.solid], ['Restants', focus.essentials.length - focus.solid]] as const)
+          ? ([['Essentiels', focus.essentials.length], ['Tenus', focus.held], ['Restants', focus.essentials.length - focus.held]] as const)
           : ([['À savoir', done + todo], ['Maîtrisé', done], ['À travailler', todo]] as const)
         ).map(([label, value]) => (
           <div key={label} className="flex flex-col-reverse">
@@ -233,17 +233,17 @@ function Cues({ chapterId }: { chapterId: string }) {
 }
 
 /** Chapitre trié : ce qui tombe d'abord, le reste replié. */
-function SortedWork({ focus: { essentials, solid, waiting, final }, skills, onOpen }: { focus: ChapterFocus; skills: SkillProgress[]; onOpen: (panel: Panel) => void }) {
+function SortedWork({ focus: { essentials, held, waiting, final }, skills, onOpen }: { focus: ChapterFocus; skills: SkillProgress[]; onOpen: (panel: Panel) => void }) {
   const others = skills.filter(({ skill }) => !essentials.includes(skill))
   const row = ({ skill, mastery }: SkillProgress) => (
     <Row key={skill.id} title={skill.label} items={[!essentials.includes(skill) && skillRankLabels[skill.rank ?? 'utile'], skillLevelLabels[mastery.level], skill.serves]} alert={mastery.failedStage !== null} onClick={() => onOpen({ type: 'skill', id: skill.id })} />
   )
   return (
     <>
-      <Section title="L’essentiel d’abord" aside={`Solides : ${solid} sur ${essentials.length}`}>
+      <Section title="L’essentiel d’abord" aside={`Tenues : ${held} sur ${essentials.length}`}>
         <List>
           {skills.filter(({ skill }) => essentials.includes(skill)).map(row)}
-          {final && <Row title={final.exercise.title} items={[{ cachee: 'S’ouvre quand l’essentiel est solide', ouverte: 'À faire maintenant, seul et au chrono', faite: 'Faite' }[final.state]]} onClick={() => onOpen({ type: 'practice', id: final.exercise.id })} />}
+          {final && <Row title={final.exercise.title} items={[{ cachee: 'S’ouvre quand l’essentiel est tenu', ouverte: 'À faire maintenant, seul et au chrono', faite: 'Faite' }[final.state]]} onClick={() => onOpen({ type: 'practice', id: final.exercise.id })} />}
         </List>
       </Section>
       {others.length > 0 && <FoldedSection title={`${waiting.length > 0 ? 'Ensuite' : 'Utile et bonus'} (${others.length})`}><List>{others.map(row)}</List></FoldedSection>}

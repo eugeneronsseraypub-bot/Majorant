@@ -3,7 +3,7 @@ import { ChevronDown, Pause, Play } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { setTaskDone } from '../../data/commands'
-import { clearFocus, clockOf, elapsedMs, endLaunch, isForgotten, loadFocus, markLaunched, noteHint, pauseFocus, resumeFocus, useFocus, workedMinutes, type FocusTimer } from '../../data/focus-store'
+import { clearFocus, clockOf, elapsedMs, endLaunch, isForgotten, loadFocus, markLaunched, noteCorrected, noteHint, pauseFocus, resumeFocus, runningMinutes, useFocus, workedMinutes, type FocusTimer } from '../../data/focus-store'
 import { useMascotPrefs } from '../../data/jarvis-store'
 import { launchesThisWeek, recordLaunch } from '../../data/launch-store'
 import { noteSignal } from '../../data/signals'
@@ -28,7 +28,10 @@ import { useMascot } from '../jarvis'
 import { startLabel, useMission } from '../mission'
 import { useScreenAwake } from '../awake'
 import { ExerciseSheet, SourceNote } from '../practice-sheets'
+import { recordCorrected } from '../../pedagogy/practice-service'
 import { cueOf, exampleOf, servesOf } from '../../pedagogy/priority'
+import { CorrectionHelp, startVariant } from '../correction'
+import { GuardReminder } from '../guard-panel'
 import { ExampleHelp, hasStatement, StatementFrame } from '../statement'
 import { useWorkspace } from '../workspace'
 
@@ -98,14 +101,14 @@ function useClock(active: boolean): number {
  * Arrêter avant l'objectif : Jarvis dit d'abord ce qu'il en pense. Le second appui arrête pour de bon,
  * rien n'est jamais bloqué. `said` : sa phrase, tant que l'étudiant n'a pas choisi.
  */
-function useQuit(elapsed: number, leave: () => void) {
-  const { ws, now } = useWorkspace()
+function useQuit(timer: FocusTimer, now: number, leave: () => void) {
+  const { ws, now: today } = useWorkspace()
   const prefs = useMascotPrefs()
   const { voice } = useVoiceState()
   const [said, setSaid] = useState<string | null>(null)
-  const minutes = Math.floor(elapsed / 60_000)
+  const minutes = Math.floor(elapsedMs(timer, now) / 60_000)
   /** Rien à redire (objectif tenu, jour difficile, tard) : cet arrêt n'apprend rien, il n'est pas noté. */
-  const objection = quitWord(ws, now, prefs.demand, voice, { extra: minutes })
+  const objection = quitWord(ws, today, prefs.demand, voice, { extra: runningMinutes(timer, now) })
   const ask = () => {
     if (objection && !said && prefs.frequency !== 'silencieux') return setSaid(objection)
     if (said || objection) noteSignal({ kind: 'arret', text: said ?? '', stayed: false, minutes })
@@ -169,7 +172,7 @@ function Launch({ timer, onFinish, onLeave }: { timer: FocusTimer; onFinish: () 
   const mood = moodOf(ws, today)
   const line = left !== null && !reached && elapsed - left < BACK_MS ? 'Te revoilà. Le compte t’a attendu, on reprend.' : launchLine(elapsed, today, prefs.humor, mood)
   const week = reached ? launchesThisWeek(today) : 0
-  const quit = useQuit(elapsed, () => onLeave('/'))
+  const quit = useQuit(timer, now, () => onLeave('/'))
   /** Arrêter avant la fin : ce qu'il reste, dit une fois. */
   const [short, setShort] = useState<string | null>(null)
   const said = quit.said ?? short
@@ -263,8 +266,15 @@ function Running({ timer, reporting, onFinish, onSaved, onReportClose, onLeave }
   const over = target !== null && elapsed > target
   const forgotten = isForgotten(timer, now)
 
-  const stop = () => onLeave(timer.back)
-  const quit = useQuit(elapsed, stop)
+  /** Il a lu le corrigé et n'a rien rendu : l'exercice est noté ainsi, la variante prend le relais. */
+  const keepTrace = () => {
+    if (exercise && timer.corrected) void recordCorrected(exercise, workedMinutes(timer, now), today)
+  }
+  const stop = () => {
+    keepTrace()
+    onLeave(timer.back)
+  }
+  const quit = useQuit(timer, now, stop)
   const minute = Math.floor(elapsed / 60_000)
   /** Juste avant le moment où il lâche d'habitude, Jarvis passe devant. */
   const warning = useMemo(() => beforeStop(ws, today, minute), [ws, today, minute])
@@ -281,7 +291,9 @@ function Running({ timer, reporting, onFinish, onSaved, onReportClose, onLeave }
   const icon = compact ? 24 : 34
   const serves = exercise && servesOf(exercise, ws.skills)
   const example = exercise && exampleOf(exercise, ws.skills)
-  const help = example && <ExampleHelp example={example} cue={cueOf(exercise, ws.skills)} elapsed={elapsed} seen={timer.hint === true} onSee={noteHint} />
+  const help = exercise?.solution && !exercise.final ? (
+    <CorrectionHelp exercise={exercise} cue={cueOf(exercise, ws.skills)} elapsed={elapsed} seen={timer.corrected === true} onSee={noteCorrected} onVariant={(variant) => { keepTrace(); startVariant(variant, timer.back) }} />
+  ) : example && <ExampleHelp example={example} cue={cueOf(exercise, ws.skills)} elapsed={elapsed} seen={timer.hint === true} onSee={noteHint} />
   const pause = (
     <Ring value={target === null ? 0 : elapsed / target} size={compact ? 72 : 116} stroke={compact ? 5 : 6} tone="soir">
       <button type="button" aria-label={running ? 'Pause' : 'Continuer'} onClick={() => (running ? pauseFocus() : resumeFocus())} className={`grid place-items-center rounded-full bg-white text-[#a83a13] active:opacity-80 ${compact ? 'size-[52px]' : 'size-[84px]'}`}>
@@ -336,11 +348,12 @@ function Running({ timer, reporting, onFinish, onSaved, onReportClose, onLeave }
           ? <Button variant="primary" className="flex-1 text-[17px]" onClick={() => { resumeFocus(); quit.stay() }}>Je reste</Button>
           : <Button variant="primary" className="flex-[2] text-[17px]" onClick={onFinish}>{exercise ? 'J’ai fini' : 'Terminer'}</Button>}
       </div>
+      {timer.guard && <GuardReminder />}
       {reporting && exercise && (
         <ExerciseSheet
           exercise={exercise}
           minutes={workedMinutes(timer, now)}
-          helped={timer.hint}
+          helped={timer.corrected ? 'corrige' : timer.hint ? 'indice' : null}
           onSaved={onSaved}
           onSent={onLeave}
           onClose={onReportClose}

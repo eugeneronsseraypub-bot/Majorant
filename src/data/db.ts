@@ -15,6 +15,7 @@ import type {
   Signal,
   Skill,
   Slot,
+  Span,
   Subject,
   Task,
 } from '../domain/schema'
@@ -24,7 +25,7 @@ import { upgradeDocumentToV3, upgradeErrorToV4, upgradeSkillToV4, upgradeSourced
  * Version du schéma de données, enregistrée dans chaque sauvegarde.
  * Toute évolution ajoute un bloc `this.version(n)` : ne jamais modifier un bloc publié.
  */
-export const SCHEMA_VERSION = 15
+export const SCHEMA_VERSION = 16
 
 export class MajorantDatabase extends Dexie {
   subjects!: Table<Subject, string>
@@ -42,6 +43,7 @@ export class MajorantDatabase extends Dexie {
   exercises!: Table<Exercise, string>
   attempts!: Table<Attempt, string>
   signals!: Table<Signal, string>
+  spans!: Table<Span, string>
   city!: Table<CityMove, string>
   settings!: Table<Settings, string>
 
@@ -123,6 +125,8 @@ export class MajorantDatabase extends Dexie {
     this.version(14).stores({ city: 'id' })
     // Réflexes : `cue` facultatif sur les compétences. Rien à convertir, aucune donnée touchée.
     this.version(15).stores({})
+    // Temps de travail mesuré : table ajoutée. Ville : champs facultatifs. Aucune donnée touchée.
+    this.version(16).stores({ spans: 'id, date' })
   }
 }
 
@@ -143,6 +147,7 @@ export const entityTables = [
   'exercises',
   'attempts',
   'signals',
+  'spans',
   'city',
 ] as const
 

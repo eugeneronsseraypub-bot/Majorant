@@ -9,7 +9,7 @@ import { jets, LAST_LOOK, models, type Look } from './buildings'
 import { carLook, carSize, headingOf, HEADINGS } from './cars'
 import { barrier, barrierSpots, clockHands, clockHead, clockTower, DEEP, goldLook, golds, roadLook, towerHeight } from './ground'
 import { lightAt, type Light } from './light'
-import { ink, LIT, Painter, RAW, WHITE } from './painter'
+import { ADD, ink, LIT, Painter, RAW, WHITE } from './painter'
 import { COS, type Pen, type Point } from './pen'
 import { CELL, cellX, cellY, PLOT, planOf, plotAt, railY, STREET, type Plan, type Tile } from './plan'
 import { CAR, coats, decorItem, decorSpots, flag, smoke, tree } from './props'
@@ -32,6 +32,16 @@ interface Item {
   /** Place au sol et hauteur, pour l'ombre et le doigt. */
   body?: { x: number; y: number; half: number; high: number; cast?: (make: (lift?: number) => Pen) => void }
 }
+/** Une pièce ou une barre qui s'envole vers la réserve, en pixels de l'écran. */
+interface Flyer {
+  from: Point
+  over: Point
+  to: Point
+  /** Départ, sur l'horloge de la ville. */
+  at: number
+  turn: number
+  metal: boolean
+}
 interface Passer {
   from: number
   to: number
@@ -42,6 +52,10 @@ interface Passer {
 }
 
 const WALKERS = 46
+/** Durée du vol d'une pièce, en secondes. */
+const FLIGHT = 0.75
+/** Feux d'artifice d'un nouveau niveau. */
+const PARTY = 7
 const CARS = 26
 /** Dessin des ombres : pixels par unité. Peu : elles sont floues. */
 const SHADE_U = 14
@@ -92,6 +106,8 @@ export class CityEngine {
   /** Moment où chaque bâtiment sort de terre, et ceux qui viennent d'être bâtis : ils soulèvent de la poussière. */
   private readonly born = new Map<number, number>()
   private readonly fresh = new Set<number>()
+  private flyers: Flyer[] = []
+  private party = 0
   private passers: Passer[] = []
   private crowd: { x: number; y: number; coat: number }[] = []
   private train = { x: 0, wait: 0, speed: 0 }
@@ -117,6 +133,11 @@ export class CityEngine {
 
   setScene(scene: CityScene, now = new Date()) {
     const first = !this.scene as boolean
+    if (!first && scene.state === this.scene.state && scene.plots === this.scene.plots && scene.stage === this.scene.stage) {
+      // Seules les bulles changent : un appui pour ramasser ne refait pas la ville.
+      this.scene = scene
+      return this.wake()
+    }
     if (!first) {
       const before = new Map(this.scene.state.plots.map((p) => [p.n, `${p.kind}${p.level}`]))
       const same = this.scene.plots === scene.plots && scene.state.plots.some((p) => before.has(p.n))
@@ -766,7 +787,7 @@ export class CityEngine {
       this.stand(3 + x * 0.7, 3 - x * 0.7)
       brush.stamp('dirigeable', 0, 0, 9 + Math.sin(t * 0.5) * 0.25, litMode(1))
     }
-    if (decor.includes('feux') && this.light.night > 0.35) for (let k = 0; k < 2; k++) {
+    if ((decor.includes('feux') && this.light.night > 0.35) || t < this.party) for (let k = 0; k < 2; k++) {
       const age = (t * 0.32 + k * 0.5) % 1
       const random = randomFrom(`feu:${Math.floor(t * 0.32 + k * 0.5)}:${k}`)
       this.stand(1 + random() * 4, 1 + random() * 4)
@@ -803,8 +824,65 @@ export class CityEngine {
     }
   }
 
-  // Bulles et appuis
+  // Bulles, récolte et appuis
 
+  /** Les pièces jaillissent du bâtiment et filent vers la réserve. Rend l'endroit de l'écran d'où elles partent. */
+  burst(plot: number, { coins, metal }: { coins: number; metal: number }, to: { coins: Point; metal: Point }): Point | null {
+    const from = this.bubbleSpot(plot)
+    if (!from) return null
+    if (!this.still) for (const [n, isMetal] of [[coins, false], [metal * 12, true]] as const) {
+      const count = n < 1 ? 0 : Math.min(12, 3 + Math.floor(Math.log2(1 + n / 12)))
+      for (let i = 0; i < count; i++) {
+        const way = (i / count) * Math.PI * 2 + Math.random()
+        const far = 26 + Math.random() * 30
+        this.flyers.push({ from, over: [from[0] + Math.cos(way) * far, from[1] + Math.sin(way) * far * 0.7 - 22], to: isMetal ? to.metal : to.coins, at: this.clock + i * 0.025, turn: Math.random() * 6, metal: isMetal })
+      }
+    }
+    this.touch()
+    return from
+  }
+  celebrate() {
+    this.party = this.clock + PARTY
+    this.touch()
+  }
+  private paintFlyers() {
+    const { painter, clock: t } = this
+    this.flyers = this.flyers.filter((f) => t - f.at < FLIGHT)
+    for (const f of this.flyers) {
+      const k = (t - f.at) / FLIGHT
+      if (k < 0) continue
+      // Elle s'écarte, ralentit, puis file de plus en plus vite.
+      const e = k < 0.35 ? 0 : ((k - 0.35) / 0.65) ** 2
+      const out = 1 - (1 - Math.min(1, k / 0.35)) ** 2
+      const [x, y] = [0, 1].map((n) => (f.from[n]! + (f.over[n]! - f.from[n]!) * out) * (1 - e) + f.to[n]! * e) as [number, number]
+      const r = 7.5 * (1 - 0.3 * e)
+      if (f.metal) this.ingot(x, y, r * 1.1)
+      else this.coin(x, y, r, Math.cos(f.turn + k * 14))
+      if (e > 0.1) painter.image(spriteOf('halo'), x, y, r * 2.2, ink(f.metal ? '#9fd8e0' : '#ffcf70', 0.35), ADD)
+    }
+  }
+  /** Pièce vue de face, ou de côté si `wide` s'approche de zéro. */
+  private coin(x: number, y: number, r: number, wide = 1) {
+    const w = Math.max(0.18, Math.abs(wide)) * r
+    const disc = (dx: number, k: number, color: string) => this.painter.affine(spriteOf('rond'), x + dx, y, w * k, 0, 0, r * k, ink(color), RAW)
+    disc(r * 0.12, 1, '#a8661c')
+    disc(0, 1, '#f0b03a')
+    disc(0, 0.76, '#ffdc74')
+    disc(0, 0.34, '#e9a32f')
+  }
+  private ingot(x: number, y: number, r: number) {
+    const face = (color: string, ...p: number[]) => this.painter.solid([0, 2, 4, 6].map((i) => [x + p[i]! * r, y + p[i + 1]! * r]), ink(color), RAW)
+    face('#5d8894', -1, 0.7, 1, 0.7, 0.72, -0.15, -0.72, -0.15)
+    face('#cfe6ea', -0.72, -0.15, 0.72, -0.15, 0.5, -0.62, -0.5, -0.62)
+    face('#8fb8c2', -0.78, 0.55, 0.78, 0.55, 0.6, 0.02, -0.6, 0.02)
+  }
+
+  /** Au-dessus de ce bâtiment, à l'écran. */
+  private bubbleSpot(n: number): Point | null {
+    const [spot, plot] = [plotAt(n), this.scene?.state.plots.find((p) => p.n === n)]
+    if (!spot || !plot || this.width === 0) return null
+    return this.screen(spot.x + PLOT / 2, spot.y + PLOT / 2, Math.min(models[plot.kind].height(Math.min(LAST_LOOK, plot.level)) - 0.4, 6))
+  }
   private bubbleSpots() {
     const { bubbles, state, stage } = this.scene
     const byPlot = new Map(state.plots.map((p) => [p.n, p]))
@@ -821,7 +899,22 @@ export class CityEngine {
     })
   }
   private paintBubbles() {
-    for (const { x, y, r, icon } of this.bubbleSpots()) this.painter.image(spriteOf(`bulle:${icon}`), x, y, r, WHITE, RAW)
+    const { painter, clock: t } = this
+    for (const { x, y, r, icon, gold, plot } of this.bubbleSpots()) {
+      if (icon !== 'pieces' && icon !== 'metal') {
+        painter.image(spriteOf(`bulle:${icon}`), x, y, r, WHITE, RAW)
+        continue
+      }
+      const big = r * 1.12
+      if (gold) painter.image(spriteOf('halo'), x, y, big * (2.5 + (this.still ? 0 : 0.35 * Math.sin(t * 4 + (plot ?? 0)))), ink('#ffc94d', 0.8), ADD)
+      const back = ink(gold ? '#ffc94d' : '#fff6e2')
+      painter.solid([[x - big * 0.42, y + big * 0.8], [x + big * 0.42, y + big * 0.8], [x, y + big * 1.45], [x, y + big * 1.45]], back, RAW)
+      painter.image(spriteOf('rond'), x, y, big, back, RAW)
+      if (gold) painter.image(spriteOf('rond'), x, y, big * 0.84, ink('#fff6e2'), RAW)
+      if (icon === 'metal') this.ingot(x, y, big * 0.62)
+      else this.coin(x, y, big * 0.66, this.still ? 1 : Math.cos(Math.max(0, Math.sin(t * 0.9 + (plot ?? 0) * 1.7) - 0.86) * 22))
+    }
+    this.paintFlyers()
   }
 
   /** Ce qui est sous le doigt : le terrain au sol, ou le volume du bâtiment qui s'y dresse. */

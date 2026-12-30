@@ -4,6 +4,7 @@ import type { ErrorEntry, Exercise, Knowledge, Skill, Workspace } from '../domai
 import { attemptsOn, isProof, skillMastery, SOLID_LEVEL, STAGE_RANK } from './mastery'
 import { isSpent, rankOf } from './priority'
 import { placeInSheet, sourceRank } from './source'
+import { familyAttempts, readyVariant } from './variants'
 
 /** Ce qu'il faut faire ensuite, et pourquoi. `error` : l'erreur que l'activité sert à corriger. */
 export type Recommendation = { reason: string; error?: ErrorEntry } & (
@@ -29,7 +30,8 @@ export const fits = (e: Exercise, stage: Exercise['stage']) =>
  * Exercice neuf d'abord, puis exercice raté un autre jour. À égalité, celui d'un TD, d'un DM ou d'un DS
  * passe devant, puis celui du cours, puis celui écrit par Claude. Dans une même feuille, la fin est plus
  * dure que le début : dès le niveau intermédiaire, le dernier exercice passe d'abord. Un exercice déjà
- * réussi n'est proposé que si `redo` l'autorise, et seulement après une semaine.
+ * réussi n'est proposé que si `redo` l'autorise, et seulement après une semaine. Une variante réussie vaut pour
+ * l'original, et une variante qui attend passe à sa place.
  *
  * Dans un chapitre trié, un énoncé raté deux fois ne revient plus, et ce qui est tombé à un
  * devoir passe devant, puis ce qui travaille le plus de méthodes pas encore solides : moins d'exercices pour
@@ -43,7 +45,8 @@ export function pick(ws: Workspace, exercises: Exercise[], stage: Exercise['stag
   const fromTheEnd = STAGE_RANK[stage] >= STAGE_RANK.intermediaire
   const ranked = exercises.flatMap((exercise) => {
     if (exercise.final || (exercise.skillIds.some((id) => sorted.has(id)) && isSpent(exercise.id, ws.attempts))) return []
-    const last = attemptsOn(exercise.id, ws.attempts).at(-1)
+    if (readyVariant(exercise, ws) && (!exercise.variantOf || attemptsOn(exercise.id, ws.attempts).length > 0)) return []
+    const last = familyAttempts(exercise, ws).at(-1)
     if (last?.date === today) return []
     const solved = last !== undefined && isProof(last)
     if (solved && (!redo || daysBetween(last.date, today) < REDO_AFTER_DAYS)) return []

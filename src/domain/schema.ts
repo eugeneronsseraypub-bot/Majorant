@@ -172,6 +172,8 @@ export const exerciseSchema = sourced.extend({
   example: exampleSchema.optional(),
   /** Épreuve finale du chapitre : cachée tant que l'essentiel n'est pas solide, faite une seule fois, seul et chronométré. */
   final: z.literal(true).optional(),
+  /** Même exercice, autres valeurs : identifiant de l'original. Se refait seul après avoir lu le corrigé. */
+  variantOf: z.string().optional(),
 })
 
 /**
@@ -183,6 +185,8 @@ export const attemptSchema = entity.extend({
   chapterId: z.string().min(1),
   targetType: z.enum(['connaissance', 'exercice']),
   targetId: z.string().min(1),
+  /** Essai sur une variante : identifiant de l'original. Les deux ne comptent que pour un exercice. */
+  variantOf: z.string().optional(),
   label: z.string(),
   skillIds: z.array(z.string()),
   stage: z.enum(attemptStages),
@@ -262,6 +266,23 @@ export const signalSchema = entity.extend({
   reason: z.enum(stopReasons).nullable(),
 })
 
+export const spanKinds = ['chrono', 'ecran', 'envoi', 'jour'] as const
+/**
+ * Temps passé à travailler dans Majorant, mesuré sur l'appareil et jamais déclaré. « chrono » : le minuteur tournait ;
+ * « ecran » : un écran de travail était ouvert et utilisé ; « envoi » : une copie ou une question est partie ;
+ * « jour » : une journée ancienne, réduite à son total. Voir pedagogy/work-time.ts.
+ */
+export const spanSchema = entity.extend({
+  date: isoDate,
+  kind: z.enum(spanKinds),
+  start: z.string(),
+  end: z.string(),
+  /** « exercise:<id> » ou « task:<id> » ; vide si l'activité n'est pas connue. */
+  key: z.string().max(200),
+  /** Total de la journée, pour « jour » seulement. */
+  minutes: z.number().nonnegative().optional(),
+})
+
 /** La ville. Le barème est dans planning/city-rules.ts, les noms affichés dans domain/city-labels.ts. */
 export const decorIds = ['banc', 'fanion', 'parterre', 'horloge', 'haie', 'etal', 'fontaine', 'kiosque', 'automate', 'bassin', 'verger', 'oiseaux', 'dirigeable', 'feux', 'neige', 'aurore'] as const
 export const buildingIds = ['immeuble', 'etable', 'fonderie', 'gare', 'chaudiere', 'entrepot', 'parc', 'atelier', 'marche'] as const
@@ -284,6 +305,8 @@ export const cityPlotSchema = z.object({
   mode: z.enum(steamModes),
   /** Tout ce qu'il a coûté : la démolition en rend une partie. */
   paid: z.object({ coins: count, metal: count }),
+  /** Produit et pas encore ramassé. `gold` : une part vient d'un jour doré. */
+  ready: z.object({ coins: amount, metal: amount, gold: z.literal(true).optional() }).optional(),
 })
 export const cityOfferSchema = z.object({ kind: z.enum(contractKinds), tier: z.number().int().min(0).max(2), target: z.number().int().positive(), coins: count, gears: count })
 export const cityReportSchema = z.object({
@@ -302,6 +325,12 @@ export const cityReportSchema = z.object({
   contract: z.enum(['tenu', 'rate']).nullable(),
   /** Terrains tombés en panne dans la nuit. */
   broken: z.array(count),
+  /** Ce qu'une soirée trop courte a coûté. */
+  lost: z.object({ coins: amount, metal: amount }).optional(),
+  /** Ce que l'équipe de nuit a laissé dans les bâtiments. */
+  night: z.object({ coins: amount, metal: amount }).optional(),
+  /** Élan avant et après cette journée. */
+  streak: z.object({ from: count, to: count }).optional(),
 })
 /** La ville à la fin d'une journée. Les engrenages gagnés par le travail se comptent à part : ce nombre peut être négatif. */
 export const cityStateSchema = z.object({
@@ -322,7 +351,14 @@ export const cityStateSchema = z.object({
   emptyDays: count,
   /** Dernières décisions proposées, pour ne pas les revoir trop vite. */
   seen: z.array(z.string()),
-  chests: z.array(z.object({ date: isoDate, tier: z.enum(['simple', 'beau', 'grand']) })),
+  /** Coffres pas encore ouverts. `minutes` manque sur les plus anciens. */
+  chests: z.array(z.object({ date: isoDate, tier: z.enum(['simple', 'beau', 'grand']), minutes: amount.optional() })),
+  /** Bâtiments offerts, pas encore posés. */
+  gifts: z.array(z.object({ date: isoDate, minutes: amount })).optional(),
+  /** Bonnes journées de suite. */
+  streak: count.optional(),
+  /** Niveau atteint par la ville. Il ne redescend pas. */
+  rank: count.optional(),
   report: cityReportSchema.nullable(),
 })
 const cityMove = entity.extend({ date: isoDate })
@@ -335,7 +371,11 @@ export const cityMoveSchema = z.discriminatedUnion('kind', [
   /** `minutes`, `goal` : ce qui a compté ce jour-là. Un réglage changé plus tard ne réécrit pas le passé. */
   cityMove.extend({ kind: z.literal('jour'), minutes: amount, goal: amount, state: cityStateSchema }),
   /** `date` : la journée qui a gagné le coffre, pas celle où il est ouvert. */
-  cityMove.extend({ kind: z.literal('coffre'), item: z.enum(decorIds) }),
+  cityMove.extend({ kind: z.literal('coffre'), item: z.enum(decorIds).optional() }),
+  /** Bâtiment offert. `date` : la journée qui l'a gagné. Sur un terrain déjà construit, il ajoute un niveau. */
+  cityMove.extend({ kind: z.literal('poser'), plot: count, building: z.enum(buildingIds) }),
+  /** Vide ces bâtiments dans la réserve. */
+  cityMove.extend({ kind: z.literal('recolter'), plots: z.array(count).min(1) }),
   cityMove.extend({ kind: z.literal('construire'), plot: count, building: z.enum(buildingIds) }),
   cityMove.extend({ kind: z.literal('ameliorer'), plot: count }),
   cityMove.extend({ kind: z.literal('demolir'), plot: count }),
@@ -418,6 +458,7 @@ export type Figure = z.infer<typeof figureSchema>
 export type Attempt = z.infer<typeof attemptSchema>
 export type AttemptStage = Attempt['stage']
 export type Signal = z.infer<typeof signalSchema>
+export type Span = z.infer<typeof spanSchema>
 export type CityMove = z.infer<typeof cityMoveSchema>
 export type CityState = z.infer<typeof cityStateSchema>
 export type CityPlot = z.infer<typeof cityPlotSchema>
@@ -483,6 +524,8 @@ export interface Workspace {
   attempts: Attempt[]
   /** Gestes notés pour que Jarvis apprenne. Du plus ancien au plus récent. */
   signals: Signal[]
+  /** Temps de travail mesuré. */
+  spans: Span[]
   /** Journal de la ville, du plus ancien au plus récent. Vide tant qu'elle n'est pas fondée. */
   city: CityMove[]
   settings: Settings

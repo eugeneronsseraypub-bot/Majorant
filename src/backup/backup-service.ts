@@ -32,6 +32,7 @@ import {
   reviewSchema,
   settingsSchema,
   signalSchema,
+  spanSchema,
   defaultSettings,
   skillSchema,
   slotSchema,
@@ -69,6 +70,7 @@ const dataSchema = z.object({
   exercises: z.array(exerciseSchema),
   attempts: z.array(attemptSchema),
   signals: z.array(signalSchema),
+  spans: z.array(spanSchema),
   city: z.array(cityMoveSchema),
   settings: settingsSchema.nullable(),
 })
@@ -88,6 +90,7 @@ function upgradeData(data: Record<string, unknown>, from: number): Record<string
   }
   if (from < 9) current = { ...current, signals: [] }
   if (from < 14) current = { ...current, city: [] }
+  if (from < 16) current = { ...current, spans: [] }
   return current
 }
 

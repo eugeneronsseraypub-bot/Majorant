@@ -1,16 +1,16 @@
 /** Joueur automatique : il travaille, décide et construit comme quelqu'un d'attentif, sans calcul savant. Sert à juger l'équilibre sur des mois. */
 import { addDays } from '../src/domain/dates'
 import type { BuildingId, CityMove, CityReport, NewEntity, Workspace } from '../src/domain/schema'
-import { cityOf, refusal, type City } from '../src/planning/city'
-import { chestOffers } from '../src/planning/city-chest'
+import { canHarvest, cityOf, refusal, type City } from '../src/planning/city'
+import { chestItem, giftKinds } from '../src/planning/city-chest'
 import { cardOf } from '../src/planning/city-decisions'
 import { buildPrice, workPrice } from '../src/planning/city-rules'
-import { expected, isBroken, jobsIn, placesIn, smokeIn, steamNeed, steamRate, tradeLeft, tradePrice } from '../src/planning/city-sim'
+import { expected, harvestOf, isBroken, jobsIn, placesIn, smokeIn, steamNeed, steamRate, tradeLeft, tradePrice } from '../src/planning/city-sim'
 import { attempt, chapter, skill, workspace } from './factories'
 
 type Decided = CityMove extends infer M ? (M extends CityMove ? Omit<NewEntity<M>, 'date'> & { date?: string } : never) : never
 export interface Season {
-  days: { date: string; people: number; trust: number; coins: number; metal: number; vivres: number; gears: number; built: number; levels: number; plots: number; report: CityReport }[]
+  days: { date: string; people: number; trust: number; coins: number; metal: number; vivres: number; gears: number; built: number; levels: number; plots: number; rank: number; report: CityReport }[]
   city: City
   ws: Workspace
 }
@@ -42,7 +42,7 @@ export function season(start: string, length: number, { minutes, plays = () => t
   let city!: City
   for (let n = 0; n < length; n++) {
     const date = addDays(start, n)
-    const look = (time: string) => (city = cityOf(ws, new Date(new Date(`${date}T${time}`).getTime() + 59000), 2)!)
+    const look = (time: string) => (city = cityOf({ ...ws }, new Date(new Date(`${date}T${time}`).getTime() + 59000), 2)!)
     built = 0
     const act = (time: string, move: Decided) => {
       const full = { ...move, date: move.date ?? date, id: `m${seq}`, ...stamp(date, time) } as CityMove
@@ -65,7 +65,7 @@ export function season(start: string, length: number, { minutes, plays = () => t
     for (const day of city.toSettle) ws.city.push({ id: `jour-${day.date}`, kind: 'jour', ...day, ...stamp(date, '22:00:00') })
     // Le journal reste court : ce qui est arrêté ne sert plus.
     const { state } = city.game
-    days.push({ date, people: state.people, trust: state.trust, coins: state.coins, metal: state.metal, vivres: state.vivres, gears: state.gears, built, levels: state.plots.reduce((s, p) => s + p.level, 0), plots: city.plots, report: city.tonight })
+    days.push({ date, people: state.people, trust: state.trust, coins: state.coins, metal: state.metal, vivres: state.vivres, gears: state.gears, built, levels: state.plots.reduce((s, p) => s + p.level, 0), plots: city.plots, rank: state.rank ?? 1, report: city.tonight })
   }
   return { days, city, ws }
 }
@@ -73,6 +73,8 @@ export function season(start: string, length: number, { minutes, plays = () => t
 function turn(_: City, now: () => City, act: (m: Decided) => boolean, tier: 0 | 1 | 2, last: boolean, minutes: number): number {
   let built = 0
   const state = () => now().game.state
+  const full = state().plots.filter((p) => canHarvest(harvestOf(state(), p))).map((p) => p.n)
+  if (full.length > 0) act({ kind: 'recolter', plots: full })
   const { card, decided } = now().game.day
   if (card && !decided) {
     const options = cardOf(card, state().people)!.options
@@ -82,7 +84,8 @@ function turn(_: City, now: () => City, act: (m: Decided) => boolean, tier: 0 | 
   const offer = state().contract?.offers.find((o) => o.tier === tier)
   if (offer && !state().contract!.chosen) act({ kind: 'contrat', offer })
   for (const p of state().plots) if (p.wear >= 60) act({ kind: 'reparer', plot: p.n })
-  if (last) for (const c of now().chests) act({ kind: 'coffre', date: c.date, item: chestOffers(c.date, c.tier, new Set(state().decor))[0] })
+  if (last) for (const c of now().chests) act({ kind: 'coffre', date: c.date, item: chestItem(c.date, c.tier, new Set(state().decor)) ?? undefined })
+  if (last) for (const g of now().gifts) place(now(), g, act)
   if (state().vivres < state().people && tradeLeft(now().game) > 0) {
     const missing = Math.ceil(state().people - state().vivres)
     act({ kind: 'commerce', good: 'vivres', quantity: Math.min(missing, tradeLeft(now().game), Math.floor(state().coins / tradePrice(now().game.day.date, 'vivres').buy)) })
@@ -95,6 +98,15 @@ function turn(_: City, now: () => City, act: (m: Decided) => boolean, tier: 0 | 
     built++
   }
   return built
+}
+
+/** Bâtiment offert : sur un terrain libre, sinon un niveau de plus. */
+function place(city: City, gift: City['gifts'][number], act: (m: Decided) => boolean) {
+  const kinds = giftKinds(gift.minutes)
+  const free = Array.from({ length: city.plots }, (_, n) => n).find((n) => !city.game.state.plots.some((p) => p.n === n))
+  const own = city.game.state.plots.filter((p) => kinds.includes(p.kind) && !isBroken(p)).sort((a, b) => a.level - b.level)[0]
+  if (free !== undefined) act({ kind: 'poser', date: gift.date, plot: free, building: kinds[0]! })
+  else if (own) act({ kind: 'poser', date: gift.date, plot: own.n, building: own.kind })
 }
 
 /** Le manque le plus pressant d'abord. Trop de machines pour la vapeur : une chaudière, pas une machine de plus. */

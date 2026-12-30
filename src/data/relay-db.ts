@@ -70,6 +70,8 @@ export interface ChatMessage {
   voice?: boolean
   /** Présent quand l'étudiant envoie sa réponse depuis un exercice. */
   answer?: SentAnswer
+  /** Exercice dont il lit le corrigé : Claude l'explique et écrit le même avec d'autres valeurs. */
+  variantFor?: string
   /** Correction reçue, fiche attendue depuis cette heure. */
   filing?: string
   /**

@@ -13,7 +13,8 @@
  * Un chapitre non trié garde le programme par compétences habituel.
  */
 import type { Attempt, Example, Exercise, Skill, SkillRank, Workspace } from '../domain/schema'
-import { attemptsForSkill, attemptsOn, isProof, skillMastery, SOLID_LEVEL, STAGE_RANK } from './mastery'
+import { attemptsForSkill, attemptsOn, isFluent, isProof, skillMastery, SOLID_LEVEL, STAGE_RANK } from './mastery'
+import { isFamilySolved } from './variants'
 
 /** Au-delà, refaire le même énoncé n'apprend plus rien : il en faut un autre, ou une autre explication. */
 const FAILURES_ALLOWED = 2
@@ -40,27 +41,27 @@ export function steadyAttempts({ exercises, attempts }: Pick<Workspace, 'exercis
 }
 
 /**
- * Dit si une compétence a donné tout ce que ses exercices permettent de prouver : solide, ou réussie seul quand il
+ * Dit si une compétence est tenue : solide, réussie vite et seul par un étudiant à l'aise, ou réussie seul quand il
  * n'existe pas deux exercices sérieux pour faire mieux. Sans exercice, elle ne retient pas la suite.
  */
 export function settledTest({ exercises, attempts }: Pick<Workspace, 'exercises' | 'attempts'>): (skill: Skill) => boolean {
   const serious = new Map<string, Exercise[]>()
   for (const e of exercises) {
-    if (e.final || e.stage === 'comprehension') continue
+    if (e.final || e.variantOf || e.stage === 'comprehension') continue
     for (const id of e.skillIds) serious.set(id, [...(serious.get(id) ?? []), ...(STAGE_RANK[e.stage] >= STAGE_RANK.intermediaire ? [e] : [])])
   }
   return ({ id }) => {
     const own = serious.get(id)
     if (!own) return true
     const { level } = skillMastery(id, attempts)
-    return level >= SOLID_LEVEL || (level === SOLID_LEVEL - 1 && own.length < 2 && own.every((e) => attemptsOn(e.id, attempts).some(isProof)))
+    return level >= SOLID_LEVEL || isFluent(id, attempts) || (level === SOLID_LEVEL - 1 && own.length < 2 && own.every((e) => isFamilySolved(e, { exercises, attempts })))
   }
 }
 
 export interface ChapterFocus {
   essentials: Skill[]
-  /** Parmi eux, ceux qui sont solides. */
-  solid: number
+  /** Parmi eux, ceux qui sont tenus, preuve à l'appui : une compétence sans exercice laisse passer la suite, elle n'est pas tenue pour autant. */
+  held: number
   /** Compétences qui attendent leur tour. */
   waiting: Skill[]
   /** Épreuve finale : cachée, ouverte (l'essentiel est solide), ou déjà faite. */
@@ -80,7 +81,7 @@ export function chapterFocus({ chapters, skills, exercises, attempts }: Data, ch
   const final = exercise ? { exercise, state: attemptsOn(exercise.id, attempts).length > 0 ? ('faite' as const) : ready ? ('ouverte' as const) : ('cachee' as const) } : null
   const reached = !ready || final?.state === 'ouverte' ? 0 : own.every((s) => rankOf(s) > 1 || isSettled(s)) ? 2 : 1
   const isKnown = chapters.some((c) => c.id === chapterId && c.status === 'connu')
-  return { essentials, solid: essentials.filter((s) => skillMastery(s.id, attempts).level >= SOLID_LEVEL).length, waiting: isKnown ? [] : own.filter((s) => rankOf(s) > reached), final, secured: ready && final?.state !== 'ouverte' }
+  return { essentials, held: essentials.filter((s) => isSettled(s) && attemptsForSkill(s.id, attempts).some(isProof)).length, waiting: isKnown ? [] : own.filter((s) => rankOf(s) > reached), final, secured: ready && final?.state !== 'ouverte' }
 }
 
 /** Chapitres triés, parmi ceux qui ont des compétences. */

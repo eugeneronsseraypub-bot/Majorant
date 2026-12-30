@@ -11,6 +11,7 @@ import { formatMinutes, formatShortDate } from '../domain/dates'
 import { aboutOf } from '../pedagogy/acquaintance'
 import { buildDayPlan } from '../planning/engine'
 import { basisOf } from '../planning/voice'
+import { isCold } from '../planning/launch'
 import { dailyWord } from '../planning/welcome'
 import { sendQuestion } from '../relay/chat-service'
 import { syncVoice } from '../relay/voice-service'
@@ -117,7 +118,7 @@ export function JarvisHeader() {
   const { reaction, accessories, prefs } = useMascot('jarvis')
   const { voice } = useVoiceState()
   const launched = launchedOn(today, useLaunches())
-  const cold = !launched && plan.doneMinutes === 0
+  const cold = isCold(launched, plan.doneMinutes)
   const word = useMemo(() => dailyWord(ws, new Date(), first, launched, prefs.humor, voice, prefs.demand), [ws, first, launched, prefs.humor, prefs.demand, voice])
   const stern = reaction.big ? null : word.stern
   const event = reaction.line && !stern && !['mission', 'matin', 'libre', 'pas-assez'].includes(reaction.situation)

@@ -8,7 +8,7 @@ import { addDays } from '../src/domain/dates'
 import type { Attempt, Exercise, Workspace } from '../src/domain/schema'
 import { pick } from '../src/pedagogy/choice'
 import { errorCycle } from '../src/pedagogy/error-cycle'
-import { skillMastery, SOLID_LEVEL } from '../src/pedagogy/mastery'
+import { isFluent, skillMastery, SOLID_LEVEL } from '../src/pedagogy/mastery'
 import { exerciseState } from '../src/pedagogy/picked'
 import { chapterFocus, cueOf, cuesOf, exampleOf, isHidden, isSpent, servesOf, sortedShare } from '../src/pedagogy/priority'
 import { chapterProgress } from '../src/pedagogy/progress'
@@ -57,7 +57,9 @@ describe('chapitre trié', () => {
     expect(new Set(items(ws).map((i) => i.skillId))).toEqual(new Set(['k0']))
     const ahead = trainingOf(ws, today, () => 0).ahead(600, new Set())
     expect([...items(ws), ...ahead].map((i) => i.skillId)).toEqual(['k0', 'k1'])
-    expect(chapterFocus(ws, 'c')).toMatchObject({ solid: 0, waiting: [{ id: 'k2' }, { id: 'k3' }], final: { state: 'cachee' } })
+    expect(chapterFocus(ws, 'c')).toMatchObject({ held: 0, waiting: [{ id: 'k2' }, { id: 'k3' }], final: { state: 'cachee' } })
+    // Une méthode sans exercice ne retient pas la suite, mais elle n'est pas annoncée comme tenue.
+    expect(chapterFocus({ ...ws, exercises: [] }, 'c')).toMatchObject({ held: 0 })
     expect(chapterPaces(ws, today)).toMatchObject([{ skills: 2, sorted: true }])
   })
   it('commence par l’exercice, sans récitation ni question de compréhension, et dit à quoi il sert', () => {
@@ -103,7 +105,7 @@ describe('chapitre trié', () => {
   })
   it('transmet le tri à Jarvis', () => {
     const [own] = buildDossier(sorted(), noon(today), today).chapitres
-    expect(own).toMatchObject({ tri: { essentiels: 2, essentiels_solides: 0 }, competences: [{ rang: 'essentiel', sert_a: 'Tombé au devoir 0' }, { rang: 'essentiel' }, { rang: 'utile' }, { rang: 'bonus' }] })
+    expect(own).toMatchObject({ tri: { essentiels: 2, essentiels_tenus: 0 }, competences: [{ rang: 'essentiel', sert_a: 'Tombé au devoir 0' }, { rang: 'essentiel' }, { rang: 'utile' }, { rang: 'bonus' }] })
     expect(describeThread(sorted(), 'competence:k0', today)!.context).toContain('Rang dans le chapitre : essentiel. Tombé au devoir 0.')
   })
   it('laisse un chapitre non trié comme avant', () => {
@@ -246,13 +248,38 @@ describe('avancer vite dans un chapitre', () => {
   it('annonce les exercices et le temps jusqu’à l’épreuve finale, au rythme réel', () => {
     const base = sorted()
     const ws = { ...base, exercises: base.exercises.map((e) => ({ ...e, targetMinutes: 20 })) }
-    expect(roadToFinal(ws, 'c', today)).toEqual({ exercises: 4, minutes: 80 })
-    expect(roadToFinal({ ...ws, attempts: solid('k0') }, 'c', today)).toEqual({ exercises: 2, minutes: 40 })
-    expect(roadToFinal({ ...ws, exercises: [...ws.exercises, { ...wide(['k0', 'k1']), targetMinutes: 20 }] }, 'c', today)).toEqual({ exercises: 3, minutes: 60 })
+    // Quatre exercices et l'épreuve, vingt minutes chacun, et moitié plus pour corriger et reprendre.
+    expect(roadToFinal(ws, 'c', today)).toEqual({ exercises: 5, minutes: 150 })
+    expect(roadToFinal({ ...ws, attempts: solid('k0') }, 'c', today)).toEqual({ exercises: 3, minutes: 90 })
+    expect(roadToFinal({ ...ws, exercises: [...ws.exercises, { ...wide(['k0', 'k1']), targetMinutes: 20 }] }, 'c', today)).toEqual({ exercises: 4, minutes: 120 })
     expect(roadToFinal({ ...ws, attempts: [...solid('k0'), ...solid('k1')] }, 'c', today)).toBeNull()
-    const slow = [1, 2, 3].map((n) => attempt({ chapterId: 'd', skillIds: [], minutes: 30, targetMinutes: 20, date: addDays(today, -n) }))
-    expect([realPace(slow), realPace(slow.slice(1))]).toEqual([1.5, 1])
-    expect(roadToFinal({ ...ws, attempts: slow }, 'c', today)).toEqual({ exercises: 4, minutes: 120 })
+    // Un exercice réussi et un raté chaque jour, vingt minutes chacun, puis vingt minutes de correction à l'écran.
+    const days = [1, 2, 3, 4].map((n) => addDays(today, -n))
+    const spans = days.map((date, i) => ({ id: `s${i}`, date, kind: 'ecran' as const, key: '', start: new Date(`${date}T19:00:00`).toISOString(), end: new Date(`${date}T19:20:00`).toISOString(), createdAt: '', updatedAt: '' }))
+    const attempts = days.flatMap((date) => (['reussi', 'echec'] as const).map((result, i) => attempt({ chapterId: 'd', skillIds: [], result, minutes: 20, targetMinutes: 20, date, createdAt: new Date(`${date}T${i === 0 ? '18:40' : '19:00'}:00`).toISOString() })))
+    expect([realPace({ attempts, spans }, today), realPace({ attempts: attempts.slice(2), spans }, today), realPace({ attempts, spans }, addDays(today, 40))]).toEqual([3, 1.5, 1.5])
+    expect(roadToFinal({ ...ws, attempts, spans }, 'c', today)).toEqual({ exercises: 5, minutes: 300 })
+  })
+  it('réussi seul, vite et sans faute : passe à la suite sans deuxième exercice, sans changer le niveau', () => {
+    const quick = (k: string, n: number, v: Partial<Attempt> = {}) => attempt({ targetId: `q${n}`, skillIds: [k], stage: 'intermediaire', minutes: 15, targetMinutes: 20, date: addDays(today, -1), createdAt: `${addDays(today, -1)}T1${n}:00:00.000Z`, ...v })
+    const run = [quick('k0', 1), quick('k1', 2), quick('k9', 3)]
+    const state = (attempts: Attempt[]) => chapterFocus(sorted({ attempts }), 'c')!.final!.state
+    expect(['k0', 'k1'].map((k) => isFluent(k, run))).toEqual([true, true])
+    expect(skillMastery('k0', run)).toMatchObject({ level: 2, missing: 'Réussis seul un deuxième exercice.' })
+    expect(state(run)).toBe('ouverte')
+    expect(items(sorted({ attempts: run })).map((i) => i.key)).toEqual(['final:fin'])
+    // Il manque un exercice à la série, une durée, la vitesse, l'autonomie, ou l'un d'eux est trop facile : rien n'est sauté.
+    for (const slow of [run.slice(0, 2), run.map((a) => ({ ...a, minutes: null })), run.map((a) => ({ ...a, minutes: 25 })), run.map((a, i) => (i === 2 ? { ...a, autonomy: 'indice' as const } : a)), run.map((a) => ({ ...a, stage: 'application' as const }))]) {
+      expect(isFluent('k0', slow)).toBe(false)
+      expect(state(slow)).toBe('cachee')
+    }
+    // Raté depuis : la méthode redemande une preuve, les autres restent tenues.
+    const missed = [...run, quick('k0', 4, { result: 'echec' })]
+    expect(['k0', 'k1'].map((k) => isFluent(k, missed))).toEqual([false, true])
+    // Elle revient une semaine plus tard.
+    const later = sorted({ attempts: [...run, attempt({ targetId: 'fin', skillIds: ['k0', 'k1'], stage: 'difficile', date: addDays(today, -1) })] })
+    expect(items(later, addDays(today, 2)).filter((i) => i.skillId).length).toBe(0)
+    expect(items(later, addDays(today, 8))[0]).toMatchObject({ skillId: 'k0' })
   })
   it('n’annonce rien dans un chapitre connu ou non trié', () => {
     const ws = sorted()
@@ -320,12 +347,12 @@ describe('avancer vite dans un chapitre', () => {
     const paper = exercise({ id: 'annale', title: 'DS 1, exercice 2', stage: 'transversal', skillIds: ['k0'] })
     const ws = { ...base, exercises: [...base.exercises, paper] }
     const missed = { ...ws, attempts: [...solid('k0'), ...solid('k1'), tried(paper, today, 'echec')] }
-    expect(chapterFocus(missed, 'c')).toMatchObject({ solid: 2, final: { state: 'ouverte' } })
+    expect(chapterFocus(missed, 'c')).toMatchObject({ held: 2, final: { state: 'ouverte' } })
     // Le lendemain, la méthode à travailler passe avant celle de l'annale ratée.
     expect(items({ ...ws, attempts: [...solid('k0'), tried(paper, addDays(today, -1), 'echec')] })[0]).toMatchObject({ skillId: 'k1' })
     const final = ws.exercises.find((e) => e.id === 'fin')!
     const lost = { ...ws, attempts: [...solid('k0'), ...solid('k1'), tried(final, addDays(today, -1), 'echec')] }
-    expect(chapterFocus(lost, 'c')).toMatchObject({ solid: 2, secured: true })
+    expect(chapterFocus(lost, 'c')).toMatchObject({ held: 2, secured: true })
     expect(items(lost).filter((i) => i.key.startsWith('skill:'))).toEqual([])
     // Le niveau affiché garde la trace de l'échec : le barème ne change pas.
     expect(skillMastery('k0', missed.attempts)).toMatchObject({ failedStage: 'transversal' })

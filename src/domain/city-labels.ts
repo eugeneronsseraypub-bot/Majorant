@@ -19,13 +19,14 @@ export const workLabels: Record<WorkId, { name: string; role: string }> = {
   train: { name: 'Train', role: 'Un train plus long : la gare échange davantage.' },
   monument: { name: 'Tour de l’horloge', role: 'Plus de pièces chaque jour. Chaque niveau la rend plus haute.' },
 }
+/** Un nom tous les trois niveaux de la ville. */
+const rankNames = ['Hameau', 'Village', 'Bourg', 'Petite ville', 'Ville', 'Grande ville', 'Cité', 'Métropole', 'Capitale'] as const
+export const rankName = (rank: number) => rankNames[Math.min(rankNames.length - 1, Math.floor((rank - 1) / 3))]!
 export const decorLabels: Record<DecorId, string> = {
   banc: 'Bancs de cuivre', fanion: 'Fanions', parterre: 'Parterres', horloge: 'Horloge de rue', haie: 'Haies taillées', etal: 'Étals',
   fontaine: 'Fontaine', kiosque: 'Kiosque à musique', automate: 'Automate', bassin: 'Bassin', verger: 'Verger', oiseaux: 'Oiseaux mécaniques',
   dirigeable: 'Dirigeable', feux: 'Feux d’artifice', neige: 'Neige', aurore: 'Aurore',
 }
-export const rarityLabels = { commun: 'Commun', rare: 'Rare', epique: 'Épique' } as const
-export const chestLabels = { simple: 'Coffre simple', beau: 'Beau coffre', grand: 'Grand coffre' } as const
 export const goodLabels: Record<GoodId, string> = { metal: 'Métal', vivres: 'Vivres' }
 export const modeLabels: Record<SteamMode, string> = { priorite: 'D’abord', normal: 'Normal', arret: 'Arrêt' }
 export const contractLabels: Record<ContractKind, (target: number) => string> = {

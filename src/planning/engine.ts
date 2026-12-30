@@ -3,7 +3,7 @@
  * de choses à faire. Fonctions pures et déterministes ; chaque élément porte la
  * raison de son rang, affichée telle quelle à l'étudiant.
  */
-import { addDays, clockToMinutes, daysBetween, formatDueDate, minutesOfDay, toISODate, weekdayOf, type ISODate } from '../domain/dates'
+import { clockToMinutes, daysBetween, formatDueDate, minutesOfDay, toISODate, weekdayOf, type ISODate } from '../domain/dates'
 import type { Deadline, Exercise, Task, Workspace } from '../domain/schema'
 import { errorCycle } from '../pedagogy/error-cycle'
 import { isWeakChapter } from '../pedagogy/mastery'
@@ -11,6 +11,7 @@ import { CHAPTER_METHOD, ERROR_METHOD, practiceMethod, taskMethods } from '../pe
 import { pickedExercises, pickedReason } from '../pedagogy/picked'
 import { STAGE_MINUTES } from '../pedagogy/durations'
 import { ERROR_REVIEW_MINUTES } from '../pedagogy/spaced-repetition'
+import { doneMinutesOn } from '../pedagogy/work-time'
 import { remainingStudyMinutes, slotsOn } from './timetable'
 import { examOf } from './pathway'
 import { activityMinutes, EXAM_BONUS, trainingOf, type Training } from './training'
@@ -260,24 +261,6 @@ export function firstIn(ws: Workspace, now: Date, subjectId: string, done?: stri
 }
 
 const byScore = (a: WorkItem, b: WorkItem) => b.score - a.score || a.minutes - b.minutes || a.key.localeCompare(b.key)
-
-/** Temps noté un jour donné : durée du minuteur si elle existe, sinon durée prévue de la tâche. */
-export function doneMinutesOn(ws: Workspace, today: ISODate): number {
-  const tasks = ws.tasks.filter((t) => t.completedAt !== null && toISODate(new Date(t.completedAt)) === today)
-  const reviews = ws.reviews.filter((r) => r.date === today)
-  const attempts = ws.attempts.filter((a) => a.date === today)
-  return (
-    tasks.reduce((s, t) => s + (t.spentMinutes ?? t.estimatedMinutes), 0) +
-    reviews.reduce((s, r) => s + r.minutes, 0) +
-    attempts.reduce((s, a) => s + (a.minutes ?? 0), 0)
-  )
-}
-
-export function doneMinutesBetween(ws: Workspace, from: ISODate, to: ISODate): number {
-  let total = 0
-  for (let day = from; day <= to; day = addDays(day, 1)) total += doneMinutesOn(ws, day)
-  return total
-}
 
 /** Matière choisie par l'étudiant pour ce jour. Le lendemain, l'ordre de l'application reprend. */
 export function focusOf({ settings: { focus }, subjects }: Pick<Workspace, 'settings' | 'subjects'>, today: ISODate): string | null {

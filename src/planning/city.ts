@@ -10,16 +10,20 @@ import { addDays, toISODate, type ISODate } from '../domain/dates'
 import type { CityMove, CityReport, CityState, ErrorEntry, Workspace } from '../domain/schema'
 import { errorState } from '../pedagogy/error-cycle'
 import { isProof, STAGE_RANK } from '../pedagogy/mastery'
-import { nextChest, chestTier } from './city-chest'
+import { doneMinutesOn, growthOn, longestOn, practiceMinutesOn } from '../pedagogy/work-time'
+import { chestTier, earnsGift, giftKinds, type Feat } from './city-chest'
 import { cardOf } from './city-decisions'
+import { landFrom } from './city-rank'
 import { buildings, buildPrice, canPay, CHAPTER_START, FIRST_PLOTS, firstCity, GEARS_PER_FIXED_ERROR, GEARS_PER_HARD_PROOF, workPrice, type ChestTier, type Price } from './city-rules'
-import { causesOf, copyOf, isBroken, morning, night, play, repairPrice, steamIn, tradeLeft, tradePrice, type Cause, type Game } from './city-sim'
+import { causesOf, chestMinutes, copyOf, harvestOf, isBroken, morning, night, play, repairPrice, steamIn, tradeLeft, tradePrice, type Cause, type Game } from './city-sim'
 import { goalOn, type Demand } from './drive'
 
 export type SettledDay = Pick<Extract<CityMove, { kind: 'jour' }>, 'date' | 'minutes' | 'goal' | 'state'>
 
 export interface City {
   since: ISODate
+  /** Jour de la fondation : il ne compte pas contre la ville. */
+  isFirst: boolean
   /** `state.gears` compte ici les engrenages gagnés par le travail. */
   game: Game
   /** Terrains ouverts, et chapitres qui en ouvriront un : le plus avancé d'abord. */
@@ -31,30 +35,15 @@ export interface City {
   /** Ce que donnerait la nuit si plus rien n'était noté aujourd'hui. */
   tonight: CityReport
   /** Coffres à ouvrir, du plus ancien au plus récent ; celui du jour en dernier. */
-  chests: { date: ISODate; tier: ChestTier }[]
-  /** Prochain coffre du jour ; null si le plus grand est atteint, ou celui du jour déjà ouvert. */
-  nextChest: ReturnType<typeof nextChest>
+  chests: { date: ISODate; tier: ChestTier; minutes: number }[]
+  /** Bâtiments offerts à poser, du plus ancien au plus récent. */
+  gifts: { date: ISODate; minutes: number }[]
+  /** La journée en cours, pour le coffre et le bâtiment offert. */
+  feat: Feat
   toSettle: SettledDay[]
 }
 
 type Step = { at: number } & ({ minutes: number } | { move: CityMove })
-
-/** Travail noté par jour : même décompte que `doneMinutesOn`, lu une seule fois. */
-function notesByDay(ws: Workspace): Map<ISODate, { at: number; minutes: number }[]> {
-  const days = new Map<ISODate, { at: number; minutes: number }[]>()
-  const add = (date: ISODate, stamp: string, minutes: number) => {
-    // Noté le lendemain, le travail compte pour le soir du jour où il a été fait.
-    const at = clampTo(date, Date.parse(stamp))
-    const list = days.get(date)
-    if (list) list.push({ at, minutes })
-    else days.set(date, [{ at, minutes }])
-  }
-  for (const a of ws.attempts) add(a.date, a.createdAt, a.minutes ?? 0)
-  for (const r of ws.reviews) add(r.date, r.createdAt, r.minutes)
-  for (const t of ws.tasks) if (t.completedAt !== null) add(toISODate(new Date(t.completedAt)), t.completedAt, t.spentMinutes ?? t.estimatedMinutes)
-  return days
-}
-const clampTo = (date: ISODate, at: number) => Math.min(Date.parse(`${date}T23:59:59.999`), Math.max(Date.parse(`${date}T00:00:00`), at))
 
 /** Null tant que la ville n'est pas fondée. */
 export function cityOf(ws: Workspace, now: Date, demand: Demand = 2): City | null {
@@ -63,8 +52,7 @@ export function cityOf(ws: Workspace, now: Date, demand: Demand = 2): City | nul
   const today = toISODate(now)
   // Une horloge reculée ne doit pas laisser la ville sans journée.
   const last = today < founded.date ? founded.date : today
-  const notes = notesByDay(ws)
-  const minutesOn = (date: ISODate) => (notes.get(date) ?? []).reduce((sum, n) => sum + n.minutes, 0)
+  const minutesOn = (date: ISODate) => doneMinutesOn(ws, date)
   const settled = new Map<ISODate, SettledDay>()
   const moves = new Map<ISODate, CityMove[]>()
   for (const move of ws.city) {
@@ -87,7 +75,8 @@ export function cityOf(ws: Workspace, now: Date, demand: Demand = 2): City | nul
   let game: Game
   for (;;) {
     game = morning(state, date, goalOf)
-    const steps: Step[] = [...(notes.get(date) ?? []), ...(moves.get(date) ?? []).map((move) => ({ at: Date.parse(move.createdAt), move }))]
+    Object.assign(game.day, { longest: longestOn(ws, date), practice: practiceMinutesOn(ws, date) })
+    const steps: Step[] = [...growthOn(ws, date), ...(moves.get(date) ?? []).map((move) => ({ at: Date.parse(move.createdAt), move }))]
     for (const step of steps.sort((a, b) => a.at - b.at)) {
       if ('move' in step) play(game, step.move)
       // Le jour de la fondation, seul compte ce qui est noté après elle.
@@ -103,11 +92,16 @@ export function cityOf(ws: Workspace, now: Date, demand: Demand = 2): City | nul
   const causes = causesOf(game)
   game.state.gears += gearsFrom(ws, founded.date)
   const { day } = game
-  const tier = day.opened ? null : chestTier(day.minutes, day.goal)
+  const feat: Feat = { minutes: Math.round(day.minutes), longest: day.longest, practice: day.practice }
+  const tier = day.opened ? null : chestTier(date, feat.minutes)
+  const land = landOf(ws)
   return {
-    since: founded.date, game, causes, tonight, toSettle, ...landOf(ws),
-    chests: [...game.state.chests, ...(tier ? [{ date, tier }] : [])],
-    nextChest: day.opened ? null : nextChest(day.minutes, day.goal),
+    since: founded.date, isFirst: date === founded.date, game, causes, tonight, toSettle, ...land,
+    // Un terrain construit reste ouvert, même si l'essai ou le chapitre qui l'avait gagné est retiré.
+    plots: Math.max(land.plots + landFrom(game.state.rank), ...game.state.plots.map((p) => p.n + 1)),
+    chests: [...game.state.chests.map((c) => ({ ...c, minutes: chestMinutes(c) })), ...(tier ? [{ date, tier, minutes: feat.minutes }] : [])],
+    gifts: [...(game.state.gifts ?? []), ...(!day.gifted && earnsGift(feat) ? [{ date, minutes: feat.minutes }] : [])],
+    feat,
   }
 }
 
@@ -140,6 +134,9 @@ export function landOf({ chapters, skills, attempts }: Pick<Workspace, 'chapters
   return { plots, nextPlots: nextPlots.sort((a, b) => a.missing - b.missing), proven: skills.filter((s) => proven.has(s.id)).length }
 }
 
+/** En dessous d'une pièce ou d'une barre, il n'y a rien à ramasser. */
+export const canHarvest = ({ coins, metal }: { coins: number; metal: number }) => coins >= 1 || metal >= 1
+
 /** Ce qui empêche une décision, en une phrase ; null si elle est possible. L'écran grise le bouton, le journal refuse. */
 export function refusal(city: City, move: CityMove): string | null {
   const { game, plots } = city
@@ -147,6 +144,8 @@ export function refusal(city: City, move: CityMove): string | null {
   const plot = 'plot' in move ? state.plots.find((p) => p.n === move.plot) : undefined
   const short = (price: Price) => (canPay(state, price) ? null : `Il te manque ${missingOf(state, price)}.`)
   switch (move.kind) {
+    case 'recolter':
+      return state.plots.some((p) => move.plots.includes(p.n) && canHarvest(harvestOf(state, p))) ? null : 'Rien à ramasser.'
     case 'construire':
       return plot ? 'Ce terrain est déjà construit.' : move.plot >= plots ? 'Ce terrain n’est pas encore ouvert.' : short(buildPrice(move.building, 0))
     case 'ameliorer':
@@ -176,6 +175,13 @@ export function refusal(city: City, move: CityMove): string | null {
       return !state.contract || state.contract.chosen ? 'Le contrat de la semaine est déjà signé.' : null
     case 'coffre':
       return city.chests.some((c) => c.date === move.date) ? null : 'Ce coffre est déjà ouvert.'
+    case 'poser': {
+      const gift = city.gifts.find((g) => g.date === move.date)
+      if (!gift) return 'Ce bâtiment est déjà posé.'
+      if (!giftKinds(gift.minutes).includes(move.building)) return 'Ce bâtiment n’est pas offert.'
+      if (plot) return plot.kind !== move.building ? 'Ce terrain est déjà construit.' : isBroken(plot) ? 'Répare-le d’abord.' : null
+      return move.plot >= plots ? 'Ce terrain n’est pas encore ouvert.' : null
+    }
     case 'fondation':
     case 'jour':
       return null

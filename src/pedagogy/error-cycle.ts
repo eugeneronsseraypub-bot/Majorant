@@ -11,7 +11,7 @@ import { addDays, daysBetween, toISODate, type ISODate } from '../domain/dates'
 import { errorCategoryAdvice, stageLabels } from '../domain/labels'
 import type { Attempt, ErrorEntry, Exercise, Knowledge, Workspace } from '../domain/schema'
 import { fits, pick, type Recommendation } from './choice'
-import { attemptsForSkill, attemptsOn, isProof, isRecallable, isSlow, STAGE_RANK } from './mastery'
+import { attemptsForSkill, attemptsOn, isProof, isRecallable, isSlow, sameExercise, STAGE_RANK } from './mastery'
 
 /** Délai minimal entre l'exercice qui corrige et celui qui vérifie. */
 export const VERIFY_AFTER_DAYS = 3
@@ -66,7 +66,7 @@ export function errorState(error: ErrorEntry, { attempts, skills, knowledge }: C
 
   const [first] = proofs
   if (first) {
-    const verified = proofs.some((a, i) => proofs.slice(i + 1).some((b) => b.targetId !== a.targetId && daysBetween(a.date, b.date) >= VERIFY_AFTER_DAYS))
+    const verified = proofs.some((a, i) => proofs.slice(i + 1).some((b) => sameExercise(b) !== sameExercise(a) && daysBetween(a.date, b.date) >= VERIFY_AFTER_DAYS))
     if (verified) return { ...none, phase: 'corrigee' }
     return { ...none, phase: 'verification', verifyOn: addDays(first.date, VERIFY_AFTER_DAYS), usedId: first.targetId }
   }

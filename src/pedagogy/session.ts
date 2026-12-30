@@ -9,10 +9,11 @@ import { exerciseStages, type Attempt, type AttemptStage, type Exercise, type Kn
 import { fits, pick, triedOn, type Recommendation } from './choice'
 import { isToLearn, isUsedWell } from './course-role'
 import { correctionStep, openCycles, type ErrorCycle } from './error-cycle'
-import { attemptsForSkill, attemptsOn, isProof, isRecallable, knowledgeState, MAX_LEVEL, skillMastery, SOLID_LEVEL, STAGE_RANK, streakIn, type SkillMastery } from './mastery'
+import { attemptsForSkill, attemptsOn, isCorrected, isFluent, isProof, isRecallable, knowledgeState, MAX_LEVEL, skillMastery, SOLID_LEVEL, STAGE_RANK, streakIn, type SkillMastery } from './mastery'
 import { pickedExercises, pickedReason } from './picked'
 import { isSpent } from './priority'
 import { isFromSheet } from './source'
+import { isFamilySolved } from './variants'
 
 export const SESSION_STEPS = 1 + exerciseStages.length
 /** Au-delà, insister fatigue sans apprendre. */
@@ -93,7 +94,7 @@ function exerciseStep(ws: Workspace, skill: Skill, own: Attempt[], stage: Exerci
   if (own.some((a) => isProof(a) && STAGE_RANK[a.stage] > STAGE_RANK[stage])) return { stage, state: 'validee', detail: 'Couverte par une étape plus difficile' }
   const available = ws.exercises.filter((e) => e.stage === stage && e.skillIds.includes(skill.id)).length
   const last = own.findLast((a) => a.stage === stage)
-  if (last) return { stage, state: 'a_faire', detail: last.result === 'partiel' ? 'Partiel : à réussir en entier' : last.autonomy === 'seul' ? 'Rédaction à reprendre' : 'Réussi avec aide : à refaire seul' }
+  if (last) return { stage, state: 'a_faire', detail: isCorrected(last) ? 'Corrigé lu : à refaire seul' : last.result === 'partiel' ? 'Partiel : à réussir en entier' : last.autonomy === 'seul' ? 'Rédaction à reprendre' : 'Réussi avec aide : à refaire seul' }
   if (available === 0) return { stage, state: stage === 'comprehension' ? 'absente' : 'a_faire', detail: 'Aucun exercice enregistré' }
   return { stage, state: 'a_faire', detail: available > 1 ? `${available} exercices disponibles` : '1 exercice disponible' }
 }
@@ -107,11 +108,13 @@ export function pauseReason(skillId: string, attempts: Attempt[], today: ISODate
 
 /**
  * Exercices de TD, de DM ou de DS de cette compétence que l'étudiant n'a pas encore réussis seul. Une fois un
- * exercice intermédiaire réussi, les applications directes de la feuille n'apprendraient plus rien.
+ * exercice intermédiaire réussi, les applications directes de la feuille n'apprendraient plus rien. Une méthode
+ * réussie vite et seul n'en garde que les plus durs : personne ne finit tous les exercices d'une feuille.
  */
 export function sheetsLeft(ws: Workspace, skill: Skill): Exercise[] {
   const isPast = attemptsForSkill(skill.id, ws.attempts).some((a) => isProof(a) && STAGE_RANK[a.stage] >= STAGE_RANK.intermediaire)
-  return ws.exercises.filter((e) => e.skillIds.includes(skill.id) && !e.final && !(isPast && STAGE_RANK[e.stage] < STAGE_RANK.intermediaire) && isFromSheet(e, ws.documents) && !attemptsOn(e.id, ws.attempts).some(isProof))
+  const least = isFluent(skill.id, ws.attempts) ? STAGE_RANK.difficile : isPast ? STAGE_RANK.intermediaire : 0
+  return ws.exercises.filter((e) => e.skillIds.includes(skill.id) && !e.final && STAGE_RANK[e.stage] >= least && isFromSheet(e, ws.documents) && !isFamilySolved(e, ws))
 }
 
 /** Dernier exercice qui a coincé : pas réussi, ou réussi avec de l'aide. */
@@ -245,6 +248,7 @@ export function verdict(a: Attempt): string {
   if (a.targetType === 'connaissance') {
     return a.result === 'reussi' ? 'Exact. Deux jours différents sont nécessaires.' : a.result === 'partiel' ? 'Incomplet : à reprendre.' : 'Pas su : à reprendre.'
   }
+  if (isCorrected(a)) return 'Corrigé lu : à refaire seul, avec d’autres valeurs.'
   if (a.result !== 'reussi') return a.result === 'partiel' ? 'Partiel : ne prouve rien.' : 'Échec noté dans le carnet.'
   if (a.autonomy !== 'seul') return 'Réussi avec aide : ne compte pas comme preuve.'
   if (a.writing === 'insuffisante') return 'Rédaction insuffisante : ne compte pas comme preuve.'

@@ -12,6 +12,15 @@ export const WANTED_LEVEL = 'Niveau voulu : fins de TD, annales de DS, puis hors
 export const FINAL_METHOD = 'Comme en devoir : seul, sans cours, au chrono. Rédige tout, même incomplet.'
 export const EXPLAIN_METHOD = 'Dis d’abord la ligne où tu bloques, avec tes mots.'
 
+export const VARIANT_METHOD = 'Corrigé fermé : mêmes étapes, autres valeurs. Tout seul, jusqu’au bout.'
+/** Ce que l'étudiant voit de sa demande, puis ce que Claude reçoit en plus de l'exercice. */
+export const VARIANT_QUESTION = 'Explique-moi ce corrigé étape par étape, puis donne-moi le même exercice avec d’autres valeurs.'
+export const VARIANT_REQUEST = [
+  'Il a cherché, il bloque, et il lit le corrigé en ce moment. Fais ces deux choses, sans lire le dossier.',
+  '1. « mettre_dans_la_liste » : écris le même exercice avec d’autres valeurs. Mêmes questions, même méthode, même difficulté, mais des données (nombres, fonction, suite, hypothèse) assez différentes pour que rien ne se recopie. Choisis-les pour que les calculs tombent juste, et refais-les en entier avant d’écrire. Énoncé complet, sans renvoi à l’original. Corrigé rédigé étape par étape.',
+  '2. « repondre » : explique le corrigé de l’exercice d’origine, étape par étape : ce qu’on fait, pourquoi on y pense, et la ligne où l’on bloque d’habitude. Si le corrigé enregistré est faux, dis-le et corrige-le. Douze lignes au plus. Ne donne pas la variante dans la réponse.',
+].join('\n')
+
 const stageMethods: Record<AttemptStage, string> = {
   theorie: 'Récite d’abord le cours utile sans support, puis fais l’exercice.',
   comprehension: 'Explique la réponse à voix haute, avec un exemple et un contre-exemple.',

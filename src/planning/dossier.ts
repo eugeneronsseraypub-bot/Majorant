@@ -126,7 +126,7 @@ export function buildDossier(ws: Workspace, now: Date, today: ISODate, tone?: Re
           maitrise_pct: mastery === null ? null : Math.round(mastery * 100),
           competences_maitrisees: ws.skills.filter((s) => s.chapterId === c.id && skillMastery(s.id, ws.attempts).level === MAX_LEVEL).length,
           /** Chapitre trié d'après ses DS et ses TD : l'utile et le bonus attendent que l'essentiel soit solide. */
-          ...(focus && { tri: { essentiels: focus.essentials.length, essentiels_solides: focus.solid, epreuve_finale: focus.final && { cachee: 'cachée jusqu’à ce que l’essentiel soit solide', ouverte: 'à faire maintenant, seul et au chrono', faite: 'faite' }[focus.final.state] } }),
+          ...(focus && { tri: { essentiels: focus.essentials.length, essentiels_tenus: focus.held, epreuve_finale: focus.final && { cachee: 'cachée jusqu’à ce que l’essentiel soit solide', ouverte: 'à faire maintenant, seul et au chrono', faite: 'faite' }[focus.final.state] } }),
           // Chapitre connu : seulement ce qui a été testé, sinon la liste ferait croire que tout reste à faire.
           competences: ws.skills
             .filter((s) => s.chapterId === c.id && (c.status !== 'connu' || skillMastery(s.id, ws.attempts).level > 0))

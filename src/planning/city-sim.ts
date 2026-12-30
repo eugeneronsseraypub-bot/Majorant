@@ -5,14 +5,15 @@
  */
 import { addDays, weekdayOf, type ISODate } from '../domain/dates'
 import type { BuildingId, CityMove, CityOffer, CityPlot, CityReport, CityState, DayGrade, GoodId, ModEffect } from '../domain/schema'
-import { chestGain, chestTier } from './city-chest'
+import { chestGain, chestTier, earnsGift, lossOf, type Feat } from './city-chest'
 import { cardOf, CARD_MEMORY, drawCard, type Effect } from './city-decisions'
 import { randomFrom } from './city-random'
+import { promote } from './city-rank'
 import {
-  BLOCK, blockOf, BOILER_BONUS, BROKEN_FACTOR, buildings, buildPrice, BUY_FACTOR, COINS_BASE, COINS_PER_PERSON, contractTiers, decorCharm, decorRarity, firstMode,
-  DEMOLISH_REFUND, DEPOT_BONUS, EMPTY_DAY_LEAVE, FOOD_OUT, HOUSE_PLACES, LOSS_DAYS, MARKET_CLIENTS, MARKET_COINS, MAX_DAY_MINUTES, METAL_OUT, MONUMENT_BONUS, PARK_SMOKE,
-  PILOT_AFTER, PILOT_STEAM, QUOTA_COINS, QUOTA_SHARE, REPAIR, REPAIR_OUT, SHORT_DAY_TRUST, SPARE_STEAM_COINS, STORE_BASE, STORE_PER_LEVEL, taxOf, TRADE_OUT, tradePrices, TRAIN_TRADE,
-  TRUST_ARRIVE, TRUST_BASE, TRUST_FALL, TRUST_LEAVE, TRUST_RISE, WEAK_SHARE, WEAR_COLD, WEAR_RUN, workPrice, type Price,
+  ARRIVALS, BLOCK, blockOf, BOILER_BONUS, BROKEN_FACTOR, buildings, buildPrice, BUY_FACTOR, COINS_BASE, COINS_PER_PERSON, CHEST_MINUTES, contractTiers, decorCharm, decorRarity, duplicateMetal, firstMode,
+  DEMOLISH_REFUND, DEPOT_BONUS, EMPTY_DAY_LEAVE, FOOD_OUT, HOUSE_PLACES, LOSS_DAYS, LUCK, MARKET_CLIENTS, MARKET_COINS, MAX_DAY_MINUTES, METAL_OUT, MONUMENT_BONUS, NIGHT_SHARE, PARK_SMOKE,
+  PILOT_AFTER, PILOT_STEAM, QUOTA_COINS, QUOTA_SHARE, REPAIR, REPAIR_OUT, SHORT_DAY_TRUST, SPARE_STEAM_COINS, STORE_BASE, STORE_PER_LEVEL, streakBonus, taxOf, TRADE_OUT, tradePrices, TRAIN_TRADE,
+  TRUST_ARRIVE, TRUST_BASE, TRUST_FALL, TRUST_LEAVE, TRUST_RISE, GOOD_DAY_MINUTES, WEAR_COLD, WEAR_RUN, workPrice, type Price,
 } from './city-rules'
 
 export interface Quota {
@@ -22,7 +23,7 @@ export interface Quota {
   done: boolean
 }
 /** Ce qui repart de zéro chaque matin. */
-export interface Day {
+export interface Day extends Omit<Feat, 'minutes'> {
   date: ISODate
   /** Minutes visées ; zéro : rien n'est exigé, la ville ne peut rien perdre. */
   goal: number
@@ -38,6 +39,8 @@ export interface Day {
   decided: boolean
   /** Le coffre du jour est ouvert : il n'y en aura pas d'autre. */
   opened: boolean
+  /** Le bâtiment offert du jour est posé. */
+  gifted: boolean
   traded: number
 }
 export interface Game {
@@ -69,8 +72,9 @@ export const smokeIn = (state: CityState, block: number) => {
 }
 export const hasDepot = (state: CityState, plot: CityPlot) => state.plots.some((p) => p.kind === 'entrepot' && blockOf(p.n) === blockOf(plot.n))
 export const steamRate = (game: Game) => (1 + BOILER_BONUS * levelsOf(game.state, 'chaudiere', isOn)) * factorOf(game, 'vapeur')
+const momentum = (state: CityState) => 1 + streakBonus(state.streak)
 const monumentBonus = (state: CityState) => 1 + MONUMENT_BONUS * state.works.monument
-export const coinRate = (game: Game) => (COINS_BASE + COINS_PER_PERSON * game.state.people) * taxOf(game.state.trust) * factorOf(game, 'pieces') * monumentBonus(game.state)
+export const coinRate = (game: Game) => (COINS_BASE + COINS_PER_PERSON * game.state.people) * taxOf(game.state.trust) * factorOf(game, 'pieces') * monumentBonus(game.state) * momentum(game.state)
 export const heatOf = ({ state, day }: Game) => {
   const need = sum(state.plots.filter((p) => p.kind === 'immeuble').map((p) => buildings.immeuble.steam * p.level))
   return need === 0 ? 1 : sum(state.plots.filter((p) => p.kind === 'immeuble').map((p) => day.used[p.n] ?? 0)) / need
@@ -95,18 +99,66 @@ export const refundOf = (plot: CityPlot) => ({ coins: Math.floor(plot.paid.coins
 
 // Production
 
-function gain(game: Game, good: GoodId | 'coins', amount: number) {
+type Kept = 'coins' | 'metal'
+export const isLucky = (date: ISODate, plot: number) => randomFrom(`or:${date}:${plot}`)() < LUCK.chance
+
+/** Laisse une production dans son bâtiment, jusqu'à ce qu'on vienne la ramasser. */
+function leave({ day }: Game, plot: CityPlot, good: Kept, amount: number) {
+  if (amount <= 0) return
+  const lucky = isLucky(day.date, plot.n)
+  const { coins = 0, metal = 0, gold } = plot.ready ?? {}
+  plot.ready = { coins, metal, ...((gold || lucky) && { gold: true as const }) }
+  plot.ready[good] = cents(plot.ready[good] + amount * (lucky ? LUCK.factor : 1))
+}
+/** Les habitants paient dans tous les bâtiments ouverts ; le métal reste aux fonderies. */
+function spread(game: Game, good: Kept, amount: number) {
+  const { state } = game
+  const open = state.plots.filter((p) => isOn(p) && (p.kind === 'fonderie') === (good === 'metal'))
+  const total = sum(open.map((p) => p.level))
+  if (total === 0) state[good] = cents(state[good] + amount)
+  else for (const p of open) leave(game, p, good, (amount * p.level) / total)
+}
+/** Ce qu'un appui sur ce bâtiment ferait entrer en réserve. Le métal qui n'y tient pas reste sur place. */
+export function harvestOf(state: CityState, { ready }: CityPlot): { coins: number; metal: number; gold: boolean } {
+  return { coins: ready?.coins ?? 0, metal: Math.min(ready?.metal ?? 0, Math.max(0, storeOf(state) - state.metal)), gold: ready?.gold === true }
+}
+function harvest(state: CityState, plot: CityPlot) {
+  if (!plot.ready) return
+  const { coins, metal } = harvestOf(state, plot)
+  state.coins = cents(state.coins + coins)
+  state.metal = cents(state.metal + metal)
+  const rest = cents(plot.ready.metal - metal)
+  if (rest > 0) plot.ready = { coins: 0, metal: rest }
+  else delete plot.ready
+}
+/** Tout ce que la ville possède, ramassé ou non. */
+export const wealthOf = (state: CityState, good: Kept) => state[good] + sum(state.plots.map((p) => p.ready?.[good] ?? 0))
+/** Paie avec la réserve, puis avec ce qui attend dans les bâtiments. Jamais sous zéro : un travail effacé après coup peut laisser moins que prévu. */
+function spend(state: CityState, good: Kept, amount: number) {
+  let due = amount
+  const take = (have: number) => {
+    const part = Math.min(have, due)
+    due -= part
+    return cents(have - part)
+  }
+  state[good] = take(state[good])
+  for (const p of state.plots) if (p.ready && due > 0) p.ready[good] = take(p.ready[good])
+}
+
+/** `plot` : le bâtiment qui a produit. Sans lui, c'est toute la ville qui paie. */
+function gain(game: Game, good: GoodId | 'coins', amount: number, plot?: CityPlot) {
   const { state, day } = game
   day.made[good] = cents(day.made[good] + amount)
-  if (good === 'coins') state.coins = cents(state.coins + amount)
-  else {
-    state[good] = cents(Math.min(Math.max(storeOf(state), state[good]), state[good] + amount))
-    advance(game, good, amount)
-    const { quota } = day
-    if (quota?.good === good && !quota.done && day.made[good] >= quota.target) {
-      quota.done = true
-      state.coins = cents(state.coins + quota.coins)
-    }
+  // Les vivres vont droit à la réserve : un oubli ne doit affamer personne.
+  if (good === 'vivres') state.vivres = cents(Math.min(Math.max(storeOf(state), state.vivres), state.vivres + amount))
+  else if (plot) leave(game, plot, good, amount)
+  else spread(game, good, amount)
+  if (good === 'coins') return
+  advance(game, good, amount)
+  const { quota } = day
+  if (quota?.good === good && !quota.done && day.made[good] >= quota.target) {
+    quota.done = true
+    state.coins = cents(state.coins + quota.coins)
   }
 }
 
@@ -114,10 +166,10 @@ function produce(game: Game, plot: CityPlot, share: number) {
   const { state } = game
   const work = plot.level * share * staffOf(state) * (hasDepot(state, plot) ? 1 + DEPOT_BONUS : 1)
   if (plot.kind === 'etable') gain(game, 'vivres', FOOD_OUT * work * factorOf(game, 'vivres'))
-  else if (plot.kind === 'fonderie') gain(game, 'metal', METAL_OUT * work * factorOf(game, 'metal'))
+  else if (plot.kind === 'fonderie') gain(game, 'metal', METAL_OUT * work * factorOf(game, 'metal') * momentum(state), plot)
   else if (plot.kind === 'marche') {
     const clients = Math.min(1, state.people / (MARKET_CLIENTS * levelsOf(state, 'marche', isOn)))
-    gain(game, 'coins', MARKET_COINS * plot.level * share * staffOf(state) * clients * taxOf(state.trust) * factorOf(game, 'pieces') * monumentBonus(state))
+    gain(game, 'coins', MARKET_COINS * plot.level * share * staffOf(state) * clients * taxOf(state.trust) * factorOf(game, 'pieces') * monumentBonus(state) * momentum(state), plot)
   }
 }
 
@@ -140,14 +192,24 @@ function run(game: Game, incoming: number) {
   day.spare = cents(left)
 }
 
+const worked = (day: Pick<Day, 'minutes'>) => Math.round(day.minutes)
+function receive(state: CityState, gain: Price, already: Price = { coins: 0, metal: 0, gears: 0 }) {
+  state.coins = cents(state.coins + gain.coins - already.coins)
+  state.metal = cents(state.metal + gain.metal - already.metal)
+  state.gears += gain.gears - already.gears
+}
+/** Minutes d'un coffre gardé. Les plus anciens n'ont que leur taille. */
+export const chestMinutes = ({ tier, minutes }: CityState['chests'][number]) => minutes ?? CHEST_MINUTES[tier]
+
 /** Travail noté : de la vapeur et des pièces, réussi ou raté. */
 export function steamIn(game: Game, minutes: number) {
   const { state, day } = game
   const kept = Math.max(0, Math.min(minutes, MAX_DAY_MINUTES - day.minutes))
+  const before = worked(day)
   day.minutes += minutes
-  const coins = kept * coinRate(game)
-  state.coins = cents(state.coins + coins)
-  day.made.coins = cents(day.made.coins + coins)
+  // Ouvert tôt, le coffre du jour continue de verser : on ne regrette pas de l'avoir ouvert.
+  if (day.opened) receive(state, chestGain(day.date, worked(day), state.people), chestGain(day.date, before, state.people))
+  gain(game, 'coins', kept * coinRate(game))
   run(game, kept * steamRate(game))
 }
 
@@ -156,7 +218,7 @@ export function steamIn(game: Game, minutes: number) {
 /** Production d'une journée de `minutes` de travail, avec la ville telle qu'elle est. */
 export function expected(game: Game, minutes: number): Record<GoodId, number> {
   const trial = copyOf(game)
-  trial.day = { ...emptyDay(game.day.date, 0) }
+  trial.day = emptyDay(game.day.date, 0)
   steamIn(trial, minutes)
   return { metal: trial.day.made.metal, vivres: trial.day.made.vivres }
 }
@@ -212,15 +274,17 @@ function advance({ state }: Game, kind: CityOffer['kind'], amount: number) {
 // Décisions de l'étudiant
 
 const pay = (state: CityState, price: Price) => {
-  // Un travail effacé après coup peut laisser moins que prévu : le chantier fait reste fait.
-  state.coins = Math.max(0, cents(state.coins - price.coins))
-  state.metal = Math.max(0, cents(state.metal - price.metal))
+  spend(state, 'coins', price.coins)
+  spend(state, 'metal', price.metal)
   state.gears -= price.gears
 }
 function change({ state, day }: Game, effect: Effect) {
   const { mod } = effect
-  state.coins = Math.max(0, cents(state.coins + (effect.coins ?? 0)))
-  state.metal = Math.max(0, cents(state.metal + (effect.metal ?? 0)))
+  for (const good of ['coins', 'metal'] as const) {
+    const n = effect[good] ?? 0
+    if (n < 0) spend(state, good, -n)
+    else state[good] = cents(state[good] + n)
+  }
   state.vivres = Math.max(0, cents(state.vivres + (effect.vivres ?? 0)))
   state.people = Math.max(MIN_PEOPLE, state.people + (effect.people ?? 0))
   state.trust = clamp(state.trust + (effect.trust ?? 0), 0, 100)
@@ -229,11 +293,18 @@ function change({ state, day }: Game, effect: Effect) {
   if (mod) state.mods.push({ effect: mod.effect, factor: mod.factor, until: addDays(day.date, mod.days - 1) })
 }
 
-/** Applique une décision. Elle a été vérifiée quand il l'a prise (`refusal`) : ici, elle passe toujours. */
+/** Applique une décision, puis fait monter la ville si ce chantier y suffit. Elle a été vérifiée quand il l'a prise (`refusal`) : ici, elle passe toujours. */
 export function play(game: Game, move: CityMove) {
+  apply(game, move)
+  promote(game.state)
+}
+function apply(game: Game, move: CityMove) {
   const { state, day } = game
   const plot = 'plot' in move ? state.plots.find((p) => p.n === move.plot) : undefined
   switch (move.kind) {
+    case 'recolter':
+      for (const p of state.plots) if (move.plots.includes(p.n)) harvest(state, p)
+      return
     case 'construire': {
       if (plot) return
       const price = buildPrice(move.building, 0)
@@ -253,6 +324,7 @@ export function play(game: Game, move: CityMove) {
     }
     case 'demolir': {
       if (!plot) return
+      harvest(state, plot)
       const back = refundOf(plot)
       state.coins = cents(state.coins + back.coins)
       state.metal = cents(state.metal + back.metal)
@@ -276,7 +348,8 @@ export function play(game: Game, move: CityMove) {
     case 'commerce': {
       const { sell, buy } = tradePrice(day.date, move.good)
       state[move.good] = Math.max(0, cents(state[move.good] + move.quantity))
-      state.coins = Math.max(0, cents(state.coins - move.quantity * (move.quantity > 0 ? buy : sell)))
+      if (move.quantity > 0) spend(state, 'coins', move.quantity * buy)
+      else state.coins = cents(state.coins - move.quantity * sell)
       day.traded += Math.abs(move.quantity)
       return
     }
@@ -290,16 +363,24 @@ export function play(game: Game, move: CityMove) {
       if (state.contract) state.contract = { ...state.contract, chosen: move.offer, progress: 0, done: false }
       return
     case 'coffre': {
-      const tier = move.date === day.date ? chestTier(day.minutes, day.goal) : state.chests.find((c) => c.date === move.date)?.tier
-      if (move.date === day.date) day.opened = true
+      const isToday = move.date === day.date
+      const kept = state.chests.find((c) => c.date === move.date)
+      if (isToday) day.opened = true
       state.chests = state.chests.filter((c) => c.date !== move.date)
-      if (!tier) return
-      const { coins, metal, gears } = chestGain(tier, move.item, new Set(state.decor))
-      state.coins = cents(state.coins + coins)
-      state.metal = cents(state.metal + metal)
-      state.gears += gears
+      receive(state, chestGain(move.date, isToday ? worked(day) : kept ? chestMinutes(kept) : 0, state.people))
+      if (!move.item) return
       if (!state.decor.includes(move.item)) state.decor.push(move.item)
+      else if (isToday || kept) state.metal = cents(state.metal + duplicateMetal[decorRarity[move.item]])
       return
+    }
+    case 'poser': {
+      if (move.date === day.date) day.gifted = true
+      state.gifts = (state.gifts ?? []).filter((g) => g.date !== move.date)
+      // Offert : la démolition n'en rend rien.
+      if (plot) plot.level++
+      else state.plots.push({ n: move.plot, kind: move.building, level: 1, wear: 0, mode: firstMode(move.building), paid: { coins: 0, metal: 0 } })
+      advance(game, 'chantiers', 1)
+      return run(game, 0)
     }
     case 'fondation':
     case 'jour':
@@ -312,12 +393,13 @@ export function play(game: Game, move: CityMove) {
 export const MIN_PEOPLE = 4
 
 const emptyDay = (date: ISODate, goal: number): Day => ({
-  date, goal, minutes: 0, steam: 0, spare: 0, used: {}, made: { metal: 0, vivres: 0, coins: 0 }, quota: null, card: null, decided: false, opened: false, traded: 0,
+  date, goal, minutes: 0, longest: 0, practice: 0, steam: 0, spare: 0, used: {}, made: { metal: 0, vivres: 0, coins: 0 }, quota: null, card: null, decided: false, opened: false, gifted: false, traded: 0,
 })
 
 /** Matin : quota, carte du jour, et trois contrats au début de la semaine. `goalOf` : minutes visées un jour donné. */
 export function morning(previous: CityState, date: ISODate, goalOf: (date: ISODate) => number): Game {
   const state = structuredClone(previous)
+  promote(state)
   const game: Game = { state, day: emptyDay(date, goalOf(date)) }
   const week = mondayOf(date)
   if (state.contract?.week !== week) {
@@ -362,7 +444,7 @@ export function causesOf(game: Game): Cause[] {
   ]
 }
 
-export const gradeOf = ({ minutes, goal }: Pick<Day, 'minutes' | 'goal'>): DayGrade => (goal === 0 ? 'calme' : minutes >= goal * WEAK_SHARE ? 'bonne' : minutes > 0 ? 'faible' : 'vide')
+export const gradeOf = ({ minutes, goal }: Pick<Day, 'minutes' | 'goal'>): DayGrade => (goal === 0 ? 'calme' : worked({ minutes }) >= GOOD_DAY_MINUTES ? 'bonne' : minutes > 0 ? 'faible' : 'vide')
 
 /**
  * La nuit : la veilleuse, le repas, l'usure, la confiance, les arrivées et les départs, puis les comptes.
@@ -381,10 +463,24 @@ export function night(game: Game, first = false): CityState {
   let hungry = 0
   const broken: number[] = []
   let contract: CityReport['contract'] = null
+  let lost: CityReport['lost']
+  let extra: CityReport['night']
+  const streak = state.streak ?? 0
+  if (!calm) state.streak = grade === 'bonne' ? streak + 1 : grade === 'faible' ? Math.floor(streak / 2) : 0
 
   if (!asleep) {
     run(game, PILOT_STEAM * PILOT_AFTER[state.report?.grade ?? 'bonne'])
     gain(game, 'coins', day.spare * SPARE_STEAM_COINS)
+    if (day.minutes > 0) {
+      extra = { coins: cents(day.made.coins * NIGHT_SHARE), metal: cents(day.made.metal * NIGHT_SHARE) }
+      spread(game, 'coins', extra.coins)
+      spread(game, 'metal', extra.metal)
+    }
+    const loss = calm ? null : lossOf(day.date, worked(day), state.people)
+    if (loss) {
+      lost = { coins: Math.min(loss.coins, Math.floor(wealthOf(state, 'coins'))), metal: Math.min(loss.metal, Math.floor(wealthOf(state, 'metal'))) }
+      change(game, { coins: -lost.coins, metal: -lost.metal, wear: loss.wear })
+    }
     const causes = causesOf(game)
     const target = clamp(sum(causes.map((c) => c.value)), 0, 100)
     state.trust = cents(clamp(state.trust + clamp(target - state.trust, calm ? 0 : -TRUST_FALL, TRUST_RISE), 0, 100))
@@ -399,7 +495,7 @@ export function night(game: Game, first = false): CityState {
     const leaving = calm ? 0 : Math.ceil(hungry * 0.15) + Math.ceil(Math.max(0, state.people - places) * 0.5) + (state.trust < TRUST_LEAVE ? Math.ceil(state.people * 0.04) : 0) + (grade === 'vide' ? Math.ceil(state.people * EMPTY_DAY_LEAVE) : 0)
     const stations = sum(state.plots.filter((p) => p.kind === 'gare' && isOn(p)).map((p) => (p.level * (day.used[p.n] ?? 0)) / steamNeed(p)))
     // Sans travail, aucun train n'arrive.
-    const coming = hungry > 0 || grade === 'vide' || state.trust < TRUST_ARRIVE ? 0 : Math.round((1 + state.people * 0.03 + stations + (state.trust - TRUST_ARRIVE) / 15) * factorOf(game, 'arrivees'))
+    const coming = hungry > 0 || grade === 'vide' || state.trust < TRUST_ARRIVE ? 0 : Math.round((ARRIVALS.least + state.people * ARRIVALS.share + stations + (state.trust - TRUST_ARRIVE) / ARRIVALS.perTrust) * factorOf(game, 'arrivees'))
     const people = Math.max(MIN_PEOPLE, state.people - leaving + clamp(places - state.people, 0, coming))
     advance(game, 'habitants', people - state.people)
     state.people = people
@@ -411,13 +507,16 @@ export function night(game: Game, first = false): CityState {
     contract = state.contract.done ? 'tenu' : 'rate'
     if (contract === 'rate' && !asleep) state.trust = clamp(state.trust - contractTiers[state.contract.chosen.tier as 0 | 1 | 2].fail, 0, 100)
   }
-  const tier = chestTier(day.minutes, day.goal)
-  if (tier && !day.opened) state.chests.push({ date: day.date, tier })
+  const minutes = worked(day)
+  const tier = chestTier(day.date, minutes)
+  if (tier && !day.opened) state.chests.push({ date: day.date, tier, minutes })
+  if (!day.gifted && earnsGift({ ...day, minutes })) state.gifts = [...(state.gifts ?? []), { date: day.date, minutes }]
   state.mods = state.mods.filter((m) => m.until > day.date)
   if (day.card) state.seen = [day.card, ...state.seen].slice(0, CARD_MEMORY)
   state.report = {
     date: day.date, grade, minutes: day.minutes, metal: day.made.metal, vivres: day.made.vivres, coins: day.made.coins, people: state.people - before.people,
-    trust: cents(state.trust - before.trust), hungry, quota: day.quota && !calm && !asleep ? (day.quota.done ? 'tenu' : 'rate') : null, contract, broken,
+    trust: cents(state.trust - before.trust), hungry, quota: day.quota && !calm && !asleep ? (day.quota.done ? 'tenu' : 'rate') : null, contract, broken, ...(lost && { lost }), ...(extra && { night: extra }),
+    streak: { from: streak, to: state.streak ?? 0 },
   }
   return state
 }

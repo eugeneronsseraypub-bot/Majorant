@@ -26,7 +26,7 @@ export function airship(p: Pen, z: number) {
 }
 
 /** Pictogrammes des bulles, tracés au trait. */
-export function sign(c: CanvasRenderingContext2D, icon: BubbleIcon, x: number, y: number, s: number) {
+export function sign(c: CanvasRenderingContext2D, icon: Exclude<BubbleIcon, 'pieces' | 'metal'>, x: number, y: number, s: number) {
   const line = (...points: number[]) => {
     c.beginPath()
     for (let i = 0; i < points.length; i += 2) c.lineTo(x + points[i]! * s, y + points[i + 1]! * s)

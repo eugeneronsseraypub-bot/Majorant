@@ -4,18 +4,20 @@ import { strToU8, zipSync } from 'fflate'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createBackup, deleteAllData, readBackup, restoreBackup } from '../src/backup/backup-service'
 import { mergeRecord } from '../src/backup/merge'
-import { build, demolish, foundCity, improve, openChest, repair, setSteam, settleCard, settleCity, signContract, startWork, trade } from '../src/data/city-journal'
+import { build, collect, demolish, foundCity, improve, openChest, placeGift, repair, setSteam, settleCard, settleCity, signContract, startWork, trade } from '../src/data/city-journal'
 import { db, MajorantDatabase } from '../src/data/db'
 import { clearDemo, loadDemo } from '../src/data/demo'
 import { loadWorkspace, subjects } from '../src/data/repositories'
 import { addDays } from '../src/domain/dates'
+import { rankName } from '../src/domain/city-labels'
 import { cityStateSchema, decorIds, defaultSettings, type BuildingId, type CityMove, type CityPlot, type CityState, type DecorId } from '../src/domain/schema'
 import { emptyAbout } from '../src/pedagogy/acquaintance'
 import { cityOf, landOf, refusal, type City } from '../src/planning/city'
-import { chestGain, chestOffers, chestTier, nextChest } from '../src/planning/city-chest'
+import { chestGain, chestItem, chestTier, earnsGift, giftKinds, lossOf } from '../src/planning/city-chest'
 import { CARD_MEMORY, cardCount, cardOf, drawCard } from '../src/planning/city-decisions'
-import { buildPrice, chestContent, decorRarity, duplicateMetal, firstCity, FIRST_PLOTS, HOUSE_PLACES, LOSS_DAYS, rarityOdds, type ChestTier } from '../src/planning/city-rules'
-import { causesOf, copyOf, heatOf, MIN_PEOPLE, morning, night, play, refundOf, repairPrice, steamIn, tradeLeft, tradePrice, type Game } from '../src/planning/city-sim'
+import { landFrom, rankGain, rankProgress } from '../src/planning/city-rank'
+import { buildPrice, decorRarity, duplicateMetal, firstCity, FIRST_PLOTS, HOUSE_PLACES, itemChance, LOSS_DAYS, LUCK, NIGHT_SHARE, rarityOdds, streakBonus, type ChestTier } from '../src/planning/city-rules'
+import { causesOf, copyOf, harvestOf, heatOf, isLucky, MIN_PEOPLE, morning, night, play, refundOf, repairPrice, steamIn, tradeLeft, tradePrice, wealthOf, type Game } from '../src/planning/city-sim'
 import { alertsOf, effectWords } from '../src/planning/city-view'
 import { attempt, chapter, deadline, errorEntry, skill, subject, task, workspace } from './factories'
 
@@ -41,6 +43,7 @@ const after = (game: Game, minutes: number) => {
   steamIn(game, minutes)
   return game
 }
+const move = (m: object) => ({ ...founded, ...m }) as CityMove
 const base = (id: string) => (g: Game) => causesOf(g).find((c) => c.id === id)!.value
 
 describe('le travail fait tourner la ville', () => {
@@ -56,8 +59,10 @@ describe('le travail fait tourner la ville', () => {
     const done = task({ completedAt: at(day1).toISOString(), estimatedMinutes: 60, spentMinutes: 30 })
     const [a, b] = [see(ws({ attempts: [failed] }), at(day1, '20:00')), see(ws({ tasks: [done] }), at(day1, '20:00'))]
     expect(a.game.day).toMatchObject({ minutes: 30, steam: 30 })
-    expect(b.game).toEqual(a.game)
-    expect(a.game.state.coins).toBeGreaterThan(firstCity().coins)
+    expect(b.game.state).toEqual(a.game.state)
+    // Rien n'entre en réserve tant que ce n'est pas ramassé.
+    expect(a.game.state.coins).toBe(firstCity().coins)
+    expect(wealthOf(a.game.state, 'coins')).toBeGreaterThan(firstCity().coins)
   })
 
   it('ne compte pas le travail d’avant la fondation, ni au-delà d’une journée crédible', () => {
@@ -256,7 +261,6 @@ describe('décisions', () => {
 
 describe('chantiers et commerce', () => {
   const city = (v: Partial<CityState> = {}, minutes = 0): City => ({ ...see(ws(), at(day1)), game: after(open({ coins: 5000, metal: 200, ...v }), minutes) })
-  const move = (m: object) => ({ ...founded, ...m }) as CityMove
 
   it('refuse ce qui est impossible, avec la raison', () => {
     const c = city()
@@ -309,6 +313,12 @@ describe('terrains et engrenages', () => {
   const program = { subjects: [subject({ id: 's' })], chapters: [chapter({ id: 'c', subjectId: 's' })], skills: ['k1', 'k2', 'k3', 'k4'].map((id) => skill({ id, chapterId: 'c' })) }
   const proof = (id: string, v = {}) => attempt({ date: day1, skillIds: [id], ...v })
 
+  it('garde ouvert un terrain déjà construit, même si le travail qui l’avait gagné est retiré', () => {
+    const state = { ...firstCity(), plots: [...firstCity().plots, plot(FIRST_PLOTS + 2, 'parc')] }
+    const w = ws({ city: [founded, move({ id: `jour-${day1}`, kind: 'jour', minutes: 0, goal: 0, state })] })
+    expect(see(w, at(day(2))).plots).toBe(FIRST_PLOTS + 3)
+  })
+
   it('ouvre un terrain quand un chapitre est lancé, un autre quand il est fini', () => {
     const plots = (...ids: string[]) => landOf({ ...program, attempts: ids.map((id) => proof(id)) })
     expect(plots('k1', 'k2')).toEqual({ plots: FIRST_PLOTS, nextPlots: [{ chapterId: 'c', missing: 1 }], proven: 2 })
@@ -329,47 +339,118 @@ describe('terrains et engrenages', () => {
   })
 })
 
-describe('coffre du soir', () => {
-  it('grandit avec le travail de la journée', () => {
-    expect([0, 59, 60, 119, 120, 179, 180].map((m) => chestTier(m, 180))).toEqual([null, null, 'simple', 'simple', 'beau', 'beau', 'grand'])
-    expect([chestTier(200, 300), chestTier(300, 300), chestTier(180, 0)]).toEqual(['beau', 'grand', 'grand'])
-    expect([nextChest(20, 180), nextChest(70, 180), nextChest(150, 180), nextChest(180, 180)]).toEqual([
-      { tier: 'simple', missing: 40 }, { tier: 'beau', missing: 50 }, { tier: 'grand', missing: 30 }, null,
+describe('soirée : coffre, malus et bâtiment offert', () => {
+  it('gros malus sous une heure, petit malus sous deux heures, puis un coffre qui grossit à chaque minute', () => {
+    expect([lossOf(day1, 0, 12), lossOf(day1, 59, 12)]).toEqual([{ coins: 250, metal: 15, wear: 20 }, { coins: 250, metal: 15, wear: 20 }])
+    expect([lossOf(day1, 60, 12), lossOf(day1, 119, 12)]).toEqual([{ coins: 80, metal: 5, wear: 0 }, { coins: 80, metal: 5, wear: 0 }])
+    expect(lossOf(day1, 120, 12)).toBeNull()
+    expect([119, 120, 180, 240, 300].map((m) => chestGain(day1, m, 12))).toEqual([
+      { coins: 0, metal: 0, gears: 0 }, { coins: 200, metal: 10, gears: 1 }, { coins: 500, metal: 25, gears: 2 }, { coins: 800, metal: 40, gears: 3 }, { coins: 1100, metal: 55, gears: 4 },
     ])
+    expect(chestGain(day1, 181, 12).coins).toBeGreaterThan(chestGain(day1, 180, 12).coins)
+    // Une grande ville gagne et perd davantage.
+    expect([chestGain(day1, 180, 72).coins, lossOf(day1, 30, 72)!.coins]).toEqual([1000, 500])
+    expect([119, 120, 180, 240].map((m) => chestTier(day1, m))).toEqual([null, 'simple', 'beau', 'grand'])
+  })
+
+  it('fait payer la nuit une soirée trop courte, jamais un jour calme ni une ville endormie', () => {
+    const rich = { coins: 1000, metal: 60 }
+    const cost = (minutes: number, goal = 180, state: Partial<CityState> = rich) => {
+      const game = after(open(state, goal), minutes)
+      const evening = night(copyOf(game))
+      return { lost: evening.report!.lost, coins: Math.round(game.state.coins - evening.coins), wear: evening.plots.find((p) => p.kind === 'fonderie')?.wear ?? 0 }
+    }
+    expect(cost(59)).toMatchObject({ lost: { coins: 250, metal: 15 }, coins: 250 })
+    expect(cost(60)).toMatchObject({ lost: { coins: 80, metal: 5 }, coins: 80 })
+    expect(cost(120).lost).toBeUndefined()
+    expect(cost(59).wear).toBeGreaterThan(cost(60).wear + 15)
+    expect(cost(0, 0).lost).toBeUndefined()
+    expect(cost(0, 180, { ...rich, emptyDays: LOSS_DAYS }).lost).toBeUndefined()
+    // On ne perd que ce qu'on a.
+    expect(cost(0, 180, { coins: 40, metal: 3 }).lost).toEqual({ coins: 40, metal: 3 })
+    // Laisser ses pièces dans les bâtiments ne les met pas à l'abri.
+    const hidden = { coins: 0, metal: 0, plots: [plot(0, 'immeuble', { ready: { coins: 400, metal: 0 } })] }
+    expect(cost(0, 180, hidden).lost).toEqual({ coins: 250, metal: 0 })
+  })
+
+  it('ne punit ni la fondation, ni les jours d’avant la règle', () => {
+    expect(see(ws({ attempts: [worked(day1, 20)] }), at(day(2))).game.state.report).toMatchObject({ grade: 'calme' })
+    expect(see(ws({ attempts: [worked(day1, 20)] }), at(day(2))).game.state.report!.lost).toBeUndefined()
+    expect(lossOf('2026-12-30', 0, 12)).toBeNull()
+    // Un coffre gagné sous l'ancienne règle reste gagné.
+    expect([chestTier('2026-12-30', 70), chestGain('2026-12-30', 70, 12).coins]).toEqual(['simple', 80])
   })
 
   it('attend sans expirer, un seul par jour', () => {
-    const w = ws({ attempts: [worked(day(1), 60), worked(day(2), 200), worked(day(4), 130)] })
-    expect(see(w, at(day(5))).chests).toEqual([{ date: day(1), tier: 'simple' }, { date: day(2), tier: 'grand' }, { date: day(4), tier: 'beau' }])
+    const w = ws({ attempts: [worked(day(1), 60), worked(day(2), 240), worked(day(4), 130)] })
+    expect(see(w, at(day(5))).chests).toMatchObject([{ date: day(2), tier: 'grand', minutes: 240 }, { date: day(4), tier: 'simple', minutes: 130 }])
   })
 
-  it('propose deux objets différents, toujours les mêmes pour un jour donné', () => {
-    for (const tier of ['simple', 'beau', 'grand'] as const) {
-      for (let n = 1; n <= 200; n++) {
-        const offers = chestOffers(day(n), tier, new Set())
-        expect(offers[0]).not.toBe(offers[1])
-        expect(chestOffers(day(n), tier, new Set())).toEqual(offers)
-      }
-    }
-    expect(new Set([1, 2, 3, 4, 5, 6].map((n) => chestOffers(day(n), 'grand', new Set()).join())).size).toBeGreaterThan(3)
+  it('ouvert tôt, il continue de verser ce qui est travaillé ensuite', () => {
+    const opened: CityMove = { id: `coffre-${day1}`, kind: 'coffre', date: day1, ...stamps(at(day1, '18:30')) }
+    const attempts = [worked(day1, 130, '18:00'), worked(day1, 70, '21:00')]
+    const [early, late] = [see(ws({ attempts, city: [founded, opened] }), at(day1, '22:00')), see(ws({ attempts, city: [founded, { ...opened, ...stamps(at(day1, '21:30')) }] }), at(day1, '22:00'))]
+    expect(early.chests).toEqual([])
+    expect(early.game.state.coins).toBeCloseTo(late.game.state.coins, 1)
+    expect(early.game.state.gears).toBe(late.game.state.gears)
+    // Ouvert avant deux heures ou jamais ouvert : rien de plus.
+    expect(late.game.state.coins - see(ws({ attempts }), at(day1, '22:00')).game.state.coins).toBeCloseTo(600, 1)
   })
 
-  it('respecte les chances annoncées et préfère un objet nouveau', () => {
-    const share = (tier: ChestTier, rarity: string) => {
-      const all = Array.from({ length: 2000 }, (_, n) => chestOffers(day(n + 1), tier, new Set())).flat()
-      return (100 * all.filter((id) => decorRarity[id] === rarity).length) / all.length
-    }
-    for (const tier of ['simple', 'beau', 'grand'] as const) {
+  it('offre un bâtiment après trois heures, dont deux d’affilée et la moitié en exercices', () => {
+    const feat = { minutes: 180, longest: 120, practice: 90 }
+    expect(earnsGift(feat)).toBe(true)
+    for (const short of [{ minutes: 179 }, { longest: 119 }, { practice: 89 }]) expect(earnsGift({ ...feat, ...short })).toBe(false)
+    expect(giftKinds(180)).toEqual(['etable', 'immeuble', 'parc', 'entrepot'])
+    expect(giftKinds(300)).toHaveLength(9)
+    expect(see(ws({ attempts: [worked(day1, 180)] }), at(day1, '22:00')).gifts).toEqual([{ date: day1, minutes: 180 }])
+    // En trois morceaux séparés, ce n'est plus d'affilée.
+    const split = [worked(day1, 60, '10:00'), worked(day1, 60, '14:00'), worked(day1, 60, '19:00')]
+    expect(see(ws({ attempts: split }), at(day1, '22:00')).gifts).toEqual([])
+    // Non posé, il attend.
+    const waiting = see(ws({ attempts: [worked(day1, 200)] }), at(day(5)))
+    expect(waiting.gifts).toEqual([{ date: day1, minutes: 200 }])
+    expect(alertsOf(waiting).find((a) => a.id === 'cadeau')).toMatchObject({ go: { plot: 2 } })
+  })
+
+  it('agrandit un bâtiment du même genre quand la place manque, et ne le rembourse pas', () => {
+    const w = ws({ attempts: [worked(day1, 180)] })
+    const city = see(w, at(day1, '22:00'))
+    const put = (v: Partial<Extract<CityMove, { kind: 'poser' }>>): CityMove => ({ id: 'x', kind: 'poser', date: day1, plot: 4, building: 'etable', ...stamps(at(day1, '22:00')), ...v })
+    expect(refusal(city, put({}))).toBeNull()
+    expect(refusal(city, put({ plot: 5 }))).toBe('Ce terrain est déjà construit.')
+    expect(refusal(city, put({ plot: 40 }))).toBe('Ce terrain n’est pas encore ouvert.')
+    expect(refusal(city, put({ date: day(2) }))).toBe('Ce bâtiment est déjà posé.')
+    const before = refundOf(city.game.state.plots.find((p) => p.n === 4)!)
+    play(city.game, put({}))
+    const grown = city.game.state.plots.find((p) => p.n === 4)!
+    expect(grown.level).toBe(2)
+    expect(refundOf(grown)).toEqual(before)
+  })
+
+  it('trouve un objet un soir sur deux, toujours le même pour un jour donné', () => {
+    const all = Array.from({ length: 2000 }, (_, n) => day(n + 1))
+    expect(Math.abs(all.filter((d) => chestItem(d, 'simple', new Set())).length / all.length - itemChance)).toBeLessThan(0.04)
+    for (const tier of ['simple', 'beau', 'grand'] as const satisfies ChestTier[]) {
       expect(Object.values(rarityOdds[tier]).reduce((a, b) => a + b)).toBe(100)
-      for (const rarity of ['commun', 'rare', 'epique'] as const) expect(Math.abs(share(tier, rarity) - rarityOdds[tier][rarity])).toBeLessThan(4)
+      const found = all.map((d) => chestItem(d, tier, new Set())).filter((id) => id !== null)
+      expect(all.map((d) => chestItem(d, tier, new Set())).filter((id) => id !== null)).toEqual(found)
+      for (const rarity of ['commun', 'rare', 'epique'] as const) expect(Math.abs((100 * found.filter((id) => decorRarity[id] === rarity).length) / found.length - rarityOdds[tier][rarity])).toBeLessThan(5)
     }
     const owned = new Set<DecorId>(decorIds.filter((id) => id !== 'neige' && id !== 'banc' && id !== 'verger'))
-    for (let n = 1; n <= 50; n++) expect(owned.has(chestOffers(day(n), 'grand', owned)[0])).toBe(false)
+    for (const d of all.slice(0, 60)) expect(owned.has(chestItem(d, 'grand', owned) ?? 'neige')).toBe(false)
   })
 
-  it('change un doublon en métal', () => {
-    expect(chestGain('beau', 'verger', new Set())).toEqual(chestContent.beau)
-    expect(chestGain('beau', 'verger', new Set(['verger']))).toEqual({ ...chestContent.beau, metal: chestContent.beau.metal + duplicateMetal.rare })
+  it('garde un objet choisi autrefois, et change un doublon en métal', () => {
+    const chest = (item: DecorId): CityMove => ({ id: 'x', kind: 'coffre', date: day(2), item, ...stamps(at(day(2))) })
+    const game = open()
+    game.state.chests = [{ date: day1, tier: 'beau' }, { date: day(2), tier: 'simple' }]
+    const metal = game.state.metal
+    play(game, { ...chest('verger'), date: day1 })
+    expect(game.state).toMatchObject({ decor: ['verger'], metal: metal + 25, chests: [{ date: day(2) }] })
+    game.day.date = day(3)
+    play(game, chest('verger'))
+    expect(game.state).toMatchObject({ decor: ['verger'], metal: metal + 25 + 10 + duplicateMetal.rare, chests: [] })
   })
 })
 
@@ -400,6 +481,95 @@ describe('journées arrêtées', () => {
   })
 })
 
+describe('récolte', () => {
+  const total = (g: Game) => [wealthOf(g.state, 'coins'), wealthOf(g.state, 'metal')].map(Math.round)
+
+  it('attend dans les bâtiments, sans jamais se perdre ni se compter deux fois', () => {
+    const game = after(open(), 120)
+    expect(game.state.plots.map((p) => [p.n, (p.ready?.coins ?? 0) > 0, (p.ready?.metal ?? 0) > 0])).toEqual([[0, true, false], [1, true, false], [4, true, false], [5, false, true]])
+    const before = total(game)
+    play(game, move({ kind: 'recolter', plots: [0, 5] }))
+    expect(total(game)).toEqual(before)
+    expect(game.state.plots.filter((p) => p.ready).map((p) => p.n)).toEqual([1, 4])
+    // Le travail noté ensuite remplit de nouveau ; la fonderie, elle, a déjà toute sa vapeur du jour.
+    after(game, 30)
+    expect(game.state.plots.filter((p) => p.ready).map((p) => p.n)).toEqual([0, 1, 4])
+  })
+
+  it('laisse sur place le métal qui ne tient pas en réserve', () => {
+    const game = open({ metal: 115, plots: [plot(5, 'fonderie', { ready: { coins: 0, metal: 30, gold: true } })] })
+    play(game, move({ kind: 'recolter', plots: [5] }))
+    expect(game.state).toMatchObject({ metal: 120, plots: [{ ready: { coins: 0, metal: 25 } }] })
+    expect(harvestOf(game.state, game.state.plots[0]!)).toEqual({ coins: 0, metal: 0, gold: false })
+  })
+
+  it('remplit encore la nuit, selon la journée, et pas après une journée vide', () => {
+    const nightOf = (minutes: number) => night(after(open(), minutes)).report!.night
+    expect(nightOf(0)).toBeUndefined()
+    expect(nightOf(240)!.coins).toBeGreaterThan(nightOf(120)!.coins * 1.8)
+    const game = after(open(), 180)
+    const [coins] = total(game)
+    const { night: extra, coins: made } = night(game).report!
+    expect(extra!.coins).toBeCloseTo(made * NIGHT_SHARE, 0)
+    expect(total(game)[0]! - coins!).toBeGreaterThanOrEqual(Math.floor(extra!.coins))
+  })
+
+  it('paie avec ce qui attend si la réserve a changé après coup', () => {
+    const game = open({ coins: 100, plots: [plot(0, 'immeuble', { ready: { coins: 500, metal: 0 } })] })
+    play(game, move({ kind: 'construire', plot: 1, building: 'immeuble' }))
+    expect(total(game)[0]).toBe(150)
+  })
+
+  it('dore quelques bâtiments, tirés par la date', () => {
+    const draws = Array.from({ length: 400 }, (_, n) => isLucky(day(n), n % 8))
+    expect(draws).toEqual(Array.from({ length: 400 }, (_, n) => isLucky(day(n), n % 8)))
+    expect(draws.filter(Boolean).length / 400).toBeGreaterThan(LUCK.chance * 0.6)
+    expect(draws.filter(Boolean).length / 400).toBeLessThan(LUCK.chance * 1.5)
+    const n = Array.from({ length: 200 }, (_, k) => k).find((k) => isLucky(day(2), k))!
+    const [plain, gold] = [after(open({ plots: [plot(0, 'immeuble')] }), 60), after(open({ plots: [plot(n, 'immeuble')] }), 60)]
+    expect(isLucky(day(2), 0)).toBe(false)
+    expect(gold.state.plots[0]!.ready!.coins).toBeCloseTo(plain.state.plots[0]!.ready!.coins * LUCK.factor, 0)
+    expect(gold.state.plots[0]!.ready!.gold).toBe(true)
+    // Le quota et les comptes du jour ne changent pas.
+    expect(gold.day.made.coins).toBe(plain.day.made.coins)
+  })
+})
+
+describe('élan et niveaux', () => {
+  it('monte avec les bonnes journées, retombe sinon, et attend pendant une journée calme', () => {
+    const streak = (minutes: number, from: number, goal = 180) => night(after(open({ streak: from }, goal), minutes)).streak
+    expect([streak(120, 3), streak(60, 5), streak(0, 5), streak(0, 5, 0)]).toEqual([4, 2, 0, 5])
+    expect([0, 4, 10, 40].map(streakBonus)).toEqual([0, 0.12, 0.3, 0.3])
+    expect(after(open({ streak: 5 }), 60).day.made.coins).toBeGreaterThan(after(open(), 60).day.made.coins * 1.1)
+  })
+
+  it('monte d’un niveau après assez de chantiers, récompense une fois et ne redescend jamais', () => {
+    const game = open({ coins: 5000 })
+    expect(rankProgress(game.state)).toEqual({ rank: 1, done: 0, goal: 3 })
+    for (const n of [2, 3]) play(game, move({ kind: 'construire', plot: n, building: 'parc' }))
+    expect(rankProgress(game.state)).toEqual({ rank: 1, done: 2, goal: 3 })
+    const { coins, gears } = game.state
+    play(game, move({ kind: 'construire', plot: 6, building: 'parc' }))
+    expect(rankProgress(game.state)).toEqual({ rank: 2, done: 0, goal: 4 })
+    expect(game.state).toMatchObject({ coins: coins - 350 + rankGain(2).coins, gears: gears + rankGain(2).gears })
+    play(game, move({ kind: 'demolir', plot: 6 }))
+    play(game, move({ kind: 'construire', plot: 6, building: 'parc' }))
+    expect(game.state.rank).toBe(2)
+    expect(game.state.gears).toBe(gears + rankGain(2).gears)
+  })
+
+  it('rattrape les niveaux d’une ville commencée avant qu’ils existent, et ouvre un terrain tous les trois', () => {
+    const { rank: _, ...old } = firstCity()
+    const plots = Array.from({ length: 6 }, (_, n) => plot(n, 'immeuble', { level: 3 }))
+    const city = open({ ...old, rank: undefined, plots }).state
+    expect(city.rank).toBe(4)
+    expect(city.coins).toBe(old.coins + rankGain(2).coins + rankGain(3).coins + rankGain(4).coins)
+    expect([1, 2, 3, 6].map(landFrom)).toEqual([0, 0, 1, 2])
+    expect(rankName(1)).toBe('Hameau')
+    expect(rankName(99)).toBe('Capitale')
+  })
+})
+
 describe('journal', () => {
   beforeEach(deleteAllData)
   const evening = at(day1, '21:00')
@@ -417,6 +587,8 @@ describe('journal', () => {
 
   it('enregistre chaque décision, et un double appui ne construit pas deux fois', async () => {
     const chief = await start()
+    await collect(chief, [0, 1, 4, 5])
+    await expect(collect(chief, [0, 1, 4, 5])).rejects.toThrow('Rien à ramasser')
     const twice = await Promise.allSettled([build(chief, 6, 'etable'), build(chief, 6, 'etable'), build(chief, 7, 'parc')])
     expect(twice.map((r) => r.status)).toEqual(['fulfilled', 'rejected', 'fulfilled'])
     await improve(chief, 6)
@@ -444,16 +616,29 @@ describe('journal', () => {
     expect((await now()).game).toMatchObject({ state: { contract: { chosen: offer } }, day: { decided: true } })
   })
 
-  it('ouvre un coffre une fois, avec un objet proposé', async () => {
+  it('ouvre un coffre une fois', async () => {
     const chief = await start()
     const before = (await now()).game.state
-    const offers = chestOffers(day1, 'grand', new Set())
-    await expect(openChest(chief, day1, decorIds.find((id) => !offers.includes(id))!)).rejects.toThrow('pas dans le coffre')
-    await openChest(chief, day1, offers[1])
-    await expect(openChest(chief, day1, offers[0])).rejects.toThrow('déjà ouvert')
+    const item = chestItem(day1, 'beau', new Set())
+    await openChest(chief, day1)
+    await expect(openChest(chief, day1)).rejects.toThrow('déjà ouvert')
     const city = await now()
-    expect(city).toMatchObject({ chests: [], nextChest: null })
-    expect(city.game.state).toMatchObject({ coins: before.coins + chestContent.grand.coins, gears: before.gears + 2, decor: [offers[1]] })
+    expect(city.chests).toEqual([])
+    expect(city.game.state).toMatchObject({ coins: before.coins + 500, metal: before.metal + 25, gears: before.gears + 2, decor: item ? [item] : [] })
+  })
+
+  it('pose un bâtiment offert une seule fois, sans le payer', async () => {
+    const chief = await start()
+    const { coins } = (await now()).game.state
+    await expect(placeGift(chief, day1, 6, 'gare')).rejects.toThrow('pas offert')
+    const twice = await Promise.allSettled([placeGift(chief, day1, 6, 'etable'), placeGift(chief, day1, 7, 'etable')])
+    expect(twice.map((r) => r.status)).toEqual(['fulfilled', 'rejected'])
+    const city = await now()
+    expect(city.gifts).toEqual([])
+    expect(city.game.state).toMatchObject({ coins })
+    expect(city.game.state.plots.at(-1)).toMatchObject({ n: 6, kind: 'etable', level: 1, paid: { coins: 0, metal: 0 } })
+    // Le lendemain, il n'est pas offert une deuxième fois.
+    expect((await now(at(day(2)))).gifts).toEqual([])
   })
 
   it('arrête les journées passées sans changer la ville', async () => {

@@ -7,7 +7,6 @@
  * L'éclairage de l'heure se calcule donc sur la puce graphique, sans jamais repeindre.
  */
 import type { BuildingId, DecorId } from '../../src/domain/schema'
-import type { BubbleIcon } from '../../src/planning/city-view'
 import { cogs, cow, LAST_LOOK, models } from '../../src/ui/city/buildings'
 import { carLook, drawCar, HEADINGS } from '../../src/ui/city/cars'
 import { clockHead, clockTower, cloud, DEEP, drawTile, edges, freePlot, golds, lockedPlot, towerHeight, viaduct } from '../../src/ui/city/ground'
@@ -210,7 +209,7 @@ for (const n of [0, 1]) for (const grazing of [0, 1]) vie(`vache:${n}${grazing}`
 vie('caisse', around(0.3, 0.4), (p) => crate(p, -0.12, -0.12, 0, 0.24))
 vie('borne', around(0.15, 0.4), (p) => p.box({ x: -0.06, y: -0.06, z: 0, w: 0.12, d: 0.12, h: 0.3 }, brass))
 vie('dirigeable', { x0: -1.8, y0: -1.8, x1: 1.8, y1: 1.8, low: 0, high: 0 }, (p) => airship(p, 0))
-for (const icon of ['plus', 'panne', 'froid', 'usure', 'coffre', 'decision'] as BubbleIcon[]) vie(`bulle:${icon}`, { x0: 0, y0: 0, x1: 0, y1: 0, low: 1.6, high: 1.2 }, ({ c, ox, oy, u }) => {
+for (const icon of ['plus', 'panne', 'froid', 'usure', 'coffre', 'decision'] as const) vie(`bulle:${icon}`, { x0: 0, y0: 0, x1: 0, y1: 0, low: 1.6, high: 1.2 }, ({ c, ox, oy, u }) => {
   c.fillStyle = icon === 'panne' || icon === 'froid' ? '#ff8fb0' : icon === 'plus' ? '#fff3d3e6' : '#ffd27a'
   c.beginPath()
   c.arc(ox, oy, u, 0, Math.PI * 2)

@@ -3,9 +3,9 @@
  * deux appuis rapides ne paient pas deux fois, un écran en retard n'ouvre pas un coffre déjà ouvert.
  */
 import { toISODate, type ISODate } from '../domain/dates'
-import type { BuildingId, CityMove, CityOffer, DecorId, GoodId, NewEntity, SteamMode, Workspace, WorkId } from '../domain/schema'
+import type { BuildingId, CityMove, CityOffer, GoodId, NewEntity, SteamMode, Workspace, WorkId } from '../domain/schema'
 import { cityOf, refusal, type City } from '../planning/city'
-import { chestOffers } from '../planning/city-chest'
+import { chestItem } from '../planning/city-chest'
 import type { Demand } from '../planning/drive'
 import { db } from './db'
 import { createId } from './id'
@@ -54,6 +54,8 @@ export interface Chief {
 const decide = ({ ws, demand = 2, now = new Date() }: Chief, move: Decided, id: string = createId()) =>
   change(ws, now, demand, () => [{ id, move: { ...move, date: toISODate(now) } as NewMove }])
 
+/** Vide ces bâtiments dans la réserve, en une seule écriture. */
+export const collect = (chief: Chief, plots: number[]) => decide(chief, { kind: 'recolter', plots })
 export const build = (chief: Chief, plot: number, building: BuildingId) => decide(chief, { kind: 'construire', plot, building })
 export const improve = (chief: Chief, plot: number) => decide(chief, { kind: 'ameliorer', plot })
 export const demolish = (chief: Chief, plot: number) => decide(chief, { kind: 'demolir', plot })
@@ -71,14 +73,18 @@ export const signContract = ({ ws, demand = 2, now = new Date() }: Chief, offer:
     return [{ id: `contrat-${contract.week}`, move: { kind: 'contrat', date: toISODate(now), offer } }]
   })
 
-/** Ouvre le coffre gagné le jour `date`. Celui du jour se ferme avec la journée : l'écran le demande avant. */
-export const openChest = ({ ws, demand = 2, now = new Date() }: Chief, date: ISODate, item: DecorId) =>
+/** Ouvre le coffre gagné le jour `date`. Le travail noté ensuite ce jour-là s'y ajoute tout seul. */
+export const openChest = ({ ws, demand = 2, now = new Date() }: Chief, date: ISODate) =>
   change(ws, now, demand, ({ chests, game }) => {
     const chest = chests.find((c) => c.date === date)
     if (!chest) throw new Error('Ce coffre est déjà ouvert.')
-    if (!chestOffers(date, chest.tier, new Set(game.state.decor)).includes(item)) throw new Error('Cet objet n’est pas dans le coffre.')
-    return [{ id: `coffre-${date}`, move: { kind: 'coffre', date, item } }]
+    const item = chestItem(date, chest.tier, new Set(game.state.decor))
+    return [{ id: `coffre-${date}`, move: { kind: 'coffre', date, ...(item && { item }) } }]
   })
+
+/** Pose le bâtiment offert par la journée `date`, ou ajoute un niveau au même bâtiment. */
+export const placeGift = ({ ws, demand = 2, now = new Date() }: Chief, date: ISODate, plot: number, building: BuildingId) =>
+  change(ws, now, demand, () => [{ id: `cadeau-${date}`, move: { kind: 'poser', date, plot, building } }])
 
 /** Arrête les journées qu'on ne peut plus compléter. */
 export const settleCity = ({ ws, demand = 2, now = new Date() }: Chief) =>

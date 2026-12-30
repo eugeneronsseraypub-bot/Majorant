@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** Chapitre trié à l'écran : chercher cinq minutes, voir un exemple, garder l'épreuve finale pour la fin, demander une autre explication. */
+/** Chapitre trié à l'écran : chercher cinq minutes, voir le corrigé puis refaire avec d'autres valeurs, garder l'épreuve finale pour la fin, demander une autre explication. */
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -67,6 +67,61 @@ it('dit à quoi sert l’exercice, n’ouvre l’exemple qu’après cinq minute
   expect(within(await screen.findByRole('group', { name: 'Autonomie' })).getByRole('button', { name: 'Avec aide' }).getAttribute('aria-pressed')).toBe('true')
 })
 
+it('bloqué : ouvre le corrigé de l’exercice, puis fait refaire le même avec d’autres valeurs, seule preuve qui compte', async () => {
+  await db.exercises.update('x1', { solution: 'Corrigé de l’exercice 1' })
+  let sent: { id: string; text: string; subject: string; thread: string } | null = null
+  let answered = false
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/appairage')) return Response.json({ appareil: 'd1' })
+    if (url.endsWith('/questions')) { sent = JSON.parse(String(init!.body)); return Response.json({ etat: 'attente' }) }
+    if (answered && url.endsWith('/reponses?apres=0')) return Response.json({ reponses: [{ seq: 1, question: sent!.id, text: 'D’abord, factorise.', createdAt: '2027-01-05T17:06:00.000Z' }] })
+    if (answered && url.endsWith('/actions?apres=0')) return Response.json({ actions: [{ seq: 1, id: 'v1', createdAt: '2027-01-05T17:06:00.000Z', type: 'lister_exercice', exercise: { title: 'Titre libre', chapter: '', skill: '', statement: 'Étudier l’autre limite.', solution: 'Corrigé de la variante', stage: 'application', minutes: 5, question: sent!.id } }] })
+    return Response.json(url.includes('/reponses') ? { reponses: [] } : { actions: [] })
+  })
+  await connectRelay('https://relais.test#bon', 'iPhone')
+  open('/')
+  await user.click(within(await screen.findByRole('region', { name: 'En priorité' })).getByRole('button', { name: 'Commencer l’exercice' }))
+  expect(await screen.findByText(/Le corrigé dans 5:00/)).toBeTruthy()
+  at('17:06:00')
+  await user.click(await screen.findByRole('button', { name: 'Je bloque : voir le corrigé' }, { timeout: 3000 }))
+  const page = within(screen.getByRole('dialog', { name: 'Corrigé' }))
+  expect(page.getByText('Corrigé de l’exercice 1')).toBeTruthy()
+  expect(page.queryByText(/exemple/)).toBeNull()
+  expect(((await page.findByRole('button', { name: 'Claude change les valeurs…' })) as HTMLButtonElement).disabled).toBe(true)
+  await waitFor(() => expect(sent?.text).toMatch(/autres valeurs/))
+  expect(sent!.subject).toMatch(/mettre_dans_la_liste[\s\S]*Étudier la limite\.[\s\S]*Corrigé de l’exercice 1/)
+  answered = true
+  const again = await page.findByRole('button', { name: 'Refaire avec d’autres valeurs' }, { timeout: 5000 })
+  expect(page.getByText('D’abord, factorise.')).toBeTruthy()
+  await user.click(again)
+  // Le minuteur repart sur la variante ; l'original est noté « corrigé lu », sans erreur au carnet.
+  expect(await screen.findByRole('heading', { name: 'Exercice 1 (autres valeurs)' })).toBeTruthy()
+  expect(screen.getByText('Étudier l’autre limite.')).toBeTruthy()
+  expect(loadFocus()).toMatchObject({ key: 'exercise:v1', minutes: 20 })
+  expect(loadFocus()?.corrected).toBeUndefined()
+  await waitFor(async () => expect(await db.attempts.toArray()).toMatchObject([{ targetId: 'x1', result: 'partiel', autonomy: 'corrige', minutes: 6, cause: null }]))
+  expect(await db.errors.count()).toBe(0)
+  expect(await db.exercises.get('v1')).toMatchObject({ variantOf: 'x1', origin: 'genere', skillIds: ['k1'], stage: 'application', targetMinutes: 20 })
+  // Arrêtée en route, elle attend en tête de liste.
+  cleanup()
+  localStorage.clear()
+  open('/')
+  const lead = within(await screen.findByRole('region', { name: 'En priorité' }))
+  expect(lead.getByRole('heading', { name: 'Exercice 1 (autres valeurs)' })).toBeTruthy()
+  expect(lead.getByText(/Même exercice, autres valeurs/)).toBeTruthy()
+})
+
+it('sans relais, le corrigé s’ouvre quand même et l’exercice se refait sans lui', async () => {
+  await db.exercises.update('x1', { solution: 'Corrigé de l’exercice 1' })
+  open('/')
+  await user.click(within(await screen.findByRole('region', { name: 'En priorité' })).getByRole('button', { name: 'Commencer l’exercice' }))
+  at('17:06:00')
+  await user.click(await screen.findByRole('button', { name: 'Je bloque : voir le corrigé' }, { timeout: 3000 }))
+  await press('Refaire sans le corrigé')
+  await press('J’ai fini')
+  expect(within(await screen.findByRole('group', { name: 'Autonomie' })).getByRole('button', { name: 'Avec corrigé' }).getAttribute('aria-pressed')).toBe('true')
+})
+
 it('range le chapitre : l’essentiel devant, le reste replié, l’épreuve finale scellée', async () => {
   open('/chapitre/c')
   const essential = within((await screen.findByRole('heading', { name: 'L’essentiel d’abord' })).closest('section')!)
@@ -106,10 +161,10 @@ it('après deux échecs partout, prépare la question à Claude au lieu de redon
 
 it('dit ce qui reste avant l’épreuve finale, et garde le réflexe pour après le premier essai', async () => {
   open('/chapitre/c')
-  const facts = (await screen.findByText('Temps estimé')).closest('dl')!
-  expect(facts.textContent).toMatch(/Essentiel solide\s*0\/1/)
-  expect(within(facts).getByText('Exercice encore').parentElement!.textContent).toMatch(/1$/)
-  expect(within(facts).getByText('Temps estimé').parentElement!.textContent).toMatch(/20 min$/)
+  const facts = (await screen.findByText('Pour l’essentiel')).closest('dl')!
+  expect(facts.textContent).toMatch(/Essentiel tenu\s*0\/1/)
+  expect(within(facts).getByText('Exercices encore').parentElement!.textContent).toMatch(/2$/)
+  expect(within(facts).getByText('Pour l’essentiel').parentElement!.textContent).toMatch(/1 h 30$/)
   expect(screen.queryByText(/Les réflexes/)).toBeNull()
   cleanup()
   await db.attempts.add(attempt({ targetId: 'x1', chapterId: 'c', skillIds: ['k1'], date: '2027-01-04', result: 'echec' }))

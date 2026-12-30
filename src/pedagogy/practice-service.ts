@@ -61,6 +61,7 @@ export async function recordExercise(exercise: Exercise, chapter: Chapter, repor
       chapterId: chapter.id,
       targetType: 'exercice',
       targetId: exercise.id,
+      ...(exercise.variantOf && { variantOf: exercise.variantOf }),
       label: exercise.title,
       skillIds: exercise.skillIds,
       stage: exercise.stage,
@@ -76,6 +77,17 @@ export async function recordExercise(exercise: Exercise, chapter: Chapter, repor
     // Un exercice trop facile et réussi ne change rien à une erreur commise plus haut.
     await followErrors(attempt.skillIds, today, (e) => result !== 'reussi' || STAGE_RANK[exercise.stage] >= STAGE_RANK[errorLevel(e)])
     return attempt
+  })
+}
+
+/** Il a lu le corrigé avant d'avoir trouvé : noté tel quel, sans rien au carnet. La preuve viendra de la variante, refaite seul. */
+export async function recordCorrected({ id, title, variantOf, chapterId, skillIds, stage, targetMinutes }: Exercise, minutes: number | null, today: ISODate): Promise<void> {
+  await db.transaction('rw', trackedTables, async () => {
+    await attempts.create({
+      chapterId, targetType: 'exercice', targetId: id, ...(variantOf && { variantOf }), label: title, skillIds, stage,
+      result: 'partiel', autonomy: 'corrige', writing: null, minutes, targetMinutes, cause: null, errorId: null, date: today,
+    })
+    await followErrors(skillIds, today, () => false)
   })
 }
 

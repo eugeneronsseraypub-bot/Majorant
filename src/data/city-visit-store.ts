@@ -10,8 +10,10 @@ interface Visits {
   report: ISODate | null
   /** Rappel des dix minutes déjà montré ce jour-là. */
   told: ISODate | null
+  /** Dernier niveau de la ville déjà fêté. */
+  rank: number
 }
-const none: Visits = { date: null, seconds: 0, report: null, told: null }
+const none: Visits = { date: null, seconds: 0, report: null, told: null, rank: 1 }
 
 function load(): Visits {
   try {
@@ -40,3 +42,5 @@ export function spendTime(today: ISODate, seconds: number): boolean {
 }
 export const reportSeen = (date: ISODate) => load().report === date
 export const markReport = (date: ISODate) => save({ report: date })
+export const rankSeen = () => load().rank
+export const markRank = (rank: number) => save({ rank })
